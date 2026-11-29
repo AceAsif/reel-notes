@@ -876,11 +876,17 @@ async def send_search(update: Update, context: ContextTypes.DEFAULT_TYPE, query:
     await update.message.reply_text("\n".join(lines)[:4000])
 
 
+def listed_paths(context) -> list[str]:
+    """The last /notes or /search list, or (e.g. after a restart) the newest notes, like /notes."""
+    return context.user_data.get("last_results") or (
+        [str(f) for f in processor.note_paths(processor.NOTES_DIR)[::-1]] if processor.notes_ready() else [])
+
+
 async def note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/note 2 shows the 2nd note from your last /search (or /notes)."""
+    """/note 2 shows the 2nd note from your last /search (or /notes, or the newest notes)."""
     if not is_allowed(update):
         return
-    paths = context.user_data.get("last_results", [])
+    paths = listed_paths(context)
     numbers = re.findall(r"\d+", " ".join(context.args or []))
     if not numbers or not paths:
         await update.message.reply_text("Use /search or /notes first, then /note 1")
@@ -896,10 +902,10 @@ async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     """/delete 2 moves the 2nd note from your last /notes (or /search) to deleted/, after Yes."""
     if not is_allowed(update):
         return
-    paths = context.user_data.get("last_results", [])
+    paths = listed_paths(context)
     numbers = re.findall(r"\d+", " ".join(context.args or []))
     if not numbers or not paths:
-        await update.message.reply_text("Use /notes first, then /delete 1")
+        await update.message.reply_text("Send /delete 1 (numbers as in /notes)")
         return
     n = int(numbers[0])
     if not 1 <= n <= len(paths) or not Path(paths[n - 1]).exists():
@@ -922,11 +928,14 @@ async def delete_button_pressed(update: Update, context: ContextTypes.DEFAULT_TY
     path = context.user_data.pop("delete_path", "")
     if query.data != "del:yes":
         await query.edit_message_text("OK, nothing deleted.")
-    elif not path or not Path(path).exists():
+    elif not path:                               # e.g. the bot restarted since you sent /delete
+        await query.edit_message_text("Please send /delete again.")
+    elif not Path(path).exists():
         await query.edit_message_text("That note is gone already. Run /notes again.")
     else:
+        title = Path(path).read_text(encoding="utf-8").split("\n", 1)[0].lstrip("# ").strip()
         await asyncio.to_thread(processor.delete_note, Path(path))
-        await query.edit_message_text("🗑 Deleted. Send /undelete to bring it back.")
+        await query.edit_message_text(f"🗑️ Deleted: {title}. /undelete brings it back.")
 
 
 async def undelete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

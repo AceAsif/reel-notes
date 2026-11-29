@@ -54,6 +54,8 @@ SAMPLE_NOTES = [  # (title, actions, resources, file name or None). Neutral exam
 # ---- sandbox ------------------------------------------------------------------------------
 
 def write_sample_notes(folder: Path) -> None:
+    """Write the sample notes into `folder` (save_note writes to processor.NOTES_DIR, so point it there)."""
+    processor.NOTES_DIR = folder
     start = datetime(2026, 1, 1, 9, 0)
     for n, (title, actions, resources, file_name) in enumerate(SAMPLE_NOTES):
         data = {"title": title, "category": "tech", "summary": f"About {title}.", "key_points": [title],
@@ -100,6 +102,7 @@ def guard_network() -> dict:
 def sandbox(real_notes: Path | None = None):
     """Point every notes folder and state file at a temporary folder, then put them back."""
     saved = {name: getattr(processor, name) for name in ("NOTES_DIR", "PENDING_DIR", *STATE_FILES)}
+    protected = processor.PROTECTED_NOTES_DIR
     saved_bot = {"ALLOWED_USER_ID": bot.ALLOWED_USER_ID, "TOKEN": getattr(bot, "TOKEN", None)}
     real = [Path(p).resolve() for p in saved.values()]
     net = guard_network()
@@ -111,12 +114,14 @@ def sandbox(real_notes: Path | None = None):
             for name in STATE_FILES:
                 setattr(processor, name, tmp / f"{name.lower()}.json")
             bot.ALLOWED_USER_ID, bot.TOKEN = "1", "123:ABC"
+            processor.PROTECTED_NOTES_DIR = saved["NOTES_DIR"]
             in_use = [Path(getattr(processor, n)).resolve() for n in saved]
             if any(tmp not in p.parents for p in in_use) or set(in_use) & set(real):
                 raise SystemExit("chat_sim: a notes folder or state file is not in the temp folder. Stopped.")
             fill_notes(processor.NOTES_DIR, real_notes)
             yield tmp
         finally:
+            processor.PROTECTED_NOTES_DIR = protected
             for name, value in saved.items():
                 setattr(processor, name, value)
             bot.ALLOWED_USER_ID, bot.TOKEN = saved_bot["ALLOWED_USER_ID"], saved_bot["TOKEN"]

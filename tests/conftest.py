@@ -8,6 +8,19 @@ import pytest
 sys.modules.setdefault("pytesseract", types.SimpleNamespace(pytesseract=types.SimpleNamespace()))
 sys.modules.setdefault("faster_whisper", types.SimpleNamespace(WhisperModel=None))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def real_notes_folder_is_protected():
+    """No test may write into the real notes folder from .env (or the default 'notes')."""
+    import os
+    from dotenv import dotenv_values
+    import processor
+    real = dotenv_values(ROOT / ".env").get("NOTES_DIR") or os.getenv("NOTES_DIR") or str(ROOT / "notes")
+    processor.PROTECTED_NOTES_DIR = Path(real)
+    yield
+    processor.PROTECTED_NOTES_DIR = None
 
 
 @pytest.fixture(autouse=True)
@@ -18,6 +31,7 @@ def private_files_in_tmp(tmp_path, monkeypatch):
                        ("LINK_INDEX_FILE", "link_index.json")):
         monkeypatch.setattr(processor, name, tmp_path / "private" / file, raising=False)
     monkeypatch.setattr(processor, "PENDING_DIR", tmp_path / "private" / "pending", raising=False)
+    monkeypatch.setattr(processor, "NOTES_DIR", tmp_path / "private" / "notes_folder", raising=False)
     # no test may reach a real Ollama on this PC: a test that needs the AI mocks requests.post itself
     def no_network(*a, **k):
         raise processor.requests.exceptions.ConnectionError("no network in tests")

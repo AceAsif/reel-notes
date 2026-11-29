@@ -1312,8 +1312,22 @@ def _index_entry(label: str, path: Path) -> tuple[str, dict] | None:
     return normalise_url(source), {"file": path.name, "saved": f"{saved:%Y-%m-%d %H:%M}", "folder": label}
 
 
+# Tests and the chat simulator set this to the real notes folder, so nothing can write there.
+PROTECTED_NOTES_DIR: Path | None = None
+
+
+def guard_write(path: Path) -> None:
+    """Stop (loudly) before writing into PROTECTED_NOTES_DIR."""
+    if PROTECTED_NOTES_DIR is not None:
+        real = Path(PROTECTED_NOTES_DIR).resolve()
+        target = Path(path).resolve()
+        if target == real or real in target.parents:
+            raise RuntimeError(f"refusing to write into the real notes folder: {target.name}")
+
+
 def write_text_atomic(path: Path, text: str) -> None:
     """Write to a temp file in the same folder, then swap it in, so a crash never leaves half a file."""
+    guard_write(path)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
@@ -1670,6 +1684,7 @@ def sync_pending() -> int:
     for source in waiting:
         target = _free_name(NOTES_DIR, source.name)
         try:
+            guard_write(target)
             shutil.copy2(source, target)
             if target.stat().st_size != source.stat().st_size:
                 target.unlink(missing_ok=True)
@@ -2286,6 +2301,7 @@ def delete_note(path: Path) -> Path:
     folder = path.parent / DELETED_SUBDIR
     folder.mkdir(exist_ok=True)
     target = _free_name(folder, path.name)
+    guard_write(target)
     os.replace(path, target)
     state = load_state()
     state["last_deleted"] = {"from": str(path), "to": str(target)}
@@ -2302,6 +2318,7 @@ def undelete_note() -> Path | None:
         return None
     old = Path(last["from"])
     back = _free_name(old.parent, old.name)
+    guard_write(back)
     os.replace(last["to"], back)
     save_state(state)
     after_notes_change()

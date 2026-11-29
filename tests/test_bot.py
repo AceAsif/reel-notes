@@ -1010,3 +1010,43 @@ def test_screenshot_save_failure_says_send_it_again(monkeypatch):
         types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1)),
         types.SimpleNamespace(user_data={})))
     assert edited == ["Could not save, please send it again."]
+
+
+def test_note_and_delete_without_notes_first_use_the_newest_notes(tmp_path, monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
+    (tmp_path / "2026-11-10_0900_old.md").write_text("# Old one\n", encoding="utf-8")
+    (tmp_path / "2026-11-11_0900_new.md").write_text("# New one\n", encoding="utf-8")
+    msg = FakeMessage("/note 1")
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.note(upd, types.SimpleNamespace(args=["1"], user_data={})))   # after a restart
+    assert msg.replies[-1].startswith("# New one")
+    user_data = {}
+    asyncio.run(bot.delete_cmd(upd, types.SimpleNamespace(args=["2"], user_data=user_data)))
+    assert "Old one" in msg.replies[-1] and user_data["delete_path"].endswith("old.md")
+
+
+def test_yes_delete_names_the_note_and_gone_only_when_gone(tmp_path, monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    monkeypatch.setattr(bot.processor, "delete_note", lambda path: path.unlink())
+    note = tmp_path / "2026-11-10_0900_a.md"
+    note.write_text("# My Tip\n", encoding="utf-8")
+    edited = []
+
+    async def answer():
+        pass
+
+    async def edit(text):
+        edited.append(text)
+
+    def press(user_data):
+        query = types.SimpleNamespace(data="del:yes", answer=answer, edit_message_text=edit)
+        asyncio.run(bot.delete_button_pressed(
+            types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1)),
+            types.SimpleNamespace(user_data=user_data)))
+
+    press({"delete_path": str(note)})
+    press({"delete_path": str(note)})
+    press({})
+    assert edited == ["🗑️ Deleted: My Tip. /undelete brings it back.",
+                      "That note is gone already. Run /notes again.", "Please send /delete again."]
