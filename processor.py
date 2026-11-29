@@ -2255,10 +2255,9 @@ def backfill_text(path: Path, text: str) -> str:
     found["Category"] = found["Category"] or "- Category: other"
     found["Tags"] = found["Tags"] or tags_line([])
     found["Source"] = found["Source"] or "- Source: -"
-    lead = []
-    while rest and not rest[0].strip():
-        lead.append(rest.pop(0))
-    new_head = [lines[0], *(lead or [""]), *[v for v in found.values() if v], *rest]
+    if rest and not rest[0].strip():
+        rest.pop(0)                              # the blank line under the title; added back below
+    new_head = [lines[0], "", *[v for v in found.values() if v], *rest]
     if new_head[-1].strip():
         new_head.append("")
     section, body = "", []

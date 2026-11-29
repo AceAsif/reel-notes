@@ -126,3 +126,11 @@ def test_backfill_adds_missing_header_lines(folder):
     new = p.backfill_text(path, path.read_text(encoding="utf-8")).splitlines()
     assert new[:7] == ["# Bare", "", "- Date: 2026-09-05 12:00", "- Category: other", "- Tags: ",
                        "- Source: -", ""]
+
+
+def test_backfill_keeps_one_blank_line_under_the_title(folder):
+    path = folder / "2026-10-05_1200_habit.md"
+    path.write_text("# Habit\n\n- Date: 2026-10-05 12:00\n- Category: motivation\n- Source: screenshot\n\n"
+                    "## Summary\ns\n", encoding="utf-8")
+    assert p.backfill_text(path, path.read_text(encoding="utf-8")).startswith(
+        "# Habit\n\n- Date: 2026-10-05 12:00\n- Category: motivation\n- Tags: \n- Source: screenshot\n\n## Summary\n")
