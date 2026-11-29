@@ -1,15 +1,13 @@
-# Progress - lock the bot until ALLOWED_USER_ID is set
-Branch: fix/allowed-user-lock
+# Progress - chat ticks match the whole message
+Branch: fix/chat-tick-matching
 Last updated: 2026-11-29
 
 ## Done
-- Step 1: bot.py. is_allowed is False when ALLOWED_USER_ID is empty. A new setup_lock handler (group -3)
-  lets only /start through and replies "Set ALLOWED_USER_ID first" to anything else.
-- Step 2: tests use ID "1" (the fake user) instead of empty; two new tests for empty and set ID.
-  Tests: 700 passed. Chat simulator: 9 of 9.
-
-## Next step
-- Owner: merge. Check that ALLOWED_USER_ID is set before restarting, or the bot only answers /start.
+- Step 1: root cause. Chat passed only the AI keyword ("Claude") to match_actions, and created/create did
+  not match. Now the whole message is scored too, with light stemming; ties go to the newer note.
+- Step 2: clear_winner: one match, or best score >= 1.5x the next, shows only that action (Yes / Not this
+  one). Otherwise the top 5. The Yes confirm is unchanged.
+- Step 3: regression test and a simulator scenario for this exact case. Tests: 699. Simulator: 10 of 10.
 
 # Progress - safe writes for notes and state files
 Branch: fix/safe-writes

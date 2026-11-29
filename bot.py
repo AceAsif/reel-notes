@@ -912,7 +912,8 @@ async def run_chat_intent(update: Update, context: ContextTypes.DEFAULT_TYPE, in
     """Do what a chat message asked, with the same code as the commands. False = just chat."""
     kind, words = intent.get("intent"), (intent.get("words") or "").strip()
     if kind in ("done", "skip"):
-        await offer_chat_action(update.message, context, "x" if kind == "done" else "-", words)
+        await offer_chat_action(update.message, context, "x" if kind == "done" else "-", words,
+                                update.message.text or "")
     elif kind in CHAT_COMMANDS:
         await CHAT_COMMANDS[kind](update, context)
     elif kind == "find_note" and words:
@@ -949,16 +950,17 @@ def pick_buttons(actions: list[dict]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows + [[InlineKeyboardButton("Cancel", callback_data="chatact:no")]])
 
 
-async def offer_chat_action(message, context, mark: str, words: str) -> None:
+async def offer_chat_action(message, context, mark: str, words: str, said: str = "") -> None:
     """"I finished the Hallmark task": one match -> Yes / Not this one / Cancel. Several matches,
     or none (then the 5 closest actions) -> a button per action. Nothing changes until "Yes"."""
-    found = processor.match_actions(words) if words else []
+    # the AI's words may be one keyword ("Claude"), so score against the whole message too
+    found = processor.match_actions(f"{words} {said}") if words or said else []
     shown = found or processor.closest_actions(words)
     if not shown:
         await message.reply_text("You have no open actions. 🎉")
         return
     context.user_data["chat_action"] = {"mark": mark, "ids": [processor.action_id(a) for a in shown], "i": 0}
-    if len(found) == 1:
+    if processor.clear_winner(found):                  # "Not this one" moves on to the next match
         await message.reply_text(chat_action_text(mark, found[0]), reply_markup=chat_action_buttons(mark))
         return
     verb = "tick off" if mark == "x" else "skip"

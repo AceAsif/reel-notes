@@ -2813,12 +2813,23 @@ def _word_hit(word: str, targets: set[str]) -> bool:
         len(t) >= 4 and difflib.SequenceMatcher(None, word, t).ratio() >= 0.85 for t in targets)
 
 
+def _match_stem(word: str) -> str:
+    """'downloaded' -> 'download', 'created' and 'create' -> 'creat', so tenses match."""
+    stem = _idea_word(word)
+    return stem[:-1] if stem.endswith("e") and len(stem) >= 5 else stem
+
+
+def _raw_words(text: str) -> list[str]:
+    return [w.lower() for w in re.findall(r"[A-Za-z0-9]{2,}", text or "")]
+
+
 def _match_words(text: str) -> set[str]:
-    return idea_words(text) | {w.lower() for w in re.findall(r"[A-Za-z0-9]{2,}", text or "")}
+    raw = _raw_words(text)
+    return set(raw) | {_match_stem(w) for w in raw}
 
 
 def _query_words(words: str) -> set[str]:
-    return {w for w in _match_words(words) if w not in TASK_FILLER and w not in STOPWORDS}
+    return {_match_stem(w) for w in _raw_words(words) if w not in TASK_FILLER and w not in STOPWORDS}
 
 
 def _note_match_fields(path: Path) -> dict[str, set[str]]:
@@ -2845,8 +2856,14 @@ def match_actions(words: str, limit: int = CHAT_PICK_LIMIT) -> list[dict]:
                     for w in query)
         if score:
             scored.append((score, a))
-    scored.sort(key=lambda s: -s[0])                 # stable: /todo order inside one score
-    return [a for _, a in scored[:limit]]
+    scored.sort(key=lambda s: s[1]["path"].name, reverse=True)      # ties: newer note first
+    scored.sort(key=lambda s: -s[0])
+    return [dict(a, score=score) for score, a in scored[:limit]]
+
+
+def clear_winner(found: list[dict]) -> bool:
+    """One match, or the best scores at least 1.5x the next one."""
+    return len(found) == 1 or (len(found) > 1 and found[0]["score"] >= 1.5 * found[1]["score"])
 
 
 def closest_actions(words: str, limit: int = CHAT_PICK_LIMIT) -> list[dict]:
