@@ -1660,7 +1660,7 @@ def write_note_file(name: str, text: str, keep_existing: bool = True) -> Path:
         write_text_atomic(path, text)
         _log_notes(f"notes folder not available ({exc!r}). Saved {path.name} in {PENDING_DIR} for now")
     add_to_link_index(path)
-    rebuild_folder_files()
+    after_notes_change()
     return path
 
 
@@ -1697,7 +1697,7 @@ def sync_pending() -> int:
     if moved:
         _log_notes(f"moved {moved} note(s) from {PENDING_DIR} to {NOTES_DIR}")
         rebuild_link_index()                      # their folder changed (and maybe their name)
-        rebuild_folder_files()
+        after_notes_change()
     return moved
 
 
@@ -2115,7 +2115,7 @@ def complete_actions(numbers: list[int], mark: str = "x") -> list[str]:
             lines[i] = set_status(lines[i].replace("- [ ] ", f"- [{mark}] ", 1)) + stamp
         write_text_atomic(path, "\n".join(lines) + "\n")
     if chosen:
-        rebuild_folder_files()
+        after_notes_change()
     return [a["action"] for a in chosen]
 
 
@@ -2176,7 +2176,7 @@ def add_learning(note_name: str, action_text: str, learning: str) -> bool:
     else:
         lines.insert(i + 1, line)
     write_text_atomic(path, "\n".join(lines) + "\n")
-    rebuild_folder_files()
+    after_notes_change()
     return True
 
 
@@ -2288,7 +2288,8 @@ DELETED_SUBDIR = "deleted"      # note_paths() lists only the top folder, so del
 
 
 def after_notes_change() -> None:
-    """Rebuild INDEX.md, DONE.md and the search index after a note comes or goes."""
+    """After any note change: rebuild INDEX.md and DONE.md, and sync the search index.
+    The sync only embeds notes whose searched text changed (a tick changes no searched text)."""
     rebuild_folder_files()
     try:
         sync_search_index()
@@ -2373,7 +2374,7 @@ def backfill_notes(apply: bool = False, limit: int | None = None) -> list[tuple[
     if apply:
         for path, _, new in changes:
             write_text_atomic(path, new)
-        rebuild_folder_files()
+        after_notes_change()
     return changes
 
 
@@ -2662,7 +2663,7 @@ def undo_cleanup() -> int:
                 break
     CLEANUP_UNDO_FILE.unlink(missing_ok=True)
     if restored:
-        rebuild_folder_files()
+        after_notes_change()
     return restored
 
 
