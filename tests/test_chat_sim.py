@@ -17,6 +17,7 @@ INTENTS = {"I finished the Hallmark task": ("done", "Hallmark"), "skip the BLA o
            "I finished the orbit task": ("done", "orbit"),
            "I finished the Remotion task": ("done", "Remotion"),
            "what is Strix used for?": ("chat", "Strix"),
+           "open my note about the Strix security scanner": ("show_note", "Strix security scanner"),
            "I have downloaded Claude Code and created a new folder for my project. Mark it as done.":
                ("done", "Claude")}
 

@@ -130,7 +130,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n"
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
         "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /stats\n"
-        "Notes: /ask question  /notes  /note 1  /file 1  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
+        "Notes: /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/health  /update\n\n"
@@ -232,11 +232,41 @@ async def process_screenshots(msgs: list) -> None:
                 await download(media, path)
                 paths.append(path)
             note_path, data = await asyncio.to_thread(
-                processor.process_videos, paths, source, caption)
+                processor.process_videos, paths, source, caption, check_screenshots=True)
     except Exception as exc:
         await status.edit_text(f"❌ Something went wrong: {exc}")
         return
+    if note_path is None:                        # nothing to learn found: ask before saving
+        key = f"{first.chat_id}-{first.message_id}"
+        _held_shots[key] = data
+        await status.edit_text("This looks like a plain screenshot. Save it as a note?",
+                               reply_markup=InlineKeyboardMarkup([[
+                                   InlineKeyboardButton("💾 Save", callback_data=f"shot:save:{key}"),
+                                   InlineKeyboardButton("🗑 Discard", callback_data=f"shot:discard:{key}")]]))
+        return
     await send_note_reply(status, data, note_path)
+
+
+# shortcut: held screenshots live in memory, so a bot restart forgets them (send it again).
+_held_shots: dict[str, dict] = {}
+
+
+async def shot_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Save or Discard for a screenshot with nothing to learn found."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, key = query.data.split(":", 2)
+    data = _held_shots.pop(key, None)
+    if data is None:
+        await query.edit_message_text("I don't have this screenshot any more. Please send it again.")
+        return
+    if what == "discard":
+        await query.edit_message_text("OK, not saved.")
+        return
+    path = await asyncio.to_thread(processor.save_note, data, *data.pop("held"))
+    await send_note_reply(query.message, data, path)
 
 
 LINK_PATTERN = (r"https?://\S*(instagram\.com|facebook\.com|fb\.watch|"
@@ -303,7 +333,8 @@ async def save_again_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
             return
         text = path.read_text(encoding="utf-8")
         full = query.data == "again:full"
-        parts = processor.split_messages((text if full else processor.short_note(text)).splitlines())
+        parts = processor.split_messages(
+            (processor.hide_status(text) if full else processor.short_note(text)).splitlines())
         for i, part in enumerate(parts):
             more = None if full or i < len(parts) - 1 else InlineKeyboardMarkup(
                 [[InlineKeyboardButton("📄 Full note", callback_data="again:full")]])
@@ -854,6 +885,52 @@ async def note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("No note with that number. Run /search or /notes again.")
         return
     await send_note(update, Path(paths[n - 1]))
+
+
+async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/delete 2 moves the 2nd note from your last /notes (or /search) to deleted/, after Yes."""
+    if not is_allowed(update):
+        return
+    paths = context.user_data.get("last_results", [])
+    numbers = re.findall(r"\d+", " ".join(context.args or []))
+    if not numbers or not paths:
+        await update.message.reply_text("Use /notes first, then /delete 1")
+        return
+    n = int(numbers[0])
+    if not 1 <= n <= len(paths) or not Path(paths[n - 1]).exists():
+        await update.message.reply_text("No note with that number. Run /notes again.")
+        return
+    path = Path(paths[n - 1])
+    context.user_data["delete_path"] = str(path)
+    title = path.read_text(encoding="utf-8").split("\n", 1)[0].lstrip("# ").strip()
+    await update.message.reply_text(
+        f"Delete this note?\n📝 {title}\nIt moves to the deleted folder. /undelete brings it back.",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🗑 Yes, delete", callback_data="del:yes"),
+                                            InlineKeyboardButton("Cancel", callback_data="del:no")]]))
+
+
+async def delete_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    path = context.user_data.pop("delete_path", "")
+    if query.data != "del:yes":
+        await query.edit_message_text("OK, nothing deleted.")
+    elif not path or not Path(path).exists():
+        await query.edit_message_text("That note is gone already. Run /notes again.")
+    else:
+        await asyncio.to_thread(processor.delete_note, Path(path))
+        await query.edit_message_text("🗑 Deleted. Send /undelete to bring it back.")
+
+
+async def undelete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/undelete puts back the last deleted note."""
+    if not is_allowed(update):
+        return
+    back = await asyncio.to_thread(processor.undelete_note)
+    await update.message.reply_text(f"↩️ Put back: {back.name}" if back else
+                                    "Nothing to undelete. I only remember the last /delete.")
 
 
 async def send_note(update: Update, path: Path) -> None:
@@ -1900,6 +1977,10 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("low", low))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
+    app.add_handler(CommandHandler("delete", delete_cmd))
+    app.add_handler(CommandHandler("undelete", undelete_cmd))
+    app.add_handler(CallbackQueryHandler(delete_button_pressed, pattern=r"^del:(yes|no)$"))
+    app.add_handler(CallbackQueryHandler(shot_button_pressed, pattern=r"^shot:(save|discard):"))
     app.add_handler(CommandHandler("notes", notes_list))
     app.add_handler(CommandHandler("tag", tag))
     app.add_handler(CallbackQueryHandler(tag_button_pressed, pattern=r"^tag:"))

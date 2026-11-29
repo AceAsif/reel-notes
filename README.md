@@ -69,6 +69,7 @@ Reel video ───────────────────────
 | `/usage` | How often you used each command (only the names are counted) |
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
+| `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
 
 **Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, 🔥 high priority first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Every Sunday at 9:00 a **weekly review** sends your stats and the open actions. Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
 
@@ -125,6 +126,8 @@ Send a link to a Threads post (`threads.com` or `threads.net`). These work: a no
 ## Screenshots → notes
 
 Send a screenshot (or several as one album) to the bot. It reads the text (OCR) and saves a normal note: summary, key points, resources and actions.
+
+If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot asks first: "This looks like a plain screenshot. Save it as a note?" with Save / Discard. Nothing is saved until you press Save.
 - An album of up to 10 screenshots becomes **one** note.
 - Add a caption to give context. If the caption has the reel link, it becomes the note's Source (and duplicates are caught).
 - For the sharpest text, send the image **as a file** (📎 → File). Telegram makes normal photos smaller.

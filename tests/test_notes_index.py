@@ -134,3 +134,55 @@ def test_backfill_keeps_one_blank_line_under_the_title(folder):
                     "## Summary\ns\n", encoding="utf-8")
     assert p.backfill_text(path, path.read_text(encoding="utf-8")).startswith(
         "# Habit\n\n- Date: 2026-10-05 12:00\n- Category: motivation\n- Tags: \n- Source: screenshot\n\n## Summary\n")
+
+
+def test_backfilled_note_keeps_the_same_open_count(folder):
+    # regression: the open count must not change after the backfill (double space, habits, done lines)
+    path = folder / "2026-10-03_0900_mixed.md"
+    path.write_text("# Mixed\n\n- Category: tech\n- Source: x\n\n## Action items\n- [ ] 🔥 One\n- [ ]  Two\n"
+                    "- [x] Done ✅ 2026-10-04\n  - 💡 Learned: a\n- [-] Skip ❌ 2026-10-04\n\n"
+                    "## Habit to try\n- [ ] 🧠 Every day, walk\n\n## Transcript\n- [ ] not an action\n",
+                    encoding="utf-8")
+    before = [(a["action"], a["id"]) for a in p.open_actions()]
+    p.backfill_notes(apply=True)
+    assert [(a["action"], a["id"]) for a in p.open_actions()] == before and len(before) == 3
+
+
+def test_hide_status_in_what_the_bot_shows(folder):
+    path = sample(actions=["Read the docs"])
+    p.complete_actions([1], "x")
+    shown = p.note_summary_text(path) + p.short_note(path.read_text(encoding="utf-8"))
+    assert "[done]" not in shown and "[open]" not in shown and "- [x] " in shown
+    assert "[done]" in path.read_text(encoding="utf-8")                    # the file keeps it
+
+
+def test_delete_moves_to_deleted_and_undelete_puts_it_back(folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(p, "STATE_FILE", tmp_path / "state_for_test.json")
+    monkeypatch.setattr(p, "SEARCH_INDEX_FILE", tmp_path / "index_for_test.json")
+    monkeypatch.setattr(p, "embed", lambda texts, prefix: [[1.0] for _ in texts])
+    keep, gone = sample("Keep Me"), sample("Delete Me", source="https://example.com/b")
+    p.sync_search_index()
+    moved = p.delete_note(gone)
+    assert not gone.exists() and moved.parent == folder / "deleted" and moved.is_file()
+    assert p.note_paths(folder) == [keep] and "Delete Me" not in read(folder, "INDEX.md")
+    assert list(p.sync_search_index()["notes"]) == [keep.name]
+    assert p.search_notes("Delete") == [] and p.open_actions()[0]["title"] == "Keep Me"
+    assert p.undelete_note() == gone and gone.is_file() and "Delete Me" in read(folder, "INDEX.md")
+    assert p.undelete_note() is None
+
+
+def test_plain_screenshot_is_not_saved(folder, monkeypatch, tmp_path):
+    shot = tmp_path / "a.png"
+    shot.write_bytes(b"x")
+    monkeypatch.setattr(p, "image_text", lambda s, w: "12:30 battery 80%")
+    monkeypatch.setattr(p, "summarise", lambda t, s, c: {
+        "title": "Phone", "category": "other", "summary": "s", "key_points": [], "resources": [],
+        "tags": [], "claims": [], "action_items": [], "quote": "", "lesson": "", "habit": ""})
+    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema=None: {"learnable": False})
+    path, data = p.process_videos([shot], "screenshot", check_screenshots=True)
+    assert path is None and p.note_paths(folder) == []
+    assert p.save_note(data, *data.pop("held")).is_file()                  # Save
+    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema=None: {"learnable": True})
+    assert p.process_videos([shot], "screenshot", check_screenshots=True)[0] is not None
+    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema=None: {"learnable": False})
+    assert p.process_videos([shot], "screenshot")[0] is not None           # reels/videos: no check
