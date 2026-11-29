@@ -53,7 +53,7 @@ Reel video ───────────────────────
 | `/month`, `/month last` | Your learning this month so far, or last month: topics, reels saved, actions finished |
 | `/newchat` | Forget the current conversation and start fresh |
 | `/ask your question` | Answers from **your saved notes only**, e.g. `/ask which tools help Claude remember things?`. Shows which notes it used, so you can check. If nothing matches, it says so instead of guessing |
-| `/search strix` | Finds every note that mentions it. Several words must all match: `/search claude memory` |
+| `/search strix` | Finds notes by meaning and by exact words (`/search how to film a video` finds video notes without those words). The exact title always comes first. Shows the top 5 with date and the matching key point, an **Open** button for each, and **More** for 6 to 10. The numbers also work with `/note 2` and `/delete 2`. If Ollama is off, it searches exact words only and says so |
 | `/notes` | Lists your 10 newest notes |
 | `/note 1` | Opens note 1 from your last `/search`, `/notes` or `/tag` (without the transcript) |
 | `/tags` | Lists all your tags with how many notes use each |

@@ -115,7 +115,7 @@ def test_meaning_search_finds_note_without_the_word(notes):
 def test_exact_words_scaled_and_mixed(notes, monkeypatch):
     folder, _ = notes
     write(folder, "2026-11-01 a.md", "Coding coding", "coding")
-    write(folder, "2026-11-02 b.md", "Coding", "x")
+    write(folder, "2026-11-02 b.md", "Coding tips", "x")      # not the title "coding" itself
     monkeypatch.setattr(p, "embed", lambda texts, prefix: [[1.0, 0.0, 0.0] for _ in texts])
     found = p.meaning_search("coding")           # same meaning (no spread, so 0): more words wins
     assert found[0]["path"].name == "2026-11-01 a.md"
