@@ -47,6 +47,7 @@ SAMPLE_NOTES = [  # (title, actions, resources, file name or None). Neutral exam
     ("Animated captions", ["Add captions to a reel"], [{"name": "Remotion", "link": "https://www.remotion.dev"}], None),
     # newest note; "Claude" is also in the first note, so one keyword is not enough
     ("Claude Code first steps", ["Download Claude Code and create a new folder for your project."], [], None),
+    ("Cracked Skills", ["Set up the Cracked Skills repo"], [], None),
 ]
 
 

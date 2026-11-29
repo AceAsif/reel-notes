@@ -1,3 +1,15 @@
+# Progress - completion phrases and the /done list
+Branch: feature/done-list
+Last updated: 2026-11-29
+
+## Done
+- Step 1: chat. "I have downloaded X", "I've set up X", "I installed X" (COMPLETION_RE) run the whole-message
+  matcher with no AI call. A clear match with score >= 6 asks "Tick this action?" (Yes / Not this one).
+  No match: normal chat. Nothing is ticked without Yes.
+- Step 2: /done with no number lists ticked actions, newest first, 10 per page with Next. /done week: last
+  7 days. Each line: date, action, note title, learning. Skipped actions are left out.
+- Step 3: /start, README, botfather-commands.txt. Tests: 707. Simulator: 12 of 12 (2 new scenarios).
+
 # Progress - chat ticks match the whole message
 Branch: fix/chat-tick-matching
 Last updated: 2026-11-29

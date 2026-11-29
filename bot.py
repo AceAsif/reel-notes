@@ -129,12 +129,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"Hi! Your Telegram user ID is {update.effective_user.id}\n"
         "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n"
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /stats\n"
+        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /stats\n"
         "Notes: /ask question  /notes  /note 1  /file 1  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/health  /update\n\n"
-        "Or just talk to me! Ask anything about your notes, e.g. \"what did I save about Claude?\" (/newchat starts over)\n\n"
+        "Or just talk to me! Ask anything about your notes, e.g. \"what did I save about Claude?\", or tell me \"I have downloaded Claude Code\" to tick it off (/newchat starts over)\n\n"
         "Every morning I'll send one action to do, and every Sunday a weekly review."
     )
 
@@ -681,6 +681,11 @@ async def mark_actions(update: Update, context: ContextTypes.DEFAULT_TYPE,
     if not is_allowed(update):
         return
     numbers = [int(x) for x in re.findall(r"\d+", " ".join(context.args or []))]
+    if not numbers and command == "done":                # /done or /done week: what you finished
+        week = "week" in [a.lower() for a in context.args or []]
+        text, buttons = done_page(0, week)
+        await update.message.reply_text(text, reply_markup=buttons)
+        return
     if not numbers:
         await update.message.reply_text(
             f"Usage: /{command} 2  or  /{command} 1 3 4  (numbers come from /todo)")
@@ -704,6 +709,25 @@ async def mark_actions(update: Update, context: ContextTypes.DEFAULT_TYPE,
 async def done(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/done 2  or  /done 1 3 4  ticks off actions by their /todo number."""
     await mark_actions(update, context, "x", "done", "✅ Done:")
+
+
+def done_page(page: int, week: bool) -> tuple[str, InlineKeyboardMarkup | None]:
+    since = datetime.date.today() - datetime.timedelta(days=6) if week else None
+    items = processor.done_actions(since)
+    more = (page + 1) * processor.DONE_PAGE < len(items)
+    buttons = InlineKeyboardMarkup([[InlineKeyboardButton(
+        "Next ▶", callback_data=f"donelist:{page + 1}:{int(week)}")]]) if more else None
+    return processor.done_list_text(items, page, week), buttons
+
+
+async def done_list_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, page, week = query.data.split(":")
+    text, buttons = done_page(int(page), week == "1")
+    await query.edit_message_text(text, reply_markup=buttons)
 
 
 async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -878,6 +902,11 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if replied is not None and replied.message_id in context.user_data.get("learn_q", {}):
         await save_learning(update, context, replied.message_id)
         return
+    if processor.COMPLETION_RE.search(text) and not processor.TASK_HINT_RE.search(text):
+        found = processor.match_actions(text)          # "I have downloaded X": ask, never tick
+        if found and found[0]["score"] >= processor.COMPLETION_MIN_SCORE and processor.clear_winner(found):
+            await offer_chat_action(update.message, context, "x", "", text)
+            return
     await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
     try:
         intent = await asyncio.to_thread(processor.detect_intent, text)
@@ -930,7 +959,7 @@ async def run_chat_intent(update: Update, context: ContextTypes.DEFAULT_TYPE, in
 
 
 def chat_action_text(mark: str, action: dict) -> str:
-    verb = "Tick this off as done?" if mark == "x" else "Skip this action?"
+    verb = "Tick this action?" if mark == "x" else "Skip this action?"
     return f"{verb}\n\n• {action['action']}\n📝 from: {action['title']}"
 
 
@@ -1877,6 +1906,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(tag_button_pressed, pattern=r"^tag:"))
     app.add_handler(CallbackQueryHandler(nudge_button_pressed, pattern=r"^nudge:"))
     app.add_handler(CallbackQueryHandler(todo_button_pressed, pattern=r"^todo:"))
+    app.add_handler(CallbackQueryHandler(done_list_pressed, pattern=r"^donelist:\d+:[01]$"))
     app.add_handler(CommandHandler("nudge", nudge))
     app.add_handler(CommandHandler("tags", tags))
     app.add_handler(CommandHandler("tools", tools))

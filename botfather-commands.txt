@@ -1,6 +1,6 @@
 todo - Show open action items
 nudge - One action to do now
-done - Tick off actions, e.g. /done 2
+done - Tick off actions (/done 2), or list what you finished (/done, /done week)
 skip - Drop actions, e.g. /skip 3
 high - Make an action high priority, e.g. /high 3
 low - Make an action low priority, e.g. /low 3
