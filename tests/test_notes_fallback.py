@@ -72,7 +72,7 @@ def test_two_notes_with_the_same_title_in_the_same_minute_are_both_kept(drive, m
     assert first.name == "2026-01-02_0930_tool-tips.md"
     assert second.name == "2026-01-02_0930_tool-tips_2.md"
     assert third.name == "2026-01-02_0930_tool-tips_3.md"
-    assert sorted(drive.glob("*.md")) == [first, second, third]
+    assert p.note_paths(drive) == [first, second, third]
     assert [p.note_source(f) for f in (first, second, third)] == ["https://x/1", "https://x/2", "https://x/3"]
     assert len(p.open_actions()) == 3                               # no action is lost
 
@@ -181,7 +181,7 @@ def test_a_bad_copy_is_not_trusted(gone, tmp_path, monkeypatch):
     monkeypatch.setattr(p, "NOTES_DIR", drive)
     monkeypatch.setattr(p.shutil, "copy2", lambda src, dst: Path(dst).write_text("cut"))
     assert p.sync_pending() == 0
-    assert a.exists() and list(drive.glob("*.md")) == []                        # the cut copy is removed
+    assert a.exists() and p.note_paths(drive) == []                        # the cut copy is removed
 
 
 def test_nothing_is_moved_when_pending_is_the_notes_folder(tmp_path, monkeypatch):
@@ -257,7 +257,7 @@ def test_the_regular_check_moves_waiting_notes_and_tells_you_once(gone, tmp_path
     monkeypatch.setattr(p, "NOTES_DIR", drive)
     asyncio.run(bot.run_due_jobs(ctx))
     assert ctx.sent == [(42, "📁 Your notes folder is back. Moved 2 notes from this PC to it.")]
-    assert len(list(drive.glob("*.md"))) == 2 and p.pending_notes() == []
+    assert len(p.note_paths(drive)) == 2 and p.pending_notes() == []
     asyncio.run(bot.run_due_jobs(ctx))
     assert len(ctx.sent) == 1                                        # no second message
 
@@ -274,4 +274,4 @@ def test_a_lost_message_does_not_undo_the_move(gone, tmp_path, monkeypatch):
         raise bot.NetworkError("no internet")
     ctx.bot.send_message = offline
     asyncio.run(bot.run_due_jobs(ctx))
-    assert len(list(drive.glob("*.md"))) == 1 and p.pending_notes() == []
+    assert len(p.note_paths(drive)) == 1 and p.pending_notes() == []

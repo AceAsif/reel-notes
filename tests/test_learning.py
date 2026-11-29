@@ -68,7 +68,7 @@ def test_a_long_learning_is_cut_to_one_short_line():
 
 
 @pytest.mark.parametrize("line,expected", [
-    ("- [x] Read the docs ✅ 2026-11-20", "Read the docs"),
+    ("- [x] [done] Read the docs ✅ 2026-11-20", "Read the docs"),
     ("- [x] 🔥 🧠 Every morning, write 3 goals 📅 2026-11-25 ✅ 2026-11-20", "Every morning, write 3 goals"),
     ("- [x] 🔽 🔗 Open the repo ✅ 2026-11-20", "Open the repo"),
     ("- [ ] Read the docs", None),
@@ -106,11 +106,11 @@ def test_a_second_answer_replaces_the_first(notes):
 def test_works_with_priority_type_and_due_date(notes):
     path = make_note([{"text": "Write 3 goals", "priority": "high", "type": "habit"}])
     lines = path.read_text(encoding="utf-8").splitlines()
-    i = next(n for n, ln in enumerate(lines) if ln.startswith("- [ ] 🔥 🧠 Write 3 goals"))
+    i = next(n for n, ln in enumerate(lines) if ln.startswith("- [ ] [open] 🔥 🧠 Write 3 goals"))
     lines[i] += " 📅 2026-12-24"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     tick("Write 3 goals")
-    assert "- [x] 🔥 🧠 Write 3 goals 📅 2026-12-24 ✅ " in path.read_text(encoding="utf-8")
+    assert "- [x] [done] 🔥 🧠 Write 3 goals 📅 2026-12-24 ✅ " in path.read_text(encoding="utf-8")
     assert p.add_learning(path.name, "Write 3 goals", "It takes two minutes")
 
 

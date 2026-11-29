@@ -76,8 +76,8 @@ def test_new_note_keeps_one_entry_with_the_actions_priority(notes, monkeypatch):
     data = p.summarise("words", "", "")
     assert data["action_items"] == [] and data["habit"] == HABIT and data["habit_priority"] == "high"
     save(data)
-    text = next(notes.glob("*.md")).read_text(encoding="utf-8")
-    assert f"## Habit to try\n- [ ] 🔥 🧠 {HABIT}\n" in text
+    text = p.note_paths(notes)[0].read_text(encoding="utf-8")
+    assert f"## Habit to try\n- [ ] [open] 🔥 🧠 {HABIT}\n" in text
     open_now = p.open_actions()
     assert len(open_now) == 1                                      # ONE to-do, not two
     assert (open_now[0]["priority"], open_now[0]["kind"], open_now[0]["action"]) == ("high", "habit", HABIT)
@@ -91,7 +91,7 @@ def test_a_different_action_stays_next_to_the_habit(notes, monkeypatch):
     assert [a["text"] for a in data["action_items"]] == ["Read the first chapter of Atomic Habits"]
     assert "habit_priority" not in data
     save(data)
-    assert "- [ ] " + HABIT + "\n" in next(notes.glob("*.md")).read_text(encoding="utf-8")   # no icons
+    assert "- [ ] [open] " + HABIT + "\n" in p.note_paths(notes)[0].read_text(encoding="utf-8")   # no icons
     assert len(p.open_actions()) == 2
 
 
@@ -136,7 +136,7 @@ def old_note_with_pair(habit_due=None, action_due=None, source="https://x/old", 
     path = save(data, source)
     lines = path.read_text(encoding="utf-8").splitlines()
     if habit_due:
-        i = next(n for n, ln in enumerate(lines) if ln == f"- [ ] {HABIT}")
+        i = next(n for n, ln in enumerate(lines) if ln == f"- [ ] [open] {HABIT}")
         lines[i] += f" 📅 {habit_due}"
     if action_due:
         i = next(n for n, ln in enumerate(lines) if ln.startswith("- [ ] ") and ACTION in ln)
@@ -153,7 +153,7 @@ def test_the_old_pair_is_two_to_dos_and_cleanup_skips_the_habit(notes):
     p.skip_with_undo(plan["ids"])
     left = p.open_actions()
     assert [a["action"] for a in left] == [ACTION]                  # the action stays
-    assert HABIT in next(notes.glob("*.md")).read_text(encoding="utf-8")      # the note is not changed otherwise
+    assert HABIT in p.note_paths(notes)[0].read_text(encoding="utf-8")      # the note is not changed otherwise
     assert p.cleanup_plan()["ids"] == []                            # nothing more to do
 
 
@@ -176,7 +176,7 @@ def test_if_only_the_habit_has_a_due_date_the_action_is_skipped(notes):
 def test_a_habit_that_repeats_an_extra_action_is_not_skipped_with_it(notes):
     # the note has two actions: the best one is kept, the extra repeats the habit
     old_note_with_pair(other_actions=["Install Ollama and pull the qwen3 model"])
-    data_lines = next(notes.glob("*.md")).read_text(encoding="utf-8")
+    data_lines = p.note_paths(notes)[0].read_text(encoding="utf-8")
     assert data_lines.count("- [ ]") == 3
     plan = p.cleanup_plan()
     p.skip_with_undo(plan["ids"])

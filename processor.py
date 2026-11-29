@@ -315,9 +315,26 @@ def clean_claims(items) -> list[dict]:
     return result[:4]
 
 
+# A plain-text status after the checkbox, for readers that don't know Markdown tasks.
+STATUS_WORD = {" ": "open", "x": "done", "-": "skipped"}
+STATUS_LINE_RE = re.compile(r"^- \[( |x|-)\] (?:\[(?:open|done|skipped)\] )?")
+STATUS_TEXT_RE = re.compile(r"^\[(?:open|done|skipped)\] ")
+
+
+def set_status(line: str) -> str:
+    """'- [x] Do it' -> '- [x] [done] Do it'. Any old status word is replaced."""
+    m = STATUS_LINE_RE.match(line)
+    return f"- [{m.group(1)}] [{STATUS_WORD[m.group(1)]}] " + line[m.end():] if m else line
+
+
+def strip_status(text: str) -> str:
+    """The text after the checkbox, without its '[open] ' status word."""
+    return STATUS_TEXT_RE.sub("", text)
+
+
 def action_line(action: dict) -> str:
-    """'- [ ] 🔥 Do the thing' — the icon after the checkbox stores the priority."""
-    return (f"- [ ] {PRIORITY_ICON[action['priority']]}"
+    """'- [ ] [open] 🔥 Do the thing' — the icon after the status stores the priority."""
+    return (f"- [ ] [open] {PRIORITY_ICON[action['priority']]}"
             f"{kind_icon(action.get('kind', ''))}{action['text']}")
 
 
@@ -888,11 +905,11 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
         "",
         f"- Date: {now:%Y-%m-%d %H:%M}",
         f"- Category: {data['category']}",
+        tags_line(data.get("tags", [])),
         f"- Source: {source or '-'}",
         *([f"- Creator: {data['creator']}"] if data.get("creator") else []),
         f"- Language: {language}" + (" (translated to English)" if language != "en" else ""),
         *([f"- Slides: {slide_summary(data)}"] if slide_total(data) > 1 else []),
-        tags_line(data.get("tags", [])),
         "",
         "## Summary",
         data["summary"],
@@ -1240,9 +1257,17 @@ LINK_INDEX_FILE = Path(os.getenv("LINK_INDEX_FILE", "link_index.json"))
 LINK_INDEX_VERSION = 1           # raise it when normalise_url() changes, so old keys are rebuilt
 
 
+FOLDER_FILES = ("INDEX.md", "DONE.md", "WEEKLY.md")   # made by the bot for outside readers, not notes
+
+
+def note_paths(folder: Path) -> list[Path]:
+    """The notes in a folder, sorted. INDEX.md, DONE.md and WEEKLY.md are never notes."""
+    return sorted(p for p in folder.glob("*.md") if p.name not in FOLDER_FILES)
+
+
 def _note_files() -> list[tuple[str, Path]]:
     return [(label, p) for label, folder in (("notes", NOTES_DIR), ("pending", PENDING_DIR))
-            if folder.is_dir() for p in sorted(folder.glob("*.md"))]
+            if folder.is_dir() for p in note_paths(folder)]
 
 
 def _index_entry(label: str, path: Path) -> tuple[str, dict] | None:
@@ -1373,7 +1398,7 @@ def motivation_lines(data: dict) -> list[str]:
     if data.get("lesson"):
         lines += ["## Main lesson", data["lesson"], ""]
     if data.get("habit"):
-        lines += ["## Habit to try", f"- [ ] {habit_prefix(data)}{data['habit']}", ""]
+        lines += ["## Habit to try", f"- [ ] [open] {habit_prefix(data)}{data['habit']}", ""]
     return lines
 
 
@@ -1394,7 +1419,7 @@ def open_actions() -> list[dict]:
     results = []
     if not NOTES_DIR.exists():
         return results
-    for note in sorted(NOTES_DIR.glob("*.md")):
+    for note in note_paths(NOTES_DIR):
         lines = note.read_text(encoding="utf-8").splitlines()
         title = lines[0].lstrip("# ").strip() if lines else note.stem
         category = next((ln[len("- Category: "):].strip() for ln in lines[:8]
@@ -1405,7 +1430,7 @@ def open_actions() -> list[dict]:
                 section = line[3:].strip()
             # Only real action items count, not "- [ ]" text inside a transcript/caption
             elif section in ("Action items", "Habit to try") and line.startswith("- [ ] "):
-                priority, text = split_priority(line[6:].strip())
+                priority, text = split_priority(strip_status(line[6:].strip()))
                 stored_kind, text = split_kind(text)
                 text, due = split_due(text)
                 repeat = sum(r["path"] == note and r["action"] == text for r in results) + 1
@@ -1447,7 +1472,7 @@ def todo_line(action: dict, priority: str | None = None, due: date | None | str 
     """Rebuild a '- [ ]' line, keeping (or changing) the priority and due date."""
     due = action.get("due") if due == "keep" else due
     saved = action["kind"] if action.get("kind_saved") else ""      # older lines stay as they are
-    line = ("- [ ] " + PRIORITY_ICON[priority or action["priority"]]
+    line = ("- [ ] [open] " + PRIORITY_ICON[priority or action["priority"]]
             + kind_icon(saved) + action["action"])
     return line + (f" 📅 {due:%Y-%m-%d}" if due else "")
 
@@ -1522,7 +1547,7 @@ def rename_tag(old: str, new: str) -> int:
         return 0
     old, new = old_c[0], new_c[0]
     changed = 0
-    for path in NOTES_DIR.glob("*.md"):
+    for path in note_paths(NOTES_DIR):
         tags = read_tags(path)
         if old not in tags:
             continue
@@ -1589,12 +1614,13 @@ def write_note_file(name: str, text: str, keep_existing: bool = True) -> Path:
         write_text_atomic(path, text)
         _log_notes(f"notes folder not available ({exc!r}). Saved {path.name} in {PENDING_DIR} for now")
     add_to_link_index(path)
+    rebuild_folder_files()
     return path
 
 
 def pending_notes() -> list[Path]:
     """Notes saved on this PC while the notes folder was missing."""
-    return sorted(PENDING_DIR.glob("*.md")) if PENDING_DIR.is_dir() else []
+    return note_paths(PENDING_DIR) if PENDING_DIR.is_dir() else []
 
 
 def is_pending(path: Path) -> bool:
@@ -1624,6 +1650,7 @@ def sync_pending() -> int:
     if moved:
         _log_notes(f"moved {moved} note(s) from {PENDING_DIR} to {NOTES_DIR}")
         rebuild_link_index()                      # their folder changed (and maybe their name)
+        rebuild_folder_files()
     return moved
 
 
@@ -1642,7 +1669,7 @@ def notes_with_tag(tag: str) -> list[Path]:
     tag = clean_tags([tag])[0] if clean_tags([tag]) else ""
     if not tag or not NOTES_DIR.exists():
         return []
-    hits = [p for p in NOTES_DIR.glob("*.md")
+    hits = [p for p in note_paths(NOTES_DIR)
             if any(t == tag or t.startswith(tag + "-") for t in read_tags(p))]
     return sorted(hits, reverse=True)
 
@@ -1779,7 +1806,7 @@ def raw_tools() -> list[tuple[str, str, str]]:
     """(name, link, note file name) for each line under '## Resources' in every note."""
     rows = []
     folders = [f for f in (NOTES_DIR, PENDING_DIR) if f.is_dir()]
-    for path in (p for f in folders for p in f.glob("*.md")):
+    for path in (p for f in folders for p in note_paths(f)):
         for line in note_sections(path).get("Resources", []):
             m = TOOL_LINE_RE.match(line)
             name = m.group(1).strip() if m else ""
@@ -1810,7 +1837,7 @@ def all_tags() -> list[tuple[str, int]]:
     """Every tag with how many notes use it, most used first."""
     counts: dict[str, int] = {}
     if NOTES_DIR.exists():
-        for p in NOTES_DIR.glob("*.md"):
+        for p in note_paths(NOTES_DIR):
             for t in read_tags(p):
                 counts[t] = counts.get(t, 0) + 1
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -1831,7 +1858,7 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
     done = []
     if not NOTES_DIR.exists():
         return done
-    for path in sorted(NOTES_DIR.glob("*.md")):
+    for path in note_paths(NOTES_DIR):
         if read_tags(path):
             continue
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -1880,7 +1907,7 @@ def search_notes(query: str, limit: int = 15, match_all: bool = True) -> list[di
     if not words or not NOTES_DIR.exists():
         return []
     results = []
-    for note in NOTES_DIR.glob("*.md"):
+    for note in note_paths(NOTES_DIR):
         lines = note.read_text(encoding="utf-8").splitlines()
         check = all if match_all else any
         whole = "\n".join(lines).lower()
@@ -1940,7 +1967,7 @@ def sync_search_index() -> dict:
         data = {"model": EMBED_MODEL, "notes": {}}
     old = data["notes"]
     notes, todo, touched = {}, [], False
-    for path in sorted(NOTES_DIR.glob("*.md")) if NOTES_DIR.exists() else []:
+    for path in note_paths(NOTES_DIR) if NOTES_DIR.exists() else []:
         st = path.stat()
         stamp = [st.st_mtime_ns, st.st_size]
         entry = old.get(path.name)
@@ -2010,7 +2037,7 @@ def meaning_search(query: str, limit: int = 5) -> list[dict]:
 
 def make_snippet(line: str, word: str, width: int = 110) -> str:
     """A short piece of the line around the matched word."""
-    line = line.lstrip("- ").replace("[ ] ", "").replace("[x] ", "")
+    line = strip_status(line.lstrip("- ").replace("[ ] ", "").replace("[x] ", ""))
     i = max(line.lower().find(word) - width // 3, 0)
     piece = line[i:i + width].strip()
     return ("…" if i > 0 else "") + piece + ("…" if i + width < len(line) else "")
@@ -2038,8 +2065,10 @@ def complete_actions(numbers: list[int], mark: str = "x") -> list[str]:
         for i in line_nos:
             # Record the date too (Obsidian Tasks style): ✅ = done, ❌ = skipped
             stamp = f" {'✅' if mark == 'x' else '❌'} {datetime.now():%Y-%m-%d}"
-            lines[i] = lines[i].replace("- [ ] ", f"- [{mark}] ", 1) + stamp
+            lines[i] = set_status(lines[i].replace("- [ ] ", f"- [{mark}] ", 1)) + stamp
         write_text_atomic(path, "\n".join(lines) + "\n")
+    if chosen:
+        rebuild_folder_files()
     return [a["action"] for a in chosen]
 
 
@@ -2068,7 +2097,7 @@ def done_line_text(line: str) -> str | None:
     """'- [x] 🔥 🧠 Do it 📅 2026-11-20 ✅ 2026-11-19' -> 'Do it'. None if it is not a done line."""
     if not line.startswith("- [x] "):
         return None
-    rest = re.sub(r"\s*✅ \d{4}-\d{2}-\d{2}\s*$", "", line[6:])
+    rest = re.sub(r"\s*✅ \d{4}-\d{2}-\d{2}\s*$", "", strip_status(line[6:]))
     rest = split_kind(split_priority(rest)[1])[1]
     return split_due(rest)[0].strip()
 
@@ -2100,6 +2129,7 @@ def add_learning(note_name: str, action_text: str, learning: str) -> bool:
     else:
         lines.insert(i + 1, line)
     write_text_atomic(path, "\n".join(lines) + "\n")
+    rebuild_folder_files()
     return True
 
 
@@ -2111,7 +2141,7 @@ DONE_DATE_RE = re.compile(r"^- \[(x|-)\] .*(✅|❌) (\d{4}-\d{2}-\d{2})\s*$")
 def done_actions(since: date | None = None) -> list[dict]:
     """Ticked (not skipped) actions, newest first: {'date', 'action', 'title', 'learned'}."""
     found = []
-    for path in sorted(NOTES_DIR.glob("*.md")) if NOTES_DIR.exists() else []:
+    for _, path in _note_files():
         lines = path.read_text(encoding="utf-8").splitlines()
         title = lines[0].lstrip("# ").strip() if lines else path.stem
         for n, line in enumerate(lines):
@@ -2143,6 +2173,121 @@ def done_list_text(items: list[dict], page: int, week: bool) -> str:
     return "\n".join(lines)
 
 
+# ---- INDEX.md, DONE.md, WEEKLY.md: plain lists for an outside AI reader (never notes) ------
+
+def folder_files_dir() -> Path:
+    """The notes folder, or the pending folder on this PC when the notes folder is missing."""
+    return NOTES_DIR if notes_ready() else PENDING_DIR
+
+
+def write_folder_file(name: str, text: str) -> None:
+    """Write one of FOLDER_FILES. A failure is only logged: it never stops a save or a tick."""
+    try:
+        folder = folder_files_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(folder / name, text.rstrip() + "\n")
+    except OSError as exc:
+        _log_notes(f"could not write {name}: {exc!r}")
+
+
+def action_counts(lines: list[str]) -> dict:
+    """{'open', 'done', 'skipped'} for the to-dos under Action items and Habit to try."""
+    counts, section = {"open": 0, "done": 0, "skipped": 0}, ""
+    for line in lines:
+        if line.startswith("## "):
+            section = line[3:].strip()
+        elif section in ("Action items", "Habit to try") and STATUS_LINE_RE.match(line):
+            counts[STATUS_WORD[line[3]]] += 1
+    return counts
+
+
+def index_text() -> str:
+    """INDEX.md: one line per note, newest first (date, title, category, action counts)."""
+    rows = []
+    for _, path in _note_files():
+        lines = path.read_text(encoding="utf-8").splitlines()
+        saved = _note_date(path, lines)
+        c = action_counts(lines)
+        rows.append((f"{saved:%Y-%m-%d %H:%M}" if saved else "-", path.name,
+                     f"- {saved:%Y-%m-%d}" if saved else "- -",
+                     lines[0].lstrip("# ").strip() if lines else path.stem,
+                     _header_value(lines, "Category") or "other", c))
+    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+    return "\n".join(["# Notes index", "", "Newest first. Date | title | category | actions.", ""]
+                     + [f"{d} | {t} | {cat} | open {c['open']}, done {c['done']}"
+                        for _, _, d, t, cat, c in rows])
+
+
+def done_file_text() -> str:
+    """DONE.md: the same list as /done (date, action, note title, learning), newest first."""
+    return "\n".join(["# Done actions", "", "Newest first. Date | action | note | learned.", ""]
+                     + [f"- {d['date']} | {d['action']} | {d['title']}"
+                        + (f" | Learned: {d['learned']}" if d["learned"] else "")
+                        for d in done_actions()])
+
+
+def rebuild_folder_files() -> None:
+    """Rebuild INDEX.md and DONE.md (WEEKLY.md is written by the weekly review)."""
+    try:
+        write_folder_file("INDEX.md", index_text())
+        write_folder_file("DONE.md", done_file_text())
+    except OSError as exc:
+        _log_notes(f"could not rebuild INDEX.md / DONE.md: {exc!r}")
+
+
+# ---- backfill: give older notes the header order and the [open]/[done] status words --------
+
+HEADER_ORDER = ("Date", "Category", "Tags", "Source")
+
+
+def backfill_text(path: Path, text: str) -> str:
+    """The note with its header as title, Date, Category, Tags, Source (then the other header
+    lines, unchanged), and a status word on every to-do. The rest is not touched."""
+    lines = text.splitlines()
+    if not lines or not lines[0].startswith("# "):
+        return text
+    end = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), len(lines))
+    head = lines[1:end]
+    found = {k: next((ln for ln in head if ln.startswith(f"- {k}:")), None) for k in HEADER_ORDER}
+    rest = [ln for ln in head if ln not in found.values()]
+    saved = _note_date(path, lines)
+    found["Date"] = found["Date"] or (f"- Date: {saved:%Y-%m-%d %H:%M}" if saved else None)
+    found["Category"] = found["Category"] or "- Category: other"
+    found["Tags"] = found["Tags"] or tags_line([])
+    found["Source"] = found["Source"] or "- Source: -"
+    lead = []
+    while rest and not rest[0].strip():
+        lead.append(rest.pop(0))
+    new_head = [lines[0], *(lead or [""]), *[v for v in found.values() if v], *rest]
+    if new_head[-1].strip():
+        new_head.append("")
+    section, body = "", []
+    for line in lines[end:]:
+        if line.startswith("## "):
+            section = line[3:].strip()
+        elif section in ("Action items", "Habit to try"):
+            line = set_status(line)
+        body.append(line)
+    return "\n".join(new_head + body) + ("\n" if text.endswith("\n") else "")
+
+
+def backfill_notes(apply: bool = False, limit: int | None = None) -> list[tuple[Path, str, str]]:
+    """(path, old, new) for each note the backfill would change. apply=True writes them."""
+    changes = []
+    for _, path in _note_files():
+        old = path.read_text(encoding="utf-8")
+        new = backfill_text(path, old)
+        if new != old:
+            changes.append((path, old, new))
+            if limit and len(changes) >= limit:
+                break
+    if apply:
+        for path, _, new in changes:
+            write_text_atomic(path, new)
+        rebuild_folder_files()
+    return changes
+
+
 def weekly_stats(today: date | None = None, days: int = 7) -> dict:
     """What happened in the last `days` days (see stats_between)."""
     today = today or date.today()
@@ -2155,7 +2300,7 @@ def stats_between(start: date, end: date) -> dict:
     stats = {"start": start, "end": end, "saved": 0, "done": 0, "skipped": 0,
              "categories": {}, "tags": {}, "done_items": [], "learned": []}
     if NOTES_DIR.exists():
-        for path in sorted(NOTES_DIR.glob("*.md")):
+        for path in note_paths(NOTES_DIR):
             try:
                 created = date.fromisoformat(path.name[:10])
             except ValueError:
@@ -2419,7 +2564,7 @@ def undo_cleanup() -> int:
         if not path.exists():
             continue
         lines = path.read_text(encoding="utf-8").splitlines()
-        skipped_form = "- [-] " + item["line"][6:]
+        skipped_form = set_status("- [-] " + item["line"][6:])
         for i, line in enumerate(lines):
             if line.startswith(skipped_form) and STAMP_RE.fullmatch(line[len(skipped_form):]):
                 lines[i] = item["line"]
@@ -2427,6 +2572,8 @@ def undo_cleanup() -> int:
                 write_text_atomic(path, "\n".join(lines) + "\n")
                 break
     CLEANUP_UNDO_FILE.unlink(missing_ok=True)
+    if restored:
+        rebuild_folder_files()
     return restored
 
 
@@ -2948,7 +3095,7 @@ ACT_AS = {
 def plan_parts(path: Path) -> dict:
     """What a plan needs from one note (only the note's own content)."""
     s = note_sections(path)
-    actions = drop_repeats([split_due(re.sub(r"^- \[ \] (?:🔥 |🔽 )?(?:[🤖🧠🔗] )?", "", line))[0]
+    actions = drop_repeats([split_due(re.sub(r"^- \[ \] (?:\[open\] )?(?:🔥 |🔽 )?(?:[🤖🧠🔗] )?", "", line))[0]
                             for line in s.get("Action items", []) + s.get("Habit to try", [])
                             if line.startswith("- [ ] ")])
     # "Comment X / DM me / link in bio" are ways to reach the creator: Claude can't do
@@ -3111,7 +3258,7 @@ def pick_resurface(today: date | None = None, min_age_days: int = 7,
     if not NOTES_DIR.exists():
         return None
     old = []
-    for path in sorted(NOTES_DIR.glob("*.md")):
+    for path in note_paths(NOTES_DIR):
         try:
             saved = date.fromisoformat(path.name[:10])
         except ValueError:
@@ -3152,7 +3299,7 @@ def find_note_for_redo(query: str = "") -> Path | None:
     """Newest note, or the newest whose title/file name contains the words."""
     if not NOTES_DIR.exists():
         return None
-    notes = sorted(NOTES_DIR.glob("*.md"), reverse=True)
+    notes = note_paths(NOTES_DIR)[::-1]
     words = [w for w in query.lower().split() if w]
     for path in notes:
         title = path.read_text(encoding="utf-8").split("\n", 1)[0].lower()
@@ -3174,6 +3321,7 @@ def replace_note(old: Path, old_text: str, new: Path) -> Path:
         raise
     if new.resolve() != old.resolve():
         new.unlink(missing_ok=True)     # the link index sees the file list change and rebuilds
+    rebuild_folder_files()
     return old
 
 
@@ -3261,7 +3409,7 @@ def saved_inputs(path: Path) -> dict | None:
 
 def _todo_text(line: str) -> str:
     """'- [x] 🔥 🧠 Do it 📅 2026-11-20 ✅ 2026-11-19' -> 'Do it' (any checkbox)."""
-    rest = re.sub(r"\s*(?:✅|❌) \d{4}-\d{2}-\d{2}\s*$", "", line[6:])
+    rest = re.sub(r"\s*(?:✅|❌) \d{4}-\d{2}-\d{2}\s*$", "", strip_status(line[6:]))
     rest = split_kind(split_priority(rest)[1])[1]
     return split_due(rest)[0].strip()
 
@@ -3389,7 +3537,7 @@ def health_checks() -> list[tuple[bool, str, str]]:
                        "found" if Path(cookies).exists() else "missing: " + cookies))
     # Notes folder + disk space
     if NOTES_DIR.exists():
-        count = len(list(NOTES_DIR.glob("*.md")))
+        count = len(list(note_paths(NOTES_DIR)))
         try:
             probe = NOTES_DIR / ".health_check"
             probe.write_text("ok")
