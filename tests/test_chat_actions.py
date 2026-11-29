@@ -304,3 +304,69 @@ def test_whole_message_finds_the_download_claude_code_action(tmp_path, monkeypat
     assert found[0]["action"].startswith("Download Claude Code") and p.clear_winner(found)
     assert not p.clear_winner(p.match_actions("Claude"))   # one keyword: a list, newest first
     assert p.match_actions("Claude")[0]["title"] == "Claude Code first steps"
+
+
+# ---- "I have downloaded X": a completion phrase asks to tick, never ticks by itself ----------
+
+def test_completion_phrase_asks_before_ticking(notes, monkeypatch):
+    path = make_note("Claude Code first steps", ["Download Claude Code"], "https://x.com/a/status/1")
+    make_note("Strix security", ["Run Strix on my repo"], "https://x.com/a/status/2")
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: pytest.fail("no AI call needed"))
+    chat = Chat()
+    chat.send("I have downloaded Claude Code")
+    text, markup = chat.replies[0]
+    assert text.startswith("Tick this action?") and "Download Claude Code" in text
+    assert chat.buttons(markup) == ["chatact:yes", "chatact:next", "chatact:no"]
+    assert box(path, "Download Claude Code") == "- [ ]"                   # nothing changed yet
+    chat.press("chatact:yes")
+    assert box(path, "Download Claude Code") == "- [x]"
+
+
+@pytest.mark.parametrize("text", ["I've set up the Strix repo", "I installed Strix on my repo"])
+def test_other_completion_phrases(notes, text):
+    make_note("Strix security", ["Set up Strix on my repo"], "https://x.com/a/status/1")
+    chat = Chat()
+    chat.send(text)
+    assert chat.replies[0][0].startswith("Tick this action?")
+
+
+def test_completion_phrase_without_a_match_is_normal_chat(notes, monkeypatch):
+    make_note("Strix security", ["Run Strix on my repo"], "https://x.com/a/status/1")
+    monkeypatch.setattr(p, "chat_reply", lambda text, history: ("Nice!", []))
+    chat = Chat()
+    chat.send("I have cooked pasta tonight")
+    assert chat.replies[0][0].startswith("Nice!")
+    assert p.COMPLETION_RE.search("I wanted to ask about Strix") is None
+
+
+# ---- /done with no number: what you finished --------------------------------------------------
+
+def test_done_list_newest_first_with_learning_and_pages(notes):
+    lines = [f"- [x] Task {i} ✅ 2026-11-{i + 1:02d}" for i in range(12)]
+    lines.insert(1, "  - 💡 Learned: it was easy")              # under Task 0
+    lines.append("- [-] Skipped one ❌ 2026-11-20")
+    (notes / "2026-11-01_0900_a.md").write_text("# My note\n\n## Action items\n" + "\n".join(lines) + "\n",
+                                                encoding="utf-8")
+    items = p.done_actions()
+    assert [d["action"] for d in items][:2] == ["Task 11", "Task 10"] and len(items) == 12
+    assert items[-1]["learned"] == "it was easy"
+    page2 = p.done_list_text(items, 1, False)
+    assert "page 2 of 2" in page2 and "Task 0" in page2 and "💡 it was easy" in page2
+    assert "Skipped" not in page2
+    text, buttons = bot.done_page(0, False)
+    assert buttons.inline_keyboard[0][0].callback_data == "donelist:1:0"
+    assert bot.done_page(1, False)[1] is None
+
+
+def test_done_week_only_last_7_days(notes):
+    today = __import__("datetime").date.today()
+    old = today - __import__("datetime").timedelta(days=10)
+    (notes / "2026-11-01_0900_a.md").write_text(
+        f"# N\n\n## Action items\n- [x] New ✅ {today}\n- [x] Old ✅ {old}\n", encoding="utf-8")
+    assert [d["action"] for d in p.done_actions(today - __import__("datetime").timedelta(days=6))] == ["New"]
+    chat = Chat()
+    chat.context.args = ["week"]
+    msg = types.SimpleNamespace(text="/done week", reply_text=chat._reply)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.done(upd, chat.context))
+    assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]

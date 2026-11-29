@@ -41,6 +41,8 @@ Reel video ───────────────────────
 | `/start` | Shows your Telegram user ID |
 | `/todo` | Open actions in pages of 10 (⬅️ ➡️ buttons), grouped by priority and reel. `/todo high` shows only 🔥 ones, `/todo 2` opens page 2 |
 | `/done 2` | Ticks off item 2 (or several: `/done 1 3 4`) |
+| `/done` | Lists what you finished, newest first, 10 per page (with what you learned) |
+| `/done week` | The same, for the last 7 days |
 | `/high 3`, `/low 3`, `/normal 3` | Change an action's priority. `/todo` lists 🔥 high first, then normal, then 🔽 low |
 | `/remind 3 friday` | Reminds you about `/todo` item 3. Understands `tomorrow 5pm`, `monday`, `in 2 hours`, `in 3 days`, `next week`, `20/11 9am`, `25 dec`. No time means 9:00 am. The reminder has ✅ Done / ⏭ Skip / ⏰ Tomorrow buttons, and a reminder missed while the PC was off is sent when the bot starts again |
 | `/reminders`, `/unremind 1` | List upcoming reminders, or cancel one. Actions with a reminder show 🔔 in `/todo` |
@@ -181,6 +183,7 @@ Send a screenshot (or several as one album) to the bot. It reads the text (OCR) 
 - Reply **skip** if there is nothing to say, or just ignore the question. Nothing is lost.
 - Only a **reply** to the question counts. If you type a normal message instead, it is a normal chat message. The bot remembers the last 20 questions (until it restarts).
 - `/done 1 3 4` and `/skip` do not ask.
+- You can also just say it: *I have downloaded Claude Code*, *I've set up the repo*, *I installed X*. If one open action clearly matches, the bot asks **Tick this action?** and only ticks it after **Yes**.
 - `/month` shows what you learned (the last 5). Chat and `/ask` can find it, and `/search` too, because it is saved in the note.
 - To turn the question off, set `ASK_LEARNING=off` in `.env`.
 

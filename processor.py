@@ -2108,6 +2108,41 @@ def add_learning(note_name: str, action_text: str, learning: str) -> bool:
 DONE_DATE_RE = re.compile(r"^- \[(x|-)\] .*(✅|❌) (\d{4}-\d{2}-\d{2})\s*$")
 
 
+def done_actions(since: date | None = None) -> list[dict]:
+    """Ticked (not skipped) actions, newest first: {'date', 'action', 'title', 'learned'}."""
+    found = []
+    for path in sorted(NOTES_DIR.glob("*.md")) if NOTES_DIR.exists() else []:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        title = lines[0].lstrip("# ").strip() if lines else path.stem
+        for n, line in enumerate(lines):
+            m = DONE_DATE_RE.match(line)
+            if not m or m.group(1) != "x" or (since and date.fromisoformat(m.group(3)) < since):
+                continue
+            after = lines[n + 1] if n + 1 < len(lines) else ""
+            found.append({"date": m.group(3), "action": done_line_text(line) or line, "title": title,
+                          "learned": after[len(LEARNED_PREFIX):].strip()
+                                     if after.startswith(LEARNED_PREFIX) else "", "file": path.name})
+    found.sort(key=lambda d: (d["date"], d["file"]), reverse=True)
+    return found
+
+
+DONE_PAGE = 10
+
+
+def done_list_text(items: list[dict], page: int, week: bool) -> str:
+    """One page of /done: date, action, note title, and the learning if there is one."""
+    if not items:
+        return "Nothing ticked in the last 7 days yet." if week else "Nothing ticked yet. Use /done 2 after /todo."
+    pages = (len(items) + DONE_PAGE - 1) // DONE_PAGE
+    head = f"✅ {len(items)} done" + (" in the last 7 days" if week else "") + f" (page {page + 1} of {pages}):"
+    lines = [head]
+    for d in items[page * DONE_PAGE:(page + 1) * DONE_PAGE]:
+        lines.append(f"\n{d['date']} · {d['action']}\n📝 {d['title']}")
+        if d["learned"]:
+            lines.append(f"💡 {d['learned']}")
+    return "\n".join(lines)
+
+
 def weekly_stats(today: date | None = None, days: int = 7) -> dict:
     """What happened in the last `days` days (see stats_between)."""
     today = today or date.today()
@@ -2768,6 +2803,12 @@ NO_CHAT_ACTIONS = "I can't change tasks in chat. Try: I finished <task>, or /don
 TASK_HINT_RE = re.compile(
     r"\b(?:finish|finished|complete|completed|done|did|tick|ticked|mark|marked|skip|todo|to-do|list|"
     r"stats|find|show|open|tools?|dupes?|twice)\b", re.I)
+# "I have downloaded X", "I've set up X", "I installed X": maybe a finished action (checked in bot.py)
+COMPLETION_RE = re.compile(
+    r"\bI(?:'ve|\s+have)?\s+(?:just\s+|finally\s+|already\s+)?"
+    r"(?!(?:wanted|needed|wondered|hoped|liked|loved|hated|noticed|heard|watched|saved|learned)\b)"
+    r"(?:\w{3,}ed|set\s+up|built|made|got|wrote|ran|bought|read)\b", re.I)
+COMPLETION_MIN_SCORE = 6          # at least two words found in the action or its title
 CHAT_INTENTS = ("done", "skip", "todo", "stats", "find_note", "show_note", "dupes", "tools", "chat")
 INTENT_PROMPT = """You sort one message sent to my notes bot. Return ONLY JSON:
 {"intent": "...", "words": "..."}
