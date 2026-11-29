@@ -140,3 +140,89 @@ def test_search_on_200_notes_is_fast(folder, monkeypatch):
     started = time.perf_counter()
     search("python topic", {})
     assert time.perf_counter() - started < 3
+
+
+def vec_embed(query_vec, note_vecs):
+    """Query gets query_vec; a note gets the first vector whose key is in its text."""
+    def embed(texts, prefix):
+        if prefix.startswith("search_query"):
+            return [query_vec for _ in texts]
+        return [next((v for k, v in note_vecs.items() if k in t), [0.0, 1.0]) for t in texts]
+    return embed
+
+
+def test_below_the_floor_says_no_notes_found(folder, monkeypatch):
+    note(folder, 1, "Claude Code plugins", points=("Plugins for Claude Code.",))
+    note(folder, 2, "Stay motivated", points=("Small wins keep you going.",))
+    # cosine with the query: 0.45 for both notes, below the 0.5 floor; no exact words
+    monkeypatch.setattr(p, "embed", vec_embed([1.0, 0.0], {"Claude": [0.45, 0.893], "motivated": [0.45, 0.893]}))
+    monkeypatch.setattr(p, "SEARCH_MIN_SCORE", 0.5)
+    assert p.ranked_search("banana bread recipe") == ([], True)
+    text, markup = search("banana bread recipe", {}).replies[-1]
+    assert text == '🔍 No notes found for "banana bread recipe".' and markup is None
+
+
+def test_above_the_floor_or_with_an_exact_word_is_shown(folder, monkeypatch):
+    note(folder, 1, "Remotion basics", points=("Make videos with code.",))
+    note(folder, 2, "Pasta night", points=("Cook pasta.",))
+    note(folder, 3, "Knitting", points=("Banana bread is not here.",))     # has the word "banana"
+    monkeypatch.setattr(p, "embed", vec_embed([1.0, 0.0], {"Remotion": [0.8, 0.6], "Pasta": [0.3, 0.954],
+                                                          "Knitting": [0.2, 0.98]}))
+    monkeypatch.setattr(p, "SEARCH_MIN_SCORE", 0.5)
+    titles = [r["title"] for r in p.ranked_search("AI video tools")[0]]
+    assert titles == ["Remotion basics"]                                          # 0.8 kept, 0.3 dropped
+    titles = [r["title"] for r in p.ranked_search("banana")[0]]
+    assert "Knitting" in titles and "Pasta night" not in titles                    # exact word kept (0.2)
+
+
+def test_the_floor_comes_from_the_settings(monkeypatch):
+    import importlib
+    monkeypatch.setenv("SEARCH_MIN_SCORE", "0.42")
+    try:
+        assert importlib.reload(p).SEARCH_MIN_SCORE == 0.42
+    finally:
+        monkeypatch.delenv("SEARCH_MIN_SCORE")
+        importlib.reload(p)
+
+
+@pytest.mark.parametrize("message, words", [
+    ("find the video about Claude Code plugins", "Claude Code plugins"),
+    ("Find me the reel on staying motivated?", "staying motivated"),
+    ("which note talked about AI video tools", "AI video tools"),
+    ("Which video was about Remotion?", "Remotion"),
+    ("do I have a note on Strix", "Strix"),
+    ("Do I have any notes about python?", "python"),
+    ("I finished the video about Remotion", ""),
+    ("what is Strix used for?", ""),
+])
+def test_find_note_phrases(message, words):
+    assert p.find_note_words(message) == words
+
+
+def test_chat_find_phrase_uses_the_same_search_without_the_ai(folder, monkeypatch):
+    note(folder, 1, "Strix security", points=("Strix finds bugs.",))
+    monkeypatch.setattr(p, "embed", vec_embed([1.0, 0.0], {"Strix": [1.0, 0.0]}))
+    monkeypatch.setattr(p, "detect_intent", lambda m: pytest.fail("no AI call for a find phrase"))
+    msg = Msg()
+    msg.text, msg.reply_to_message = "do I have a note on Strix?", None
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    user_data = {}
+    asyncio.run(bot.chat(upd, types.SimpleNamespace(user_data=user_data, chat_data={})))
+    text, markup = msg.replies[-1]
+    assert text.startswith('🔍 Notes for "Strix":') and labels(markup) == ["Open 1"]
+    assert user_data["last_results"][0].endswith("note-1.md")
+
+
+def test_score_script_prints_numbers_only(monkeypatch, capsys):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import search_scores
+    monkeypatch.setattr(p, "enrich_with_github", lambda r, c, t: r)
+    monkeypatch.setattr(p, "embed", lambda texts, prefix: [[1.0, 0.1 * (len(t) % 7)] for t in texts])
+    assert search_scores.main(["--sample", "strix scanner"]) == 0
+    out = capsys.readouterr().out
+    assert "[query] strix scanner" in out and "meaning  exact" in out
+    titles = [t for t, *_ in __import__("chat_sim").SAMPLE_NOTES]
+    assert not any(t in out for t in titles)                                     # no titles, no note text

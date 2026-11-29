@@ -27,4 +27,7 @@ I've set up the Cracked Skills repo || || Ticked: Set up the Cracked Skills repo
 open my note about the Strix security scanner || show_note || Run Strix on my repo
 /redo fast strix || || Strix || ⚡ Yes, redo it
 /search strix || || Strix security scanner || Open 1
-/search video || || Notes for "video" || More
+/search video || || Remotion video basics || Open 1
+find the video about Remotion || || Notes for "Remotion" || Open 1
+which note talked about security scanners || || Strix security scanner
+do I have a note on banana bread? || || No notes found for "banana bread"

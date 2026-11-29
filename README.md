@@ -53,7 +53,7 @@ Reel video ───────────────────────
 | `/month`, `/month last` | Your learning this month so far, or last month: topics, reels saved, actions finished |
 | `/newchat` | Forget the current conversation and start fresh |
 | `/ask your question` | Answers from **your saved notes only**, e.g. `/ask which tools help Claude remember things?`. Shows which notes it used, so you can check. If nothing matches, it says so instead of guessing |
-| `/search strix` | Finds notes by meaning and by exact words (`/search how to film a video` finds video notes without those words). The exact title always comes first. Shows the top 5 with date and the matching key point, an **Open** button for each, and **More** for 6 to 10. The numbers also work with `/note 2` and `/delete 2`. If Ollama is off, it searches exact words only and says so |
+| `/search strix` | Finds notes by meaning and by exact words (`/search how to film a video` finds video notes without those words). The exact title always comes first. Shows the top 5 with date and the matching key point, an **Open** button for each, and **More** for 6 to 10. The numbers also work with `/note 2` and `/delete 2`. If Ollama is off, it searches exact words only and says so. A note with no matching word needs a meaning score of at least `SEARCH_MIN_SCORE` (default 0.5), so *banana bread recipe* says "No notes found". To tune it, run `python tools/search_scores.py`: it prints only numbers. In chat, *"find the video about X"*, *"which note talked about X"* and *"do I have a note on X"* run the same search |
 | `/notes` | Lists your 10 newest notes |
 | `/note 1` | Opens note 1 from your last `/search`, `/notes` or `/tag` (without the transcript) |
 | `/tags` | Lists all your tags with how many notes use each |

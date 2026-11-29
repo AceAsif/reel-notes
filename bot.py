@@ -1036,6 +1036,9 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if found and found[0]["score"] >= processor.COMPLETION_MIN_SCORE and processor.clear_winner(found):
             await offer_chat_action(update.message, context, "x", "", text)
             return
+    if processor.find_note_words(text):                 # "find the video about X": no AI needed
+        await send_search(update, context, processor.find_note_words(text))
+        return
     await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
     try:
         intent = await asyncio.to_thread(processor.detect_intent, text)
