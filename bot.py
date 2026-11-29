@@ -1071,7 +1071,7 @@ def plan_notes(context, args) -> tuple[list[Path], str, str]:
         return found, " ".join(words), ""
     paths = context.user_data.get("last_results")
     if not paths:
-        files = sorted(processor.NOTES_DIR.glob("*.md"), reverse=True)[:10] \
+        files = processor.note_paths(processor.NOTES_DIR)[::-1][:10] \
             if processor.NOTES_DIR.exists() else []
         paths = [str(f) for f in files]
     numbers = []
@@ -1120,7 +1120,7 @@ async def send_file(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     paths = context.user_data.get("last_results")
     if not paths:  # nothing searched yet: use the newest notes
-        files = sorted(processor.NOTES_DIR.glob("*.md"), reverse=True)[:10] \
+        files = processor.note_paths(processor.NOTES_DIR)[::-1][:10] \
             if processor.NOTES_DIR.exists() else []
         paths = [str(f) for f in files]
     numbers = re.findall(r"\d+", " ".join(context.args or []))
@@ -1141,7 +1141,7 @@ async def notes_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if not processor.notes_ready():
         await update.message.reply_text(processor.notes_missing_text())
         return
-    files = sorted(processor.NOTES_DIR.glob("*.md"), reverse=True)[:10]
+    files = processor.note_paths(processor.NOTES_DIR)[::-1][:10]
     if not files:
         await update.message.reply_text("No notes yet. Send me a reel!")
         return
@@ -1754,11 +1754,10 @@ def cleanup_hint() -> str:
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
     if processor.notes_ready():       # the review shows /todo numbers: remember them
         remember_todo(context.application.user_data[context.job.chat_id])
-    await context.bot.send_message(
-        chat_id=context.job.chat_id,
-        text=("📅 Weekly review\n\n" + stats_text() + due_text() + "\n\n" + actions_text()
-              + cleanup_hint())[:4000],
-    )
+    review = ("📅 Weekly review\n\n" + stats_text() + due_text() + "\n\n" + actions_text()
+              + cleanup_hint())
+    processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
+    await context.bot.send_message(chat_id=context.job.chat_id, text=review[:4000])
 
 
 # ---- scheduled messages, with catch-up ------------------------------------------

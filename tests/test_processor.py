@@ -102,7 +102,7 @@ def test_skip_hides_action(notes):
     path = make_note(actions=["a", "b"])
     p.complete_actions([1], "-")
     assert [a["action"] for a in p.open_actions()] == ["b"]
-    assert "- [-] 🔗 a" in path.read_text(encoding="utf-8")
+    assert "- [-] [skipped] 🔗 a" in path.read_text(encoding="utf-8")
 
 
 def test_caption_checkbox_is_not_an_action(notes):
@@ -155,7 +155,7 @@ def test_done_date_and_weekly_stats(notes):
     p.complete_actions([1], "-")       # skipped today
     text = path.read_text(encoding="utf-8")
     today = date.today().isoformat()
-    assert f"- [x] 🔗 a ✅ {today}" in text and f"- [-] 🔗 b ❌ {today}" in text
+    assert f"- [x] [done] 🔗 a ✅ {today}" in text and f"- [-] [skipped] 🔗 b ❌ {today}" in text
     s = p.weekly_stats()
     assert (s["saved"], s["done"], s["skipped"], s["open"]) == (1, 1, 1, 1)
     assert s["categories"] == {"tech": 1} and s["top_tags"] == [("python", 1)]
@@ -498,7 +498,7 @@ def test_note_has_creator_and_offer_section(notes):
     assert "- Offer: Comment 'MEMORY' to receive the repo" in offer
     assert "- Offer: Follow the creator for more" in offer
     # still a (low priority) action, nothing deleted:
-    assert "- [ ] 🔽 🔗 Comment 'MEMORY' to receive the repo" in text
+    assert "- [ ] [open] 🔽 🔗 Comment 'MEMORY' to receive the repo" in text
     assert p.find_note_by_source("https://x/1") == path      # duplicate check unaffected
 
 
@@ -664,28 +664,28 @@ def test_due_soon_actions_go_first_and_priority_keeps_date(tmp_path, monkeypatch
     from datetime import date, timedelta
     soon = date.today() + timedelta(days=1)
     note = make_actions_note(tmp_path, monkeypatch,
-                             "- [ ] 🔥 High thing\n- [ ] Normal thing\n"
-                             f"- [ ] 🔽 Low but due 📅 {soon:%Y-%m-%d}\n")
+                             "- [ ] [open] 🔥 High thing\n- [ ] Normal thing\n"
+                             f"- [ ] [open] 🔽 Low but due 📅 {soon:%Y-%m-%d}\n")
     acts = p.open_actions()
     assert acts[0]["action"] == "Low but due" and acts[0]["due"] == soon
     assert acts[1]["action"] == "High thing"
     p.set_priority([1], "high")                                  # date must survive
-    assert f"- [ ] 🔥 Low but due 📅 {soon:%Y-%m-%d}" in note.read_text(encoding="utf-8")
+    assert f"- [ ] [open] 🔥 Low but due 📅 {soon:%Y-%m-%d}" in note.read_text(encoding="utf-8")
 
 
 def test_set_due_and_clear(tmp_path, monkeypatch):
     from datetime import date
-    note = make_actions_note(tmp_path, monkeypatch, "- [ ] 🔥 Learn Pandas\n")
+    note = make_actions_note(tmp_path, monkeypatch, "- [ ] [open] 🔥 Learn Pandas\n")
     p.set_due([1], date(2030, 1, 5))
-    assert "- [ ] 🔥 Learn Pandas 📅 2030-01-05" in note.read_text(encoding="utf-8")
+    assert "- [ ] [open] 🔥 Learn Pandas 📅 2030-01-05" in note.read_text(encoding="utf-8")
     p.set_due([1], None)
-    assert note.read_text(encoding="utf-8").endswith("- [ ] 🔥 Learn Pandas\n")
+    assert note.read_text(encoding="utf-8").endswith("- [ ] [open] 🔥 Learn Pandas\n")
 
 
 def test_nudge_picks_overdue_first(tmp_path, monkeypatch):
     from datetime import date
     make_actions_note(tmp_path, monkeypatch,
-                      "- [ ] 🔥 High thing\n- [ ] Late thing 📅 2020-01-01\n")
+                      "- [ ] [open] 🔥 High thing\n- [ ] Late thing 📅 2020-01-01\n")
     assert p.pick_nudge()["action"] == "Late thing"
 
 
@@ -965,7 +965,7 @@ def test_summarise_gives_one_action_other_ideas_and_offers(notes, monkeypatch):
 
 def test_new_notes_store_the_action_type(notes):
     path = make_note(actions=[{"text": "Ask Claude to rewrite my CV", "type": "ai"}])
-    assert "- [ ] 🤖 Ask Claude to rewrite my CV" in path.read_text(encoding="utf-8")
+    assert "- [ ] [open] 🤖 Ask Claude to rewrite my CV" in path.read_text(encoding="utf-8")
     a = p.open_actions()[0]
     assert a["kind"] == "ai" and a["kind_saved"] and a["action"] == "Ask Claude to rewrite my CV"
 
@@ -980,7 +980,7 @@ def test_guess_kind_for_old_actions():
 def test_action_id_ignores_the_type_icon(notes):
     path = make_note(actions=["Read the docs"])
     before = p.open_actions()[0]
-    path.write_text(path.read_text(encoding="utf-8").replace("- [ ] 🔗 ", "- [ ] "), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace("- [ ] [open] 🔗 ", "- [ ] [open] "), encoding="utf-8")
     after = p.open_actions()[0]
     assert after["kind_saved"] is False and p.action_id(after) == p.action_id(before)
 
@@ -988,7 +988,7 @@ def test_action_id_ignores_the_type_icon(notes):
 def test_priority_change_keeps_the_saved_type(notes):
     path = make_note(actions=[{"text": "Ask Claude to plan my week", "type": "ai"}])
     p.set_priority([1], "high")
-    assert "- [ ] 🔥 🤖 Ask Claude to plan my week" in path.read_text(encoding="utf-8")
+    assert "- [ ] [open] 🔥 🤖 Ask Claude to plan my week" in path.read_text(encoding="utf-8")
 
 
 
@@ -1003,8 +1003,8 @@ def old_note(title, lines):
 
 
 def test_cleanup_plan_skips_junk_and_extras_but_keeps_best_dated_and_habits(notes):
-    old_note("One", ["- [ ] 🔥 Best", "- [ ] Second", "- [ ] 🔽 Third",
-                     "- [ ] 🔽 Comment 'MEMORY' to get the repo"])
+    old_note("One", ["- [ ] [open] 🔥 Best", "- [ ] Second", "- [ ] [open] 🔽 Third",
+                     "- [ ] [open] 🔽 Comment 'MEMORY' to get the repo"])
     old_note("Two", ["- [ ] Normal A", "- [ ] Normal B 📅 2030-01-01"])
     make_note(title="Habit note", category="motivation", habit="Every Monday, plan the week",
               actions=["Only action"], source="https://x/h")
@@ -1017,7 +1017,7 @@ def test_cleanup_plan_skips_junk_and_extras_but_keeps_best_dated_and_habits(note
     assert sorted(left) == sorted(["Best", "Normal A", "Normal B",
                                    "Every Monday, plan the week", "Only action"])
     assert p.cleanup_plan()["ids"] == []                      # nothing more to do
-    assert "- [-] 🔽 Third" in (p.NOTES_DIR / "2026-11-01_1000_one.md").read_text(encoding="utf-8")
+    assert "- [-] [skipped] 🔽 Third" in (p.NOTES_DIR / "2026-11-01_1000_one.md").read_text(encoding="utf-8")
 
 
 def test_cleanup_with_nothing_to_do(notes):
@@ -1057,8 +1057,8 @@ def test_a_linkedin_bio_action_is_kept_as_the_main_action():
 # ---- undo for /cleanup -------------------------------------------------------------------
 
 def test_undo_cleanup_puts_back_the_skipped_actions(notes):
-    path = old_note("One", ["- [ ] 🔥 Best", "- [ ] Second 📅 2030-01-01",
-                            "- [ ] 🔽 Third"])
+    path = old_note("One", ["- [ ] [open] 🔥 Best", "- [ ] Second 📅 2030-01-01",
+                            "- [ ] [open] 🔽 Third"])
     before = path.read_text(encoding="utf-8")
     old_note("Two", ["- [ ] Keep", "- [ ] Drop"])
     plan = p.cleanup_plan()
@@ -1073,10 +1073,10 @@ def test_undo_cleanup_puts_back_the_skipped_actions(notes):
 def test_undo_cleanup_leaves_ticked_actions_alone(notes):
     path = old_note("One", ["- [ ] Best", "- [ ] Extra"])
     p.skip_with_undo(p.cleanup_plan()["ids"])
-    text = path.read_text(encoding="utf-8").replace("- [-] Extra", "- [x] Extra")
+    text = path.read_text(encoding="utf-8").replace("- [-] [skipped] Extra", "- [x] [done] Extra")
     path.write_text(text, encoding="utf-8")                   # you ticked it yourself later
     assert p.undo_cleanup() == 0
-    assert "- [x] Extra" in path.read_text(encoding="utf-8")
+    assert "- [x] [done] Extra" in path.read_text(encoding="utf-8")
 
 
 # ---- nudge details, "save one, do one", prompt for one action ------------------------------
@@ -1104,7 +1104,7 @@ def test_action_details_trims_long_points(notes):
 
 
 def test_save_one_asks_once_a_day_when_nothing_was_ticked(notes):
-    old = old_note("Older", ["- [ ] 🔥 Old action"])
+    old = old_note("Older", ["- [ ] [open] 🔥 Old action"])
     new = make_note(title="Brand new", actions=["New action"], source="https://x/new")
     today = p.date.today()
     first = p.save_one_candidate(exclude=new, today=today)

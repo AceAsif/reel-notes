@@ -1,3 +1,24 @@
+# Progress - notes folder for an outside AI reader
+Branch: feature/notes-index
+Last updated: 2026-11-29
+
+## Done
+- Step 1: header order in new notes: title, Date, Category, Tags, Source (then Creator, Language, Slides).
+- Step 2: every to-do shows [open], [done] or [skipped] after the checkbox. set_status() on tick, skip,
+  /cleanup; strip_status() in every parser. Undo puts the exact old line back.
+- Step 3: INDEX.md and DONE.md rebuilt after save, /redo, tick, skip, learning, undo and pending sync.
+  WEEKLY.md written by the weekly review. All three via write_text_atomic, pending folder if needed.
+- Step 4: note_paths() leaves out INDEX.md, DONE.md, WEEKLY.md everywhere notes are listed.
+- Step 5: tools/backfill_notes.py (dry run by default, --apply writes). Tests: 715.
+
+## Next step
+- The user runs the dry run on real notes, then --apply.
+
+## Decisions
+- No delete command exists, so "delete" is covered by /redo (it removes the extra file).
+- The backfill is a script, not a bot command, so it can show a dry run.
+- /done now also lists notes waiting in the pending folder (DONE.md uses the same list).
+
 # Progress - completion phrases and the /done list
 Branch: feature/done-list
 Last updated: 2026-11-29

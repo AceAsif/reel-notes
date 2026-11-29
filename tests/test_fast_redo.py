@@ -110,7 +110,7 @@ def test_only_the_ai_runs_and_it_gets_the_same_text(notes, monkeypatch, capsys):
     for part in ("Strix finds security bugs", "github.com/usestrix/strix", "Comment STRIX for the link"):
         assert part in prompts[0]
     assert set(data["timings"]) == {"ai"} and "fast redo" in capsys.readouterr().out
-    assert new == path and sorted(notes.rglob("*.md")) == [path]              # same file, no second copy
+    assert new == path and [f for f in notes.rglob("*.md") if f.name not in p.FOLDER_FILES] == [path]              # same file, no second copy
 
 
 def test_date_source_creator_language_slides_and_tags_are_kept(notes, monkeypatch):
@@ -190,7 +190,7 @@ def test_if_saving_fails_the_old_note_is_put_back(notes, monkeypatch):
     with pytest.raises(OSError):
         p.redo_from_saved(path)
     assert path.read_text(encoding="utf-8") == before
-    assert list(notes.glob("*.md")) == [path] and list((notes / "old").glob("*.md")) == []
+    assert p.note_paths(notes) == [path] and list((notes / "old").glob("*.md")) == []
 
 
 def test_another_note_with_the_same_name_is_never_overwritten(notes, monkeypatch):

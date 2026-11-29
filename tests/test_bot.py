@@ -142,7 +142,7 @@ def many_actions(tmp_path, monkeypatch):
     folder.mkdir()
     monkeypatch.setattr(bot.processor, "NOTES_DIR", folder)
     monkeypatch.setattr(bot.processor, "REMINDERS_FILE", tmp_path / "r.json")
-    actions = "\n".join([f"- [ ] 🔥 high {i}" for i in range(3)] +
+    actions = "\n".join([f"- [ ] [open] 🔥 high {i}" for i in range(3)] +
                         [f"- [ ] normal {i}" for i in range(20)])
     (folder / "2026-11-14_1200_x.md").write_text(
         f"# Note X\n\n## Action items\n{actions}\n", encoding="utf-8")
@@ -291,7 +291,7 @@ def run_redo_button(tmp_path, monkeypatch, answer, works):
 def test_redo_success_replaces_the_note_in_the_same_file(tmp_path, monkeypatch):
     note, _ = run_redo_button(tmp_path, monkeypatch, "redo:yes", True)
     assert note.read_text(encoding="utf-8").startswith("# X new")
-    assert [f.name for f in tmp_path.glob("*.md")] == [note.name]          # one file
+    assert [f.name for f in bot.processor.note_paths(tmp_path)] == [note.name]          # one file
     assert not (tmp_path / "old").exists()                                  # no old/ copy
 
 
@@ -459,7 +459,7 @@ def test_done_uses_numbers_from_last_todo(tmp_path, monkeypatch):
     upd = update()
     asyncio.run(bot.done(upd, context))
     assert "Read the docs" in upd.message.replies[0]      # (the next reply asks what you learned)
-    assert "- [x] Read the docs" in old.read_text(encoding="utf-8")
+    assert "- [x] [done] Read the docs" in old.read_text(encoding="utf-8")
     assert [a["action"] for a in bot.processor.open_actions()] == ["Install tool"]
     upd = update()                                            # number 1 is gone now
     asyncio.run(bot.done(upd, context))
@@ -570,7 +570,7 @@ def cleanup_setup(tmp_path, monkeypatch):
     monkeypatch.setattr(bot.processor, "CLEANUP_UNDO_FILE", tmp_path / "undo.json")
     (tmp_path / "2026-11-01_1000_old.md").write_text(
         "# Old\n\n- Date: 2026-11-01 10:00\n- Category: tech\n\n## Action items\n"
-        "- [ ] 🔥 Keep me\n- [ ] Extra one\n- [ ] Comment 'FABLE' to get the link\n\n"
+        "- [ ] [open] 🔥 Keep me\n- [ ] Extra one\n- [ ] Comment 'FABLE' to get the link\n\n"
         "## Transcript\nx\n", encoding="utf-8")
 
 
@@ -941,3 +941,21 @@ def test_id_set_lets_only_that_user_in(monkeypatch):
     asyncio.run(bot.setup_lock(upd, None))            # the lock is off
     assert replies == [] and bot.is_allowed(upd)
     assert not bot.is_allowed(_lock_update("/search x", user=6)[0])
+
+
+def test_weekly_review_writes_weekly_md(tmp_path, monkeypatch):
+    monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
+    (tmp_path / "2026-11-10_0900_a.md").write_text("# A\n\n## Action items\n- [ ] [open] Learn Pandas\n",
+                                                   encoding="utf-8")
+    sent = []
+
+    async def send_message(chat_id, text):
+        sent.append(text)
+
+    ctx = types.SimpleNamespace(job=types.SimpleNamespace(chat_id=1),
+                                application=types.SimpleNamespace(user_data={1: {}}),
+                                bot=types.SimpleNamespace(send_message=send_message))
+    asyncio.run(bot.weekly_digest(ctx))
+    weekly = (tmp_path / "WEEKLY.md").read_text(encoding="utf-8")
+    assert weekly.startswith("# Weekly review") and "Learn Pandas" in weekly and "Learn Pandas" in sent[0]
+    assert [a["action"] for a in bot.processor.open_actions()] == ["Learn Pandas"]   # not a note

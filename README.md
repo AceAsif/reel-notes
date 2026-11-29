@@ -261,6 +261,18 @@ Your notes folder can be on Google Drive (for example `G:\My Drive\Reel Notes`).
 
 Edit notes on your phone carefully. Ticking a box (`- [ ]` → `- [x]`) is fine, but keep the `## Action items` heading, because the bot uses it to find your actions.
 
+## For an AI reader (for example via Google Drive)
+
+Every note starts with a short header: title, `Date`, `Category`, `Tags`, `Source`. Every action line also says its status in plain words: `[open]`, `[done]` or `[skipped]`. The bot keeps it in sync when you tick, skip or undo.
+
+The bot also keeps three files in the notes folder (or in the pending folder while the notes folder is missing). They never hold transcripts, and the bot never treats them as notes:
+
+- `INDEX.md`: one line per note, newest first: date, title, category, open/done counts.
+- `DONE.md`: the same list as `/done`: date, action, note title, learning.
+- `WEEKLY.md`: the last weekly review.
+
+Older notes: run `python tools/backfill_notes.py --limit 3` to see the changes (dry run), then `python tools/backfill_notes.py --apply` to write them. Stop the bot first.
+
 ## Requirements
 
 - Windows, macOS or Linux
