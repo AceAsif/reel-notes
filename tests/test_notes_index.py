@@ -186,3 +186,12 @@ def test_plain_screenshot_is_not_saved(folder, monkeypatch, tmp_path):
     assert p.process_videos([shot], "screenshot", check_screenshots=True)[0] is not None
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema=None: {"learnable": False})
     assert p.process_videos([shot], "screenshot")[0] is not None           # reels/videos: no check
+
+
+def test_already_backfilled_double_space_line_keeps_its_text_and_id(folder):
+    # a line the first backfill wrote as '[open]  Two' (two spaces) must read as 'Two'
+    path = folder / "2026-10-03_0900_two.md"
+    path.write_text("# Two\n\n## Action items\n- [ ]  Two\n", encoding="utf-8")
+    before = [(a["action"], a["id"]) for a in p.open_actions()]
+    path.write_text("# Two\n\n## Action items\n- [ ] [open]  Two\n", encoding="utf-8")
+    assert [(a["action"], a["id"]) for a in p.open_actions()] == before == [("Two", before[0][1])]

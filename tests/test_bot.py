@@ -987,3 +987,26 @@ def test_delete_asks_first_then_moves_the_note(tmp_path, monkeypatch):
             types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1)),
             types.SimpleNamespace(user_data=user_data)))
     assert edited[0] == "OK, nothing deleted." and "Deleted" in edited[1] and moved == [note]
+
+
+def test_screenshot_save_failure_says_send_it_again(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+
+    def broken(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(bot.processor, "save_note", broken)
+    bot._held_shots["k"] = {"held": ("t", "s", "screenshot", "en", "")}
+    edited = []
+
+    async def answer():
+        pass
+
+    async def edit(text):
+        edited.append(text)
+
+    query = types.SimpleNamespace(data="shot:save:k", answer=answer, edit_message_text=edit)
+    asyncio.run(bot.shot_button_pressed(
+        types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1)),
+        types.SimpleNamespace(user_data={})))
+    assert edited == ["Could not save, please send it again."]

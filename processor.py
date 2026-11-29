@@ -318,7 +318,7 @@ def clean_claims(items) -> list[dict]:
 # A plain-text status after the checkbox, for readers that don't know Markdown tasks.
 STATUS_WORD = {" ": "open", "x": "done", "-": "skipped"}
 STATUS_LINE_RE = re.compile(r"^- \[( |x|-)\] (?:\[(?:open|done|skipped)\] )?")
-STATUS_TEXT_RE = re.compile(r"^\[(?:open|done|skipped)\] ")
+STATUS_TEXT_RE = re.compile(r"^\[(?:open|done|skipped)\] +")
 
 
 def set_status(line: str) -> str:

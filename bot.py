@@ -265,7 +265,12 @@ async def shot_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     if what == "discard":
         await query.edit_message_text("OK, not saved.")
         return
-    path = await asyncio.to_thread(processor.save_note, data, *data.pop("held"))
+    try:
+        path = await asyncio.to_thread(processor.save_note, data, *data.pop("held"))
+    except Exception as exc:
+        print(f"screenshot save failed: {exc!r}", flush=True)
+        await query.edit_message_text("Could not save, please send it again.")
+        return
     await send_note_reply(query.message, data, path)
 
 

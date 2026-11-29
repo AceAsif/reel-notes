@@ -10,6 +10,8 @@ Last updated: 2026-11-29
   INDEX.md, DONE.md and the search index are rebuilt. deleted/ is never scanned (note_paths is top-level).
 - Step 4: screenshots with nothing to learn ask "Save it as a note?" (Save / Discard). Videos unchanged.
 - Step 5: graphify-out/ in .gitignore; /start, README, BotFather list. Tests: 721. Simulator: 13 of 13.
+- Step 6: review fixes. Status pattern takes one or more spaces (already-backfilled lines read
+  right again); a failed screenshot Save replies "Could not save, please send it again." Tests: 723.
 
 ## Problems / questions for the user
 - The 182 -> 191 jump is not explained by the parsers. See the status report: please run the check.
