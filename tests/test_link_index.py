@@ -14,7 +14,7 @@ def notes(tmp_path, monkeypatch):
     folder = tmp_path / "notesdir"
     folder.mkdir()
     monkeypatch.setattr(p, "NOTES_DIR", folder)
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     return folder
 
 

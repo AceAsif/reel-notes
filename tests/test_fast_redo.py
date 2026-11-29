@@ -23,7 +23,7 @@ def notes(tmp_path, monkeypatch):
     folder.mkdir()
     monkeypatch.setattr(p, "NOTES_DIR", folder)
     monkeypatch.setattr(p, "enrich_with_github", lambda r, c, t: r)
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     # a fast redo must never download, listen or read the screen again
     for slow in ("download_media", "transcribe", "screen_text", "image_text"):
         monkeypatch.setattr(p, slow, lambda *a, **k: pytest.fail("a fast redo must not do this"))

@@ -99,7 +99,7 @@ def run_chat(text, chat_data, monkeypatch, fake):
     async def typing(*a): pass
     ctx = types.SimpleNamespace(bot=types.SimpleNamespace(send_chat_action=typing),
                                 chat_data=chat_data, user_data={})
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     asyncio.run(bot.chat(upd, ctx))
     return msg.replies[-1], ctx
 
@@ -127,7 +127,7 @@ def test_chat_when_ollama_is_off(monkeypatch):
 def test_newchat_clears_history(monkeypatch):
     msg = FakeMessage("/newchat")
     chat_data = {"chat_history": [{"role": "user", "content": "x"}]}
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     asyncio.run(bot.newchat(types.SimpleNamespace(message=msg,
                             effective_user=types.SimpleNamespace(id=1)),
                             types.SimpleNamespace(chat_data=chat_data)))
@@ -270,7 +270,7 @@ def test_health_text(monkeypatch):
 
 def run_redo_button(tmp_path, monkeypatch, answer, works):
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     note = tmp_path / "2026-11-14_2106_x.md"
     note.write_text("# X\n- Source: https://www.instagram.com/reel/A/\n", encoding="utf-8")
     async def fake_link(status, url):
@@ -338,7 +338,7 @@ def run_due(text, monkeypatch):
     msg = FakeMessage(text)
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     ctx = types.SimpleNamespace(args=text.split()[1:])
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     asyncio.run(bot.due(upd, ctx))
     return msg.replies[-1]
 
@@ -389,7 +389,7 @@ def test_edited_messages_are_ignored():
     msg = Message(1, datetime.now(), Chat(1, "private"), from_user=User(1, "me", False), text="/done 2")
     upd = Update(1, edited_message=msg)
     upd.set_bot(app.bot)
-    assert sorted(app.handlers)[:2] == [-2, -1]          # -2 counts usage, -1 ignores edits
+    assert sorted(app.handlers)[:3] == [-3, -2, -1]      # -3 setup lock, -2 counts usage, -1 ignores edits
     assert not any(h.check_update(upd) for h in app.handlers[-2])     # edits are not counted
     assert any(h.check_update(upd) for h in app.handlers[-1])
     normal = Update(2, message=msg)
@@ -404,7 +404,7 @@ def test_todo_and_notes_when_folder_missing(tmp_path, monkeypatch):
     assert "Google Drive" in text and kb is None
     msg = FakeMessage("/notes")
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     asyncio.run(bot.notes_list(upd, types.SimpleNamespace(user_data={})))
     assert "Google Drive" in msg.replies[-1]
     sent = []
@@ -421,7 +421,7 @@ class FakeVideoMsg(FakeShot):
 
 
 def test_video_with_caption_saves_link_as_source(tmp_path, monkeypatch):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
     calls = []
     def fake(videos, source, caption):
@@ -442,7 +442,7 @@ def test_video_with_caption_saves_link_as_source(tmp_path, monkeypatch):
 # ---- /todo numbers stay the same until the next /todo ----------------------------
 
 def test_done_uses_numbers_from_last_todo(tmp_path, monkeypatch):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
     def save(title, action, priority, source):
         data = {"title": title, "category": "tech", "summary": "s", "key_points": [],
@@ -516,7 +516,7 @@ def test_job_rules_follow_settings(monkeypatch):
 # ---- the reply under a new note ------------------------------------------------------
 
 def saved_note(tmp_path, monkeypatch, actions, other_ideas=()):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
     data = {"title": "Tool tips", "category": "tech", "summary": "s", "key_points": ["k"],
             "resources": [], "tags": [], "claims": [], "quote": "", "lesson": "", "habit": "",
@@ -565,7 +565,7 @@ def test_todo_shows_type_icons_and_filters_by_type(tmp_path, monkeypatch):
 # ---- /cleanup ----------------------------------------------------------------------------
 
 def cleanup_setup(tmp_path, monkeypatch):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
     monkeypatch.setattr(bot.processor, "CLEANUP_UNDO_FILE", tmp_path / "undo.json")
     (tmp_path / "2026-11-01_1000_old.md").write_text(
@@ -640,7 +640,7 @@ def test_undocleanup_command(tmp_path, monkeypatch):
 # ---- nudge with details, Get prompt, save one do one ---------------------------------------
 
 def two_notes(tmp_path, monkeypatch):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
     base = {"category": "tech", "summary": "About memory", "resources": [], "tags": [], "claims": [],
             "quote": "", "lesson": "", "habit": ""}
@@ -733,7 +733,7 @@ def test_usage_name():
 
 
 def test_count_use_counts_the_name_only(monkeypatch):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     upd = types.SimpleNamespace(message=types.SimpleNamespace(text="/ask my secret question"),
                                 effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.count_use(upd, None))
@@ -748,7 +748,7 @@ def test_count_use_counts_the_name_only(monkeypatch):
 def run_link(tmp_path, monkeypatch, url):
     """Paste a link. Returns (replies, downloads, user_data)."""
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     (tmp_path / "2026-11-14_2106_x.md").write_text(
         "# X\n- Source: https://www.instagram.com/reel/ABC/\n", encoding="utf-8")
     downloads, replies = [], []
@@ -792,7 +792,7 @@ def test_already_saved_says_pending_folder(tmp_path, monkeypatch):
 
 def press_save_again(monkeypatch, answer, user_data):
     """Press a button on the warning. Returns (downloads, edits, sent messages)."""
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     downloads, edits, sent = [], [], []
     async def fake_link(status, u): downloads.append(u)
     monkeypatch.setattr(bot, "note_from_link", fake_link)
@@ -867,7 +867,7 @@ def test_show_old_note_when_file_is_missing_offers_save_again(tmp_path, monkeypa
 
 
 def test_tools_command_says_when_there_are_none(monkeypatch):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     monkeypatch.setattr(bot.processor, "all_tools", lambda: [])
     replies = []
     async def reply(text, **kw): replies.append(text)
@@ -880,7 +880,7 @@ def test_tools_command_says_when_there_are_none(monkeypatch):
 @pytest.mark.parametrize("args,shown", [([], {"Strix", "Fable 5.2", "Claude"}),
                                         (["all"], {"Strix", "Fable 5.2", "Claude", "Python", "NVIDIA"})])
 def test_tools_shows_tool_model_repo_and_all_shows_everything(monkeypatch, args, shown):
-    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     monkeypatch.setattr(bot.processor, "all_tools", lambda: [
         ("Claude", "https://claude.ai", 3, "tool"), ("Strix", "https://github.com/u/strix", 2, "repo"),
         ("Fable 5.2", "No repo found", 2, "model"), ("Python", "https://www.python.org", 1, "language"),
@@ -907,3 +907,37 @@ def test_reply_says_when_a_default_action_was_added(tmp_path):
     assert "⚠️ No action found, added a default" in bot.format_reply(data, tmp_path / "n.md")
     data.pop("default_action")
     assert "No action found" not in bot.format_reply(data, tmp_path / "n.md")
+
+
+def _lock_update(text, user=5):
+    replies = []
+
+    async def reply_text(t, **k):
+        replies.append(t)
+    msg = types.SimpleNamespace(text=text, reply_text=reply_text)
+    return types.SimpleNamespace(effective_message=msg, callback_query=None,
+                                 effective_user=types.SimpleNamespace(id=user)), replies
+
+
+def test_no_id_set_only_start_works(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "")
+    upd, replies = _lock_update("/start")
+    asyncio.run(bot.setup_lock(upd, None))            # /start passes through
+    assert replies == []
+    asyncio.run(bot.start(types.SimpleNamespace(message=upd.effective_message,
+                                                effective_user=upd.effective_user), None))
+    assert "5" in replies[0]                          # it shows your ID
+    for text in ("/search x", "hello", None):
+        upd, replies = _lock_update(text)
+        with pytest.raises(bot.ApplicationHandlerStop):
+            asyncio.run(bot.setup_lock(upd, None))
+        assert replies == ["Set ALLOWED_USER_ID first. Send /start to see your ID."]
+    assert not bot.is_allowed(upd)
+
+
+def test_id_set_lets_only_that_user_in(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "5")
+    upd, replies = _lock_update("/search x")
+    asyncio.run(bot.setup_lock(upd, None))            # the lock is off
+    assert replies == [] and bot.is_allowed(upd)
+    assert not bot.is_allowed(_lock_update("/search x", user=6)[0])
