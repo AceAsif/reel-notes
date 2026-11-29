@@ -3410,7 +3410,7 @@ def replace_note(old: Path, old_text: str, new: Path) -> Path:
         raise
     if new.resolve() != old.resolve():
         new.unlink(missing_ok=True)     # the link index sees the file list change and rebuilds
-    rebuild_folder_files()
+    after_notes_change()                # INDEX.md, DONE.md and the search index
     return old
 
 

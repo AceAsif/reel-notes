@@ -25,3 +25,4 @@ I have downloaded Claude Code and created a new folder for my project. Mark it a
 I have downloaded Claude Code || || Ticked: Download Claude Code and create a new folder || ✅ Yes, tick it
 I've set up the Cracked Skills repo || || Ticked: Set up the Cracked Skills repo || ✅ Yes, tick it
 open my note about the Strix security scanner || show_note || Run Strix on my repo
+/redo fast strix || || Strix || ⚡ Yes, redo it
