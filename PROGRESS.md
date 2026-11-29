@@ -1,3 +1,20 @@
+# Progress - simulator leak and two /delete fixes
+Branch: fix/sim-leak
+Last updated: 2026-11-29
+
+## Done
+- Step 1: leak. tools/chat_sim.py write_sample_notes(folder) ignored `folder` and saved through
+  processor.save_note into processor.NOTES_DIR. Called outside sandbox() (a one-off dry-run command on
+  29 Nov), that was the real folder: 8 sample notes 2026-01-01_0900..0907. It now sets NOTES_DIR = folder.
+- Guard: processor.PROTECTED_NOTES_DIR + guard_write() in write_text_atomic, sync_pending, delete/undelete.
+  conftest protects the configured notes folder for every test and points NOTES_DIR at tmp; sandbox() too.
+- Step 2: /note N and /delete N with no list use the newest notes (same order as /notes).
+- Step 3: Yes, delete replies "🗑️ Deleted: <title>. /undelete brings it back." Gone text only if gone.
+- Tests: 729. Simulator: 13 of 13. Real folder file count 194 before and after the run.
+
+## Problems / questions for the user
+- The 8 sample notes are still in the real folder. The user deletes them (Claude may not open it).
+
 # Progress - fixes after the notes-index backfill
 Branch: fix/after-backfill
 Last updated: 2026-11-29
