@@ -1,3 +1,20 @@
+# Progress - /search by meaning
+Branch: feature/search-command
+Last updated: 2026-11-30
+
+## Done
+- Step 1: processor.ranked_search(query, limit) -> (results, meaning_used): meaning 0.7 + exact 0.3;
+  an exact or near-exact title (difflib ratio >= 0.85, case and punctuation ignored) gets +1 + ratio, so
+  it is always first. match_reason(): best matching key point or summary line.
+- Step 2: /search shows top 5 (title, date, reason), Open N buttons, More for 6-10. last_results keeps all
+  10, so /note N and /delete N match. Ollama off: one line "Ollama is off, so this is an exact-word search."
+- Step 3: tests/test_search_command.py (fake embedder): title rank, reason, Open/More, /note numbers,
+  Ollama off, 200 notes < 3 s. Simulator: /search strix (Open 1), /search video (More). README line.
+- Tests: 743. Simulator 16/16. Real embedder on 200 sandbox notes: about 2.15 s per /search.
+
+## Decisions
+- /start and the BotFather list keep "/search strix": the command text did not change.
+
 # Progress - search index follows every note change
 Branch: feature/search-index-sync (from fix/redo-filename: both change after_notes_change)
 Last updated: 2026-11-30

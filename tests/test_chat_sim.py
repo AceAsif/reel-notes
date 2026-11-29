@@ -30,6 +30,7 @@ def mocked_ai(monkeypatch):
         return {"intent": kind, "words": words}
     monkeypatch.setattr(p, "ask_ollama_json", intent)
     monkeypatch.setattr(p, "chat_reply", lambda m, h: ("Strix scans your code for security bugs.", []))
+    monkeypatch.setattr(p, "embed", lambda texts, prefix: [[1.0, float(len(t) % 5)] for t in texts])
 
 
 def test_all_scenarios_pass_with_a_well_behaved_model(mocked_ai, capsys):

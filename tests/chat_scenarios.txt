@@ -26,3 +26,5 @@ I have downloaded Claude Code || || Ticked: Download Claude Code and create a ne
 I've set up the Cracked Skills repo || || Ticked: Set up the Cracked Skills repo || ✅ Yes, tick it
 open my note about the Strix security scanner || show_note || Run Strix on my repo
 /redo fast strix || || Strix || ⚡ Yes, redo it
+/search strix || || Strix security scanner || Open 1
+/search video || || Notes for "video" || More

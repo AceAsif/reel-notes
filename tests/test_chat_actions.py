@@ -119,7 +119,7 @@ def test_find_note_uses_search(notes, monkeypatch):
     ai_says(monkeypatch, "find_note", "strix")
     chat = Chat()
     chat.send("find my notes about strix")
-    assert chat.replies[0][0].startswith('🔍 1 note(s) for "strix"')
+    assert '🔍 Notes for "strix"' in chat.replies[0][0] and "1. Strix security" in chat.replies[0][0]
 
 
 def test_show_note_opens_the_best_note(notes, monkeypatch):

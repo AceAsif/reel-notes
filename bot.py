@@ -849,7 +849,7 @@ async def low(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def search(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/search strix   or   /search claude memory  (all words must match)."""
+    """/search strix   or   /search how to film a video  (meaning + exact words)."""
     if not is_allowed(update):
         return
     query = " ".join(context.args or []).strip()
@@ -859,21 +859,59 @@ async def search(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await send_search(update, context, query)
 
 
+SEARCH_PAGE = 5
+OLLAMA_OFF_LINE = "⚠️ Ollama is off, so this is an exact-word search."
+
+
 async def send_search(update: Update, context: ContextTypes.DEFAULT_TYPE, query: str) -> None:
-    """The /search reply (also used by chat: "find my notes about strix")."""
-    results = processor.search_notes(query)
+    """The /search reply (also used by chat: "find my notes about strix"): meaning + exact words,
+    top 5 with a reason, Open buttons, and More for 6 to 10."""
+    results, meaning = await asyncio.to_thread(processor.ranked_search, query, 2 * SEARCH_PAGE)
+    off = "" if meaning else OLLAMA_OFF_LINE + "\n"
     if not results:
-        await update.message.reply_text(f"🔍 No notes found for \"{query}\".")
+        await update.message.reply_text(f"{off}🔍 No notes found for \"{query}\".")
         return
-    # Remember results so /note 2 opens the 2nd one
+    # Remember results so /note 2, /delete 2 and the buttons use the same numbers
     context.user_data["last_results"] = [str(r["path"]) for r in results]
-    lines = [f"🔍 {len(results)} note(s) for \"{query}\":", ""]
-    for n, r in enumerate(results, start=1):
-        lines.append(f"{n}. {r['title']}  ({r['date']})")
-        if r["snippet"]:
-            lines.append(f"    “{r['snippet']}”")
-    lines += ["", "Open one with /note 1"]
-    await update.message.reply_text("\n".join(lines)[:4000])
+    for r in results:
+        r["reason"] = processor.match_reason(r["path"], query)
+    context.user_data["search_page2"] = results[SEARCH_PAGE:]
+    text, buttons = search_page(results[:SEARCH_PAGE], 1, more=len(results) > SEARCH_PAGE)
+    await update.message.reply_text(f"{off}🔍 Notes for \"{query}\":\n\n{text}"[:4000],
+                                    reply_markup=buttons, disable_web_page_preview=True)
+
+
+def search_page(results: list[dict], first: int, more: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """Numbered results (title, date, reason) with an Open button each, and More if asked."""
+    lines, row = [], []
+    for n, r in enumerate(results, start=first):
+        lines.append(f"{n}. {r['title']}  ({r['date']})" + (f"\n    {r['reason']}" if r.get("reason") else ""))
+        row.append(InlineKeyboardButton(f"Open {n}", callback_data=f"srch:open:{n}"))
+    rows = [row] + ([[InlineKeyboardButton("More", callback_data="srch:more")]] if more else [])
+    return "\n".join(lines) + "\n\nOr: /note 1 · /delete 1", InlineKeyboardMarkup(rows)
+
+
+async def search_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Open N shows the note; More shows results 6 to 10."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    paths = context.user_data.get("last_results", [])
+    if query.data == "srch:more":
+        rest = context.user_data.get("search_page2", [])
+        if not rest:
+            await query.message.reply_text("No more results. Run /search again.")
+            return
+        text, buttons = search_page(rest, SEARCH_PAGE + 1, more=False)
+        await query.message.reply_text(text[:4000], reply_markup=buttons, disable_web_page_preview=True)
+        return
+    n = int(query.data.rsplit(":", 1)[1])
+    if not 1 <= n <= len(paths) or not Path(paths[n - 1]).exists():
+        await query.message.reply_text("That note is not there any more. Run /search again.")
+        return
+    await query.message.reply_text(processor.note_summary_text(Path(paths[n - 1]))[:4000],
+                                   disable_web_page_preview=True)
 
 
 def listed_paths(context) -> list[str]:
@@ -1992,6 +2030,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("low", low))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
+    app.add_handler(CallbackQueryHandler(search_button_pressed, pattern=r"^srch:(more|open:\d+)$"))
     app.add_handler(CommandHandler("delete", delete_cmd))
     app.add_handler(CommandHandler("undelete", undelete_cmd))
     app.add_handler(CallbackQueryHandler(delete_button_pressed, pattern=r"^del:(yes|no)$"))

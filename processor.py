@@ -2056,8 +2056,35 @@ def _cosine(a: list[float], b: list[float]) -> float:
 SEARCH_STOPWORDS = {"free", "ai"}   # added to STOPWORDS, which is defined further down
 
 
+TITLE_MATCH_MIN = 0.85            # how close the words must be to the title to count as "the title"
+
+
+def title_match(query: str, title: str) -> float:
+    """1.0 for the exact title (case, emoji and punctuation ignored), a bit less for a near-exact one,
+    0 otherwise. '5 Claude Code Plugins for Better UI' is not near '25 Claude Code Plugins to Boost...'."""
+    import difflib
+    a, b = (" ".join(re.findall(r"\w+", t.lower())) for t in (query, title))
+    ratio = difflib.SequenceMatcher(None, a, b).ratio() if a and b else 0.0
+    return ratio if ratio >= TITLE_MATCH_MIN else 0.0
+
+
+def ranked_search(query: str, limit: int = 10) -> tuple[list[dict], bool]:
+    """(results, meaning_used). meaning_used is False when Ollama is down (exact words only).
+    An exact or near-exact title match always comes first."""
+    results, used = _meaning_ranked(query)
+    for r in results:
+        boost = title_match(query, r["title"])
+        r["score"] += 1 + boost if boost else 0        # scores are 0-1, so a title match is always above
+    results.sort(key=lambda r: (r["score"], r["path"].name), reverse=True)
+    return results[:limit], used
+
+
 def meaning_search(query: str, limit: int = 5) -> list[dict]:
     """Mix meaning (0.7) and exact words (0.3), both scaled to 0-1. Exact words only if Ollama is down."""
+    return ranked_search(query, limit)[0]
+
+
+def _meaning_ranked(query: str) -> tuple[list[dict], bool]:
     keywords = " ".join(w for w in query.split() if w.lower() not in STOPWORDS | SEARCH_STOPWORDS)
     exact = {r["path"].name: r for r in search_notes(keywords, limit=10_000, match_all=False)}
     top = max((r["score"] for r in exact.values()), default=0) or 1
@@ -2066,7 +2093,7 @@ def meaning_search(query: str, limit: int = 5) -> list[dict]:
         qvec = embed([query], "search_query: ")[0]
     except (requests.RequestException, KeyError, ValueError, IndexError) as exc:
         _log_notes(f"meaning search off, using exact words: {exc!r}")
-        return [dict(r, score=r["score"] / top) for r in list(exact.values())[:limit]]
+        return [dict(r, score=r["score"] / top) for r in exact.values()], False
     meaning = {name: _cosine(qvec, e["vector"]) for name, e in notes.items()}
     # cosines bunch up (0.6-0.75), so spread them to 0-1 or the exact-word part decides alone
     low, high = min(meaning.values(), default=0), max(meaning.values(), default=0)
@@ -2078,8 +2105,16 @@ def meaning_search(query: str, limit: int = 5) -> list[dict]:
                         "date": name[:10], "snippet": exact[name]["snippet"] if name in exact else "",
                         "score": MEANING_WEIGHT * (meaning[name] - low) / spread
                                  + (1 - MEANING_WEIGHT) * word})
-    results.sort(key=lambda r: (r["score"], r["path"].name), reverse=True)
-    return results[:limit]
+    return results, True
+
+
+def match_reason(path: Path, query: str) -> str:
+    """The key point or summary line that matches the words best (first key point if none match)."""
+    s = note_sections(path)
+    lines = [ln.lstrip("- ").strip() for ln in s.get("Key points", []) + s.get("Summary", [])]
+    words = [w for w in query.lower().split() if w not in STOPWORDS | SEARCH_STOPWORDS]
+    best = max(lines, key=lambda ln: sum(word_in(w, ln.lower()) for w in words), default="")
+    return best if len(best) <= 120 else best[:119].rstrip() + "…"
 
 
 def make_snippet(line: str, word: str, width: int = 110) -> str:
