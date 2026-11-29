@@ -194,6 +194,7 @@ def test_the_floor_comes_from_the_settings(monkeypatch):
     ("Do I have any notes about python?", "python"),
     ("I finished the video about Remotion", ""),
     ("what is Strix used for?", ""),
+    ("show me the note about Strix", ""),                       # "show" opens one note (show_note)
 ])
 def test_find_note_phrases(message, words):
     assert p.find_note_words(message) == words

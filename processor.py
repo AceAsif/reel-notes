@@ -3090,7 +3090,7 @@ COMPLETION_RE = re.compile(
     r"(?:\w{3,}ed|set\s+up|built|made|got|wrote|ran|bought|read)\b", re.I)
 # "find the video about X", "which note talked about X", "do I have a note on X" -> /search X
 FIND_NOTE_RE = re.compile(
-    r"^(?:can you |please )?(?:find|show|search(?: for)?) (?:me )?(?:the |my |a |any )?"
+    r"^(?:can you |please )?(?:find|search(?: for)?) (?:me )?(?:the |my |a |any )?"
     r"(?:video|reel|note|post)s? (?:about|on|with|for) (?P<a>.+)"
     r"|^which (?:video|reel|note|post)s? (?:talked|talks|was|is|were|are|said|mentioned)(?: about| on)? (?P<b>.+)"
     r"|^do I have (?:a |any )?(?:video|reel|note|post)s? (?:about|on|for) (?P<c>.+)", re.I)
