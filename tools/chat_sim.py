@@ -107,7 +107,7 @@ def sandbox(real_notes: Path | None = None):
             processor.PENDING_DIR = tmp / "pending"
             for name in STATE_FILES:
                 setattr(processor, name, tmp / f"{name.lower()}.json")
-            bot.ALLOWED_USER_ID, bot.TOKEN = "", "123:ABC"
+            bot.ALLOWED_USER_ID, bot.TOKEN = "1", "123:ABC"
             in_use = [Path(getattr(processor, n)).resolve() for n in saved]
             if any(tmp not in p.parents for p in in_use) or set(in_use) & set(real):
                 raise SystemExit("chat_sim: a notes folder or state file is not in the temp folder. Stopped.")

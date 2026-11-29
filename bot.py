@@ -20,6 +20,7 @@ from telegram.error import NetworkError, TimedOut  # noqa: E402
 from telegram.ext import (  # noqa: E402
     Application,
     ApplicationHandlerStop,
+    TypeHandler,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -38,8 +39,22 @@ MAX_BYTES = 20 * 1024 * 1024  # Telegram bots can only download files up to 20 M
 
 
 def is_allowed(update: Update) -> bool:
-    """Only you can use the bot once ALLOWED_USER_ID is set."""
-    return not ALLOWED_USER_ID or str(update.effective_user.id) == ALLOWED_USER_ID
+    """Only you can use the bot. With no ALLOWED_USER_ID nobody can (only /start, to get your ID)."""
+    return bool(ALLOWED_USER_ID) and str(update.effective_user.id) == ALLOWED_USER_ID
+
+
+async def setup_lock(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Runs first. Until ALLOWED_USER_ID is set, everything except /start gets a short refusal."""
+    if ALLOWED_USER_ID:
+        return
+    msg = update.effective_message
+    if msg and (msg.text or "").split("@")[0].split(" ")[0] == "/start":
+        return
+    if msg:
+        await msg.reply_text("Set ALLOWED_USER_ID first. Send /start to see your ID.")
+    elif update.callback_query:
+        await update.callback_query.answer("Set ALLOWED_USER_ID first.")
+    raise ApplicationHandlerStop
 
 
 def format_reply(data: dict, note_path: Path) -> str:
@@ -1837,6 +1852,7 @@ def build_app() -> Application:
            .media_write_timeout(120).pool_timeout(20)
            .build())
     app.add_error_handler(on_error)
+    app.add_handler(TypeHandler(Update, setup_lock), group=-3)
     app.add_handler(MessageHandler(filters.UpdateType.EDITED_MESSAGE, ignore_edited), group=-1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.UpdateType.EDITED_MESSAGE, count_use),
                     group=-2)                   # runs first; never stops the real handler
