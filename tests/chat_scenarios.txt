@@ -9,13 +9,15 @@
 #   "Weekly planning tips": Plan next week on Sunday  (orbit only in the file name)
 #   "Remotion video basics": Make a 10 second intro video  (Remotion in the title)
 #   "Animated captions": Add captions to a reel  (Remotion only in Resources)
+#   "Claude Code first steps": Download Claude Code and create a new folder for your project (newest)
 
 I finished the Hallmark task || done || Ticked: Build a landing page with Claude Code || ✅ Yes, tick it
 I have completed the Hallmark task || done || Ticked: Build a landing page with Claude Code || ✅ Yes, tick it
 I finished the orbit task || done || Ticked: Plan next week on Sunday || ✅ Yes, tick it
-I finished the Remotion task || done || Ticked: Add captions to a reel || Add captions to a reel (Animated captions) >> ✅ Yes, tick it
+I finished the Remotion task || done || Ticked: Add captions to a reel || Not this one >> ✅ Yes, tick it
 skip the BLA one || skip || Skipped: Try the BLA command line || ⏭ Yes, skip it
 show my todo list || todo || Run Strix on my repo
 what tools do I have || tools || Strix
 I finished the guitar practice task || done || Is it one of these?
 what is Strix used for? || chat || Strix
+I have downloaded Claude Code and created a new folder for my project. Mark it as done. || done || Ticked: Download Claude Code and create a new folder || ✅ Yes, tick it

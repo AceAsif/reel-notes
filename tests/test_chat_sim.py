@@ -16,7 +16,9 @@ INTENTS = {"I finished the Hallmark task": ("done", "Hallmark"), "skip the BLA o
            "I have completed the Hallmark task": ("done", "Hallmark"),
            "I finished the orbit task": ("done", "orbit"),
            "I finished the Remotion task": ("done", "Remotion"),
-           "what is Strix used for?": ("chat", "Strix")}
+           "what is Strix used for?": ("chat", "Strix"),
+           "I have downloaded Claude Code and created a new folder for my project. Mark it as done.":
+               ("done", "Claude")}
 
 
 @pytest.fixture

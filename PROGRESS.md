@@ -1,3 +1,14 @@
+# Progress - chat ticks match the whole message
+Branch: fix/chat-tick-matching
+Last updated: 2026-11-29
+
+## Done
+- Step 1: root cause. Chat passed only the AI keyword ("Claude") to match_actions, and created/create did
+  not match. Now the whole message is scored too, with light stemming; ties go to the newer note.
+- Step 2: clear_winner: one match, or best score >= 1.5x the next, shows only that action (Yes / Not this
+  one). Otherwise the top 5. The Yes confirm is unchanged.
+- Step 3: regression test and a simulator scenario for this exact case. Tests: 699. Simulator: 10 of 10.
+
 # Progress - safe writes for notes and state files
 Branch: fix/safe-writes
 Last updated: 2026-11-28

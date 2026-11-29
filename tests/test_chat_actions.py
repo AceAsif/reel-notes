@@ -283,3 +283,24 @@ def test_ai_down_falls_back_to_chat(notes, monkeypatch):
     chat = Chat()
     chat.send("hello")
     assert chat.replies == [("ok", None)]
+
+
+def test_whole_message_finds_the_download_claude_code_action(tmp_path, monkeypatch):
+    """Real bug: "Claude" alone matched 5 other actions and missed this one."""
+    folder = tmp_path / "n"
+    folder.mkdir()
+    monkeypatch.setattr(p, "NOTES_DIR", folder)
+    for i, (title, action) in enumerate([("Claude tips", "Try Claude projects"),
+                                          ("Claude skills", "Install a Claude skill"),
+                                          ("Claude for SEO", "Fix SEO with Claude"),
+                                          ("Claude memory", "Turn on Claude memory"),
+                                          ("Claude mods", "Make a Claude mod"),
+                                          ("Claude Code first steps",
+                                           "Download Claude Code and create a new folder for your project.")]):
+        (folder / f"2026-11-0{i + 1}_0900_n{i}.md").write_text(
+            f"# {title}\n\n## Action items\n- [ ] {action}\n", encoding="utf-8")
+    said = "I have downloaded Claude Code and created a new folder for my project. Mark it as done."
+    found = p.match_actions(f"Claude {said}")
+    assert found[0]["action"].startswith("Download Claude Code") and p.clear_winner(found)
+    assert not p.clear_winner(p.match_actions("Claude"))   # one keyword: a list, newest first
+    assert p.match_actions("Claude")[0]["title"] == "Claude Code first steps"
