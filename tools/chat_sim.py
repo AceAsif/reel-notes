@@ -216,7 +216,8 @@ class SimChat:
             return False
         query = types.SimpleNamespace(data=button.callback_data, answer=self._nothing,
                                       edit_message_text=self._edit,
-                                      message=types.SimpleNamespace(reply_text=self._reply, message_id=1))
+                                      message=types.SimpleNamespace(reply_text=self._reply, message_id=1,
+                                                                    edit_text=self._edit))
         upd = types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1),
                                     effective_chat=types.SimpleNamespace(id=1), message=None)
         asyncio.run(handler.callback(upd, self.context()))

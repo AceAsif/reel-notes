@@ -1,3 +1,18 @@
+# Progress - /redo replaces the note in place
+Branch: fix/redo-filename
+Last updated: 2026-11-30
+
+## Done
+- Step 1: checked /redo (normal and fast). Same file name, no _2 or .redo copy, INDEX.md and DONE.md right.
+  Bug: the search index kept the old title until the next search. replace_note now calls
+  after_notes_change() (INDEX.md, DONE.md, search index).
+- Step 2: tests/test_redo_in_place.py (both flows, fake embedder). conftest now also redirects
+  SEARCH_INDEX_FILE; a test checks every *_FILE path is in the temp folder.
+- Step 3: chat_sim press() message has edit_text; scenario "/redo fast strix". Tests: 732. Simulator 14/14.
+
+## Decisions
+- A normal /redo writes today's date in the Date line (the file name keeps the old date). Not changed.
+
 # Progress - simulator leak and two /delete fixes
 Branch: fix/sim-leak
 Last updated: 2026-11-29
