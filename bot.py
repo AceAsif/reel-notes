@@ -729,7 +729,7 @@ async def mark_actions(update: Update, context: ContextTypes.DEFAULT_TYPE,
     now_numbers = shown_numbers(context, numbers)
     before = processor.open_actions()
     picked = [before[n - 1] for n in sorted(set(now_numbers)) if 1 <= n <= len(before)]
-    changed = processor.complete_actions(now_numbers, mark)
+    changed = await asyncio.to_thread(processor.complete_actions, now_numbers, mark)
     if not changed:
         await update.message.reply_text("No matching numbers. Send /todo to see the list.")
         return
@@ -1132,7 +1132,7 @@ async def chat_action_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.edit_message_text("That action is already done or gone. Nothing changed.")
         return
     number, action = found
-    changed = processor.complete_actions([number], offer["mark"])     # same code as /done and /skip
+    changed = await asyncio.to_thread(processor.complete_actions, [number], offer["mark"])  # as /done
     if not changed:
         await query.edit_message_text("I couldn't change it. Send /todo and try /done there.")
         return
@@ -1494,7 +1494,7 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
     if what == "prompt":
         await send_action_prompt(query.message, action)
         return
-    processor.complete_actions([number], "x" if what == "done" else "-")
+    await asyncio.to_thread(processor.complete_actions, [number], "x" if what == "done" else "-")
     processor.remove_reminder(aid)          # no reminder needed for a finished action
     left = len(processor.open_actions())
     verb = "✅ Done" if what == "done" else "⏭ Skipped"
@@ -1800,7 +1800,8 @@ async def cleanup_button_pressed(update: Update, context: ContextTypes.DEFAULT_T
         return
     if query.data == "cleanup:yes":
         # work out the list again now: the first message may be old
-        skipped = processor.skip_with_undo(processor.cleanup_plan()["ids"])
+        skipped = await asyncio.to_thread(
+            lambda: processor.skip_with_undo(processor.cleanup_plan()["ids"]))
         left = len(processor.open_actions())
         reply = (f"🧹 Skipped {len(skipped)}. {left} open actions left. "
                  "Send /todo to see them.\nWrong? Send /undocleanup to put them back."
@@ -1825,7 +1826,7 @@ async def undo_cleanup_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if not count:
         await update.message.reply_text("Nothing to undo. I only remember the last /cleanup.")
         return
-    back = processor.undo_cleanup()
+    back = await asyncio.to_thread(processor.undo_cleanup)
     await update.message.reply_text(
         f"↩️ Put back {back} of {count} actions. Send /todo to see them."
         + ("" if back == count else "\n(The others were already ticked or changed.)"))

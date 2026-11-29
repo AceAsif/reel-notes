@@ -9,6 +9,9 @@ Last updated: 2026-11-30
 - Step 2: tests/test_search_index_sync.py (fake embedder): save, tick/skip/undo (0 embeds), redo,
   delete/undelete, Ollama off. Tests: 737. Simulator 14/14. Real folder count unchanged (198).
 
+- Step 3: review fix. /done, /skip, chat tick, /cleanup and /undocleanup run in a thread, so a slow
+  embed never freezes the bot.
+
 ## Decisions
 - If Ollama is off, the save still works; the next change or search catches the index up.
 
