@@ -1,3 +1,20 @@
+# Progress - search index follows every note change
+Branch: feature/search-index-sync (from fix/redo-filename: both change after_notes_change)
+Last updated: 2026-11-30
+
+## Done
+- Step 1: every place that rebuilt INDEX.md/DONE.md now calls after_notes_change(): save, pending sync,
+  tick/skip, learning, undo, backfill (redo, delete, undelete already did). It runs the incremental
+  sync_search_index(): new or changed notes are embedded; a tick only updates the file stamp.
+- Step 2: tests/test_search_index_sync.py (fake embedder): save, tick/skip/undo (0 embeds), redo,
+  delete/undelete, Ollama off. Tests: 737. Simulator 14/14. Real folder count unchanged (198).
+
+- Step 3: review fix. /done, /skip, chat tick, /cleanup and /undocleanup run in a thread, so a slow
+  embed never freezes the bot.
+
+## Decisions
+- If Ollama is off, the save still works; the next change or search catches the index up.
+
 # Progress - /redo replaces the note in place
 Branch: fix/redo-filename
 Last updated: 2026-11-30
