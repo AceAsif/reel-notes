@@ -22,3 +22,4 @@ tools-export-share.csv
 how to update the bot using pyton command.txt
 *.broken-*
 .pytest_tmp/
+graphify-out/

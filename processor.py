@@ -318,13 +318,21 @@ def clean_claims(items) -> list[dict]:
 # A plain-text status after the checkbox, for readers that don't know Markdown tasks.
 STATUS_WORD = {" ": "open", "x": "done", "-": "skipped"}
 STATUS_LINE_RE = re.compile(r"^- \[( |x|-)\] (?:\[(?:open|done|skipped)\] )?")
-STATUS_TEXT_RE = re.compile(r"^\[(?:open|done|skipped)\] ")
+STATUS_TEXT_RE = re.compile(r"^\[(?:open|done|skipped)\] +")
 
 
 def set_status(line: str) -> str:
     """'- [x] Do it' -> '- [x] [done] Do it'. Any old status word is replaced."""
     m = STATUS_LINE_RE.match(line)
-    return f"- [{m.group(1)}] [{STATUS_WORD[m.group(1)]}] " + line[m.end():] if m else line
+    return f"- [{m.group(1)}] [{STATUS_WORD[m.group(1)]}] " + line[m.end():].lstrip() if m else line
+
+
+STATUS_SHOWN_RE = re.compile(r"^(- \[[ x-]\] )\[(?:open|done|skipped)\] ", re.M)
+
+
+def hide_status(text: str) -> str:
+    """Note text for Telegram: '- [ ] [open] Do it' -> '- [ ] Do it'. The file keeps the word."""
+    return STATUS_SHOWN_RE.sub(r"\1", text)
 
 
 def strip_status(text: str) -> str:
@@ -1160,8 +1168,29 @@ def log_timing(what: str, timings: dict) -> None:
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] timing: {timing_text(timings)} | {what}")
 
 
+LEARNABLE_PROMPT = """Below is text read from a screenshot. Does it hold something to learn or do:
+a tip, a tool, steps, or a quote? Return ONLY JSON: {"learnable": true} or {"learnable": false}.
+
+Text:
+<<TEXT>>"""
+LEARNABLE_SCHEMA = {"type": "object", "properties": {"learnable": {"type": "boolean"}},
+                    "required": ["learnable"]}
+
+
+def is_learnable(text: str) -> bool:
+    """False when the screenshot has no text, or the AI says there is nothing to learn.
+    If the AI fails, the screenshot is kept (True)."""
+    if not text.strip():
+        return False
+    try:
+        answer = ask_ollama_json(LEARNABLE_PROMPT.replace("<<TEXT>>", text[:4000]), LEARNABLE_SCHEMA)
+    except Exception:
+        return True
+    return answer.get("learnable") is not False
+
+
 def process_videos(videos: list[Path], source: str = "", caption: str = "",
-                   creator: dict | None = None) -> tuple[Path, dict]:
+                   creator: dict | None = None, check_screenshots: bool = False) -> tuple[Path | None, dict]:
     """Full pipeline for one reel or a multi-slide post (videos and/or photos) → ONE note."""
     labels, transcripts, screens, languages = [], [], [], []
     photo_count = 0
@@ -1212,6 +1241,9 @@ def process_videos(videos: list[Path], source: str = "", caption: str = "",
     data["video_count"] = len(transcripts) - photo_count
     data["photo_count"] = photo_count
     data["creator"] = creator_line(creator)
+    if check_screenshots and not photo_count < len(transcripts) and not is_learnable(screen + "\n" + caption):
+        # not saved yet: the bot asks first, then calls save_note(data, *data["held"])
+        return None, dict(data, held=(transcript, screen, source, language, caption))
     return save_note(data, transcript, screen, source, language, caption), data
 
 
@@ -1367,7 +1399,7 @@ def short_note(text: str) -> str:
             keep = line[3:].strip() in SHORT_NOTE_SECTIONS
         if keep:
             out.append(line)
-    return "\n".join(out).strip()
+    return hide_status("\n".join(out).strip())
 
 
 def duplicate_notes() -> list[tuple[str, list[dict]]]:
@@ -2046,7 +2078,7 @@ def make_snippet(line: str, word: str, width: int = 110) -> str:
 def note_summary_text(path: Path) -> str:
     """The note without the long Transcript / On-screen text sections."""
     text = path.read_text(encoding="utf-8")
-    return text.split("\n## Transcript")[0].strip()
+    return hide_status(text.split("\n## Transcript")[0].strip())
 
 
 def complete_actions(numbers: list[int], mark: str = "x") -> list[str]:
@@ -2233,6 +2265,47 @@ def rebuild_folder_files() -> None:
         write_folder_file("DONE.md", done_file_text())
     except OSError as exc:
         _log_notes(f"could not rebuild INDEX.md / DONE.md: {exc!r}")
+
+
+# ---- /delete and /undelete: a deleted note is moved to deleted/, never removed --------------
+
+DELETED_SUBDIR = "deleted"      # note_paths() lists only the top folder, so deleted/ is never scanned
+
+
+def after_notes_change() -> None:
+    """Rebuild INDEX.md, DONE.md and the search index after a note comes or goes."""
+    rebuild_folder_files()
+    try:
+        sync_search_index()
+    except Exception as exc:                     # Ollama off: the next search syncs it
+        _log_notes(f"search index not updated: {exc!r}")
+
+
+def delete_note(path: Path) -> Path:
+    """Move the note into deleted/ next to it and remember it for /undelete."""
+    folder = path.parent / DELETED_SUBDIR
+    folder.mkdir(exist_ok=True)
+    target = _free_name(folder, path.name)
+    os.replace(path, target)
+    state = load_state()
+    state["last_deleted"] = {"from": str(path), "to": str(target)}
+    save_state(state)
+    after_notes_change()
+    return target
+
+
+def undelete_note() -> Path | None:
+    """Put the last deleted note back. None if there is nothing to put back."""
+    state = load_state()
+    last = state.pop("last_deleted", None)
+    if not last or not Path(last["to"]).is_file():
+        return None
+    old = Path(last["from"])
+    back = _free_name(old.parent, old.name)
+    os.replace(last["to"], back)
+    save_state(state)
+    after_notes_change()
+    return back
 
 
 # ---- backfill: give older notes the header order and the [open]/[done] status words --------

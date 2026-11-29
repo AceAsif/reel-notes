@@ -240,7 +240,7 @@ class FakeShot:
 
 def test_album_makes_one_note(monkeypatch):
     calls = []
-    def fake(paths, source, caption):
+    def fake(paths, source, caption, **kw):
         calls.append((len(paths), source, caption))
         return Path("note.md"), {}
     monkeypatch.setattr(bot.processor, "process_videos", fake)
@@ -959,3 +959,54 @@ def test_weekly_review_writes_weekly_md(tmp_path, monkeypatch):
     weekly = (tmp_path / "WEEKLY.md").read_text(encoding="utf-8")
     assert weekly.startswith("# Weekly review") and "Learn Pandas" in weekly and "Learn Pandas" in sent[0]
     assert [a["action"] for a in bot.processor.open_actions()] == ["Learn Pandas"]   # not a note
+
+
+def test_delete_asks_first_then_moves_the_note(tmp_path, monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    moved = []
+    monkeypatch.setattr(bot.processor, "delete_note", lambda path: moved.append(path))
+    note = tmp_path / "2026-11-10_0900_a.md"
+    note.write_text("# A\n", encoding="utf-8")
+    msg = FakeMessage("/delete 1")
+    user_data = {"last_results": [str(note)]}
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.delete_cmd(upd, types.SimpleNamespace(args=["1"], user_data=user_data)))
+    assert "Delete this note?" in msg.replies[-1] and moved == []
+    edited = []
+
+    async def answer():
+        pass
+
+    async def edit(text):
+        edited.append(text)
+
+    for data in ("del:no", "del:yes"):
+        user_data["delete_path"] = str(note)
+        query = types.SimpleNamespace(data=data, answer=answer, edit_message_text=edit)
+        asyncio.run(bot.delete_button_pressed(
+            types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1)),
+            types.SimpleNamespace(user_data=user_data)))
+    assert edited[0] == "OK, nothing deleted." and "Deleted" in edited[1] and moved == [note]
+
+
+def test_screenshot_save_failure_says_send_it_again(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+
+    def broken(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(bot.processor, "save_note", broken)
+    bot._held_shots["k"] = {"held": ("t", "s", "screenshot", "en", "")}
+    edited = []
+
+    async def answer():
+        pass
+
+    async def edit(text):
+        edited.append(text)
+
+    query = types.SimpleNamespace(data="shot:save:k", answer=answer, edit_message_text=edit)
+    asyncio.run(bot.shot_button_pressed(
+        types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1)),
+        types.SimpleNamespace(user_data={})))
+    assert edited == ["Could not save, please send it again."]

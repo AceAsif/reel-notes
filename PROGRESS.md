@@ -1,3 +1,21 @@
+# Progress - fixes after the notes-index backfill
+Branch: fix/after-backfill
+Last updated: 2026-11-29
+
+## Done
+- Step 1: count check. The parsers give the same open count before and after the backfill (tested).
+  Found one change: '- [ ]  Two' (two spaces) became ' Two', a new id. set_status now strips it.
+- Step 2: hide_status() removes [open]/[done]/[skipped] from /note, short note, full note and chat context.
+- Step 3: /delete N (Yes / Cancel) moves the note to deleted/; /undelete puts the last one back.
+  INDEX.md, DONE.md and the search index are rebuilt. deleted/ is never scanned (note_paths is top-level).
+- Step 4: screenshots with nothing to learn ask "Save it as a note?" (Save / Discard). Videos unchanged.
+- Step 5: graphify-out/ in .gitignore; /start, README, BotFather list. Tests: 721. Simulator: 13 of 13.
+- Step 6: review fixes. Status pattern takes one or more spaces (already-backfilled lines read
+  right again); a failed screenshot Save replies "Could not save, please send it again." Tests: 723.
+
+## Problems / questions for the user
+- The 182 -> 191 jump is not explained by the parsers. See the status report: please run the check.
+
 # Progress - notes folder for an outside AI reader
 Branch: feature/notes-index
 Last updated: 2026-11-29
