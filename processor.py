@@ -1986,6 +1986,10 @@ SEARCH_INDEX_FILE = Path(os.getenv("SEARCH_INDEX_FILE", "search_index.json"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 EMBED_SECTIONS = ("Summary", "Key points", "Resources")
 MEANING_WEIGHT = 0.7                     # the rest (0.3) is the exact-word score
+# A note with no exact word and no title match needs at least this raw meaning score (cosine 0-1).
+# shortcut: 0.5 comes from sample notes (unrelated queries up to 0.48, real matches from 0.53);
+# tune it on real notes with tools/search_scores.py.
+SEARCH_MIN_SCORE = float(os.getenv("SEARCH_MIN_SCORE", "0.5"))
 
 
 def note_embed_text(path: Path) -> str:
@@ -2073,8 +2077,11 @@ def ranked_search(query: str, limit: int = 10) -> tuple[list[dict], bool]:
     An exact or near-exact title match always comes first."""
     results, used = _meaning_ranked(query)
     for r in results:
-        boost = title_match(query, r["title"])
-        r["score"] += 1 + boost if boost else 0        # scores are 0-1, so a title match is always above
+        r["title_boost"] = title_match(query, r["title"])
+        r["score"] += 1 + r["title_boost"] if r["title_boost"] else 0   # always above the 0-1 scores
+    if used:                                           # "banana bread" must not list 10 random notes
+        results = [r for r in results if r["title_boost"] or r["word_raw"]
+                   or r["meaning_raw"] >= SEARCH_MIN_SCORE]
     results.sort(key=lambda r: (r["score"], r["path"].name), reverse=True)
     return results[:limit], used
 
@@ -2093,7 +2100,7 @@ def _meaning_ranked(query: str) -> tuple[list[dict], bool]:
         qvec = embed([query], "search_query: ")[0]
     except (requests.RequestException, KeyError, ValueError, IndexError) as exc:
         _log_notes(f"meaning search off, using exact words: {exc!r}")
-        return [dict(r, score=r["score"] / top) for r in exact.values()], False
+        return [dict(r, score=r["score"] / top, word_raw=r["score"]) for r in exact.values()], False
     meaning = {name: _cosine(qvec, e["vector"]) for name, e in notes.items()}
     # cosines bunch up (0.6-0.75), so spread them to 0-1 or the exact-word part decides alone
     low, high = min(meaning.values(), default=0), max(meaning.values(), default=0)
@@ -2103,6 +2110,7 @@ def _meaning_ranked(query: str) -> tuple[list[dict], bool]:
         word = exact[name]["score"] / top if name in exact else 0.0
         results.append({"path": NOTES_DIR / name, "title": entry.get("title", name),
                         "date": name[:10], "snippet": exact[name]["snippet"] if name in exact else "",
+                        "meaning_raw": meaning[name], "word_raw": exact[name]["score"] if name in exact else 0,
                         "score": MEANING_WEIGHT * (meaning[name] - low) / spread
                                  + (1 - MEANING_WEIGHT) * word})
     return results, True
@@ -3080,6 +3088,20 @@ COMPLETION_RE = re.compile(
     r"\bI(?:'ve|\s+have)?\s+(?:just\s+|finally\s+|already\s+)?"
     r"(?!(?:wanted|needed|wondered|hoped|liked|loved|hated|noticed|heard|watched|saved|learned)\b)"
     r"(?:\w{3,}ed|set\s+up|built|made|got|wrote|ran|bought|read)\b", re.I)
+# "find the video about X", "which note talked about X", "do I have a note on X" -> /search X
+FIND_NOTE_RE = re.compile(
+    r"^(?:can you |please )?(?:find|search(?: for)?) (?:me )?(?:the |my |a |any )?"
+    r"(?:video|reel|note|post)s? (?:about|on|with|for) (?P<a>.+)"
+    r"|^which (?:video|reel|note|post)s? (?:talked|talks|was|is|were|are|said|mentioned)(?: about| on)? (?P<b>.+)"
+    r"|^do I have (?:a |any )?(?:video|reel|note|post)s? (?:about|on|for) (?P<c>.+)", re.I)
+
+
+def find_note_words(text: str) -> str:
+    """The topic of a 'find the note about X' message, or '' if the message is not one."""
+    m = FIND_NOTE_RE.match(text.strip())
+    return (m.group("a") or m.group("b") or m.group("c")).strip(" ?!.") if m else ""
+
+
 COMPLETION_MIN_SCORE = 6          # at least two words found in the action or its title
 CHAT_INTENTS = ("done", "skip", "todo", "stats", "find_note", "show_note", "dupes", "tools", "chat")
 INTENT_PROMPT = """You sort one message sent to my notes bot. Return ONLY JSON:

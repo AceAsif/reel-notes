@@ -152,7 +152,8 @@ def test_hook_treats_index_as_private():
     assert hook.PRIVATE_IN_COMMAND_RE.search("cat search_index.json")
 
 
-def test_meaning_scores_spread_to_0_1(notes):
+def test_meaning_scores_spread_to_0_1(notes, monkeypatch):
+    monkeypatch.setattr(p, "SEARCH_MIN_SCORE", 0.0)            # this test is about the spread, not the floor
     folder, _ = notes
     write(folder, "2026-11-01 a.md", "Pasta", "A recipe")
     write(folder, "2026-11-02 b.md", "Python", "Coding tips")

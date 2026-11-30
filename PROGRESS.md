@@ -1,3 +1,22 @@
+# Progress - search cutoff and chat search
+Branch: feature/search-cutoff-chat
+Last updated: 2026-11-30
+
+## Done
+- Step 1: SEARCH_MIN_SCORE (default 0.5, in .env.example). A result needs an exact word, a title match,
+  or a raw meaning score >= the floor. Below: "No notes found for <query>." Off when Ollama is down.
+- Step 2: tools/search_scores.py prints numbers only (meaning, exact) for 3 should-match and 3
+  should-not queries; --sample runs on sample notes in the sandbox.
+- Step 3: chat "find the video about X", "which note talked about X", "do I have a note on X" go to the
+  same search (FIND_NOTE_RE, no AI call). Tests: 756. Simulator 19/19.
+
+## Decisions
+- Default 0.5 from sample notes: unrelated queries up to 0.48, real matches from 0.53.
+- The real "/search video" scenario presses Open 1: with the floor, 8 sample notes give < 6 results.
+
+## Next step
+- The user runs tools/search_scores.py on real notes and sends the numbers; then set the default.
+
 # Progress - /search by meaning
 Branch: feature/search-command
 Last updated: 2026-11-30
