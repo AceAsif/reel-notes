@@ -32,7 +32,8 @@ os.environ["TELEGRAM_BOT_TOKEN"] = "123:ABC"      # a fake token: this script ne
 import bot  # noqa: E402  (loads .env the same way the real bot does)
 import processor  # noqa: E402
 
-STATE_FILES = ("STATE_FILE", "CLEANUP_UNDO_FILE", "SENT_JOBS_FILE", "REMINDERS_FILE", "LINK_INDEX_FILE")
+STATE_FILES = ("STATE_FILE", "CLEANUP_UNDO_FILE", "SENT_JOBS_FILE", "REMINDERS_FILE", "LINK_INDEX_FILE",
+               "NAME_FIXES_LOCAL_FILE")
 SAMPLE_NOTES = [  # (title, actions, resources, file name or None). Neutral examples: the repo is public.
     # oldest note: tools with no link; /relink finds them in the catalog and in the Strix note
     ("UI plugins roundup", ["Try one UI plugin"],

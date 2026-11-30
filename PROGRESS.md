@@ -1,15 +1,15 @@
-# Progress - catalog links win
-Branch: fix/catalog-links (from main). Status: done, PR open, not merged.
+# Progress - fuzzy names
+Branch: feature/fuzzy-names (from main). Status: done, PR open, not merged.
 
 ## Done
-- tool_catalog.json: Awesome Design and Web Design Guidelines. Image2Code left out: no proof it is part of taste-skill.
-- processor.py: catalog names match like links do (tool_key), so "Awesome Design Skill" gets the
-  catalog link. The catalog link beats a link from an older note or GitHub search.
-- /relink N now also swaps a wrong link for the catalog link, and drops "- — No link found" lines.
-- Root cause of "- — No link found": /relink turned the blank line at the end of Resources into it.
-  A blank line now stays blank.
-- Tests in tests/test_better_links.py. 778 passed.
+- name_fixes.json: misheard names fixed in the transcript before the AI reads it (new notes and /redo).
+  "cloud code" -> Claude Code, "sornet" -> Sonnet, "IQ" -> Haiku only next to Claude/Opus/Sonnet/model
+  in the same sentence.
+- Resource names one or two letters off a tool_catalog.json name get the catalog name. Only when exactly
+  one name is that close. Names under 5 letters are never guessed (Grok vs Groq).
+- /fixname wrong -> right: saved in name_fixes.local.json (gitignored), and fixed in the newest note.
+- Every saved .md note gets exactly one blank line before each "## " heading, up to "## Transcript".
+- Tests in tests/test_fuzzy_names.py. Chat sim scenarios for /fixname. 790 passed.
 
 ## Next step
-- Owner: pull, restart, then /relink N on "5 Claude Code Plugins for Better UI" to put the catalog
-  link in that note. Claude does not open the real notes folder.
+- Owner: pull, restart, try /fixname on a real note. Claude does not open the real notes folder.

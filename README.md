@@ -6,7 +6,7 @@ Send the bot a **reel link** or a **reel video**, and about a minute later you g
 
 - a title, category and short summary
 - key points
-- resources: only named software, apps, AI models and repos, cleaned with `tool_catalog.json` (one name per tool, official links, no generic terms). A link is kept only if the video showed it; otherwise "No link found"
+- resources: only named software, apps, AI models and repos, cleaned with `tool_catalog.json` (one name per tool, official links, no generic terms). A link is kept only if the video showed it; otherwise "No link found". Misheard names are fixed first with `name_fixes.json` (e.g. "cloud code" -> "Claude Code"; "IQ" -> "Haiku" only next to "Claude", "Opus", "Sonnet" or "model"), and a resource name one or two letters off a `tool_catalog.json` name gets the catalog name (only when exactly one name is that close)
 - action items you can tick off
 
 Everything runs **free and locally** on your own computer. No paid APIs.
@@ -71,6 +71,7 @@ Reel video ───────────────────────
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
 | `/relink 1` | Looks again for links in note 1 (from your last `/notes`): every "No link found" line gets a link from past notes or `tool_catalog.json` if one is known, else a clear GitHub match by name (only the tool name is sent). A weak match keeps "(unverified)". An empty line for a tool that is already linked is removed. INDEX.md and the search index are updated |
+| `/fixname cloud code -> Claude Code` | Fixes a name that speech-to-text mishears. The pair is saved in `name_fixes.local.json` (not in git) and fixed in the transcript of every new note before the AI reads it. The newest note is fixed now too |
 
 **Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, 🔥 high priority first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Every Sunday at 9:00 a **weekly review** sends your stats and the open actions. Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
 
