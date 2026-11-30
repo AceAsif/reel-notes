@@ -568,6 +568,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     data["resources"] = drop_invented_links(data["resources"], transcript + "\n" + screen)
     data["resources"] = drop_link_borrowers(data["resources"], said)
     data["resources"] = mark_unverified_names(data["resources"], transcript + "\n" + screen)
+    data["resources"] = fuzzy_catalog_names(data["resources"])  # 'Sornet 5' -> 'Sonnet 5'
     data["resources"] = clean_resources(data["resources"])     # same catalog rules as /tools
     data["resources"] = fold_repo_links(data["resources"])
     data["resources"] = fill_known_links(data["resources"])     # links from past notes and the catalog
@@ -1313,6 +1314,7 @@ def process_videos(videos: list[Path], source: str = "", caption: str = "",
         screen = "\n\n".join(f"[{lab}]\n{s[:per_slide]}" for lab, s in zip(labels, screens))
     language = next((lang for lang in languages if lang != "en"), "en")
 
+    transcript = fix_names(transcript)               # 'cloud code' -> 'Claude Code', before the AI
     started = time.perf_counter()
     data = summarise(transcript, screen, caption)
     timings["ai"] = time.perf_counter() - started
@@ -1407,9 +1409,25 @@ def guard_write(path: Path) -> None:
             raise RuntimeError(f"refusing to write into the real notes folder: {target.name}")
 
 
+def tidy_headings(text: str) -> str:
+    """Exactly one blank line before each '## ' heading, up to '## Transcript'.
+    The saved transcript, screen text and caption after it stay exactly as they were."""
+    head, sep, tail = text.partition("\n## Transcript")
+    out = []
+    for line in (head + sep).split("\n"):
+        if line.startswith("## ") and out:
+            while out and not out[-1].strip():
+                out.pop()
+            out.append("")
+        out.append(line)
+    return "\n".join(out) + tail
+
+
 def write_text_atomic(path: Path, text: str) -> None:
     """Write to a temp file in the same folder, then swap it in, so a crash never leaves half a file."""
     guard_write(path)
+    if path.suffix == ".md":
+        text = tidy_headings(text)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
@@ -1940,6 +1958,96 @@ def clean_resources(resources: list, catalog: dict | None = None) -> list:
             continue
         kept[key] = {**r, "name": name, "link": link}
     return [{k: v for k, v in r.items() if k != "unverified" or v} for r in kept.values()]
+
+
+NAME_FIXES_FILE = Path(__file__).with_name("name_fixes.json")
+NAME_FIXES_LOCAL_FILE = Path(os.getenv("NAME_FIXES_LOCAL_FILE", "name_fixes.local.json"))  # /fixname adds here
+NEAR_WORDS = 4                # a 'near' word must be this many words away or closer
+FUZZY_MIN_KEY = 5             # shorter names ('Grok', 'Groq') are too close to guess between
+
+
+def load_name_fixes() -> list[dict]:
+    """The shipped mishearing list plus your /fixname pairs (yours last, so they win)."""
+    fixes = []
+    for file in (NAME_FIXES_FILE, NAME_FIXES_LOCAL_FILE):
+        try:
+            fixes += json.loads(file.read_text(encoding="utf-8")).get("fixes", [])
+        except (OSError, ValueError, AttributeError):
+            pass
+    return [f for f in fixes if isinstance(f, dict)
+            and str(f.get("wrong", "")).strip() and str(f.get("right", "")).strip()]
+
+
+def name_fix_re(wrong: str) -> re.Pattern:
+    """'cloud code' matches 'Cloud Code', 'cloud-code' and 'cloudcode', only as whole words."""
+    words = [re.escape(w) for w in re.split(r"[\s-]+", wrong.strip())]
+    return re.compile(r"(?<![\w-])" + r"[\s-]*".join(words) + r"(?![\w-])", re.I)
+
+
+def fix_names(text: str, fixes: list[dict] | None = None) -> str:
+    """Fix known speech-to-text mishearings ('cloud code' -> 'Claude Code') in a transcript."""
+    for fix in load_name_fixes() if fixes is None else fixes:
+        near = {str(w).lower() for w in fix.get("near", [])}
+
+        def swap(m, fix=fix, near=near):
+            if near:
+                before = re.split(r"[.!?\n]", m.string[:m.start()])[-1]    # same sentence only
+                after = re.split(r"[.!?\n]", m.string[m.end():])[0]
+                around = re.findall(r"\w+", before)[-NEAR_WORDS:] + re.findall(r"\w+", after)[:NEAR_WORDS]
+                if not near & {w.lower() for w in around}:
+                    return m.group(0)            # 'IQ test' stays 'IQ test'
+            return str(fix["right"]).strip()
+        text = name_fix_re(str(fix["wrong"])).sub(swap, text)
+    return text
+
+
+def add_name_fix(wrong: str, right: str) -> None:
+    """/fixname: keep the pair in name_fixes.local.json (a newer pair for the same word wins)."""
+    try:
+        fixes = json.loads(NAME_FIXES_LOCAL_FILE.read_text(encoding="utf-8")).get("fixes", [])
+    except (OSError, ValueError, AttributeError):
+        fixes = []
+    fixes = [f for f in fixes if isinstance(f, dict) and squash(str(f.get("wrong", ""))) != squash(wrong)]
+    write_json_atomic(NAME_FIXES_LOCAL_FILE, {"fixes": fixes + [{"wrong": wrong, "right": right}]})
+
+
+def apply_name_fix(path: Path, wrong: str, right: str) -> int:
+    """Swap a wrong name for the right one everywhere in one note. Returns how many were swapped."""
+    text = path.read_text(encoding="utf-8")
+    new, count = name_fix_re(wrong).subn(right, text)
+    if count and new != text:
+        write_text_atomic(path, new)
+        after_notes_change()
+    return count
+
+
+def edit_distance(a: str, b: str) -> int:
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def fuzzy_catalog_names(resources: list, catalog: dict | None = None) -> list:
+    """'Sornet 5' -> 'Sonnet 5' when exactly one catalog name is a small typo away.
+    A name with no close catalog name, or two equally close ones, is not changed."""
+    aliases, entries, _ = catalog_maps(catalog)
+    names = {k: name for k, (name, _) in entries.items()} | {k: squash(v) and v for k, v in aliases.items()}
+    names |= {tool_key(n): n for n in list(names.values())}
+    for r in resources:
+        if not isinstance(r, dict):
+            continue
+        key = tool_key(str(r.get("name", "")))
+        if len(key) < FUZZY_MIN_KEY or key in names or squash(str(r.get("name", ""))) in names:
+            continue
+        limit = 1 if len(key) < 9 else 2
+        close = {tool_key(name): name for k, name in names.items()   # 'Playwright CLI' = 'Playwright'
+                 if abs(len(k) - len(key)) <= limit and edit_distance(key, k) <= limit}
+        if len(close) == 1:
+            r["name"] = close.popitem()[1]
+    return resources
 
 
 def raw_tools() -> list[tuple[str, str, str]]:
@@ -3702,6 +3810,7 @@ def redo_from_saved(path: Path) -> tuple[Path, dict]:
     if saved is None:
         raise RedoNotPossible(MSG_NO_SAVED_TEXT)
     old_text = path.read_text(encoding="utf-8")
+    saved["transcript"] = fix_names(saved["transcript"])
     started = time.perf_counter()
     data = summarise(saved["transcript"], saved["screen"], saved["caption"])   # the only slow step
     timings = {"ai": time.perf_counter() - started}

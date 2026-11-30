@@ -1,0 +1,8 @@
+{
+ "_about": "Speech-to-text mishearings, fixed in the transcript before the AI writes a note. 'wrong' matches without case, and spaces or hyphens between its words. With 'near', the fix runs only when one of those words is within 4 words. /fixname adds pairs to name_fixes.local.json.",
+ "fixes": [
+  {"wrong": "cloud code", "right": "Claude Code"},
+  {"wrong": "sornet", "right": "Sonnet"},
+  {"wrong": "IQ", "right": "Haiku", "near": ["claude", "opus", "sonnet", "model", "models"]}
+ ]
+}

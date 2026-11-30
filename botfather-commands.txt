@@ -12,6 +12,7 @@ note - Open a note, e.g. /note 1
 file - Get a note as a file, e.g. /file 1
 delete - Delete a note (moves it to deleted/), e.g. /delete 1
 relink - Find missing links again in a note, e.g. /relink 1
+fixname - Fix a misheard name: /fixname cloud code -> Claude Code
 undelete - Put back the last deleted note
 tags - List all tags
 tools - List tools from your notes (/tools all for everything)

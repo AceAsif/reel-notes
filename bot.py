@@ -133,7 +133,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Notes: /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
-        "/relink 2 (find missing links again)  "
+        "/relink 2 (find missing links again)  /fixname cloud code -> Claude Code  "
         "/health  /update\n\n"
         "Or just talk to me! Ask anything about your notes, e.g. \"what did I save about Claude?\", or tell me \"I have downloaded Claude Code\" to tick it off (/newchat starts over)\n\n"
         "Every morning I'll send one action to do, and every Sunday a weekly review."
@@ -982,6 +982,25 @@ async def relink_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return
     extra = f", removed {dropped} repeated line(s)" if dropped else ""
     await update.message.reply_text(f"📝 {title}\nFound {found} new link(s){extra}. /note {n} shows it.")
+
+
+async def fixname_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/fixname cloud code -> Claude Code: remember the pair for new notes and fix the newest note."""
+    if not is_allowed(update):
+        return
+    wrong, sep, right = " ".join(context.args or []).replace("\u2192", "->").partition("->")
+    wrong, right = wrong.strip(), right.strip()
+    if not sep or not wrong or not right or len(wrong) > 40 or len(right) > 40:
+        await update.message.reply_text("Send /fixname wrong -> right, e.g. /fixname cloud code -> Claude Code")
+        return
+    if wrong == right:
+        await update.message.reply_text("Those two names are the same.")
+        return
+    await asyncio.to_thread(processor.add_name_fix, wrong, right)
+    path = await asyncio.to_thread(processor.find_note_for_redo, "")
+    count = await asyncio.to_thread(processor.apply_name_fix, path, wrong, right) if path else 0
+    where = f" Fixed {count} in your newest note." if count else " Your newest note did not have it."
+    await update.message.reply_text(f"OK: \"{wrong}\" -> \"{right}\" in new notes.{where}")
 
 
 async def delete_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2062,6 +2081,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(search_button_pressed, pattern=r"^srch:(more|open:\d+)$"))
     app.add_handler(CommandHandler("delete", delete_cmd))
     app.add_handler(CommandHandler("relink", relink_cmd))
+    app.add_handler(CommandHandler("fixname", fixname_cmd))
     app.add_handler(CommandHandler("undelete", undelete_cmd))
     app.add_handler(CallbackQueryHandler(delete_button_pressed, pattern=r"^del:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(shot_button_pressed, pattern=r"^shot:(save|discard):"))

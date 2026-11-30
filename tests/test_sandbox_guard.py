@@ -55,5 +55,5 @@ def test_the_simulator_protects_the_real_folder_while_it_runs(tmp_path, monkeypa
 def test_every_private_file_is_in_the_temp_folder(tmp_path):
     # the search index once had no redirect here, so a test wrote the real one in the repo folder
     for name in dir(p):
-        if name.endswith("_FILE") and name != "TOOL_CATALOG_FILE":
+        if name.endswith("_FILE") and name not in ("TOOL_CATALOG_FILE", "NAME_FIXES_FILE"):
             assert tmp_path in Path(getattr(p, name)).resolve().parents, name
