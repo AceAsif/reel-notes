@@ -570,8 +570,10 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     data["resources"] = mark_unverified_names(data["resources"], transcript + "\n" + screen)
     data["resources"] = clean_resources(data["resources"])     # same catalog rules as /tools
     data["resources"] = fold_repo_links(data["resources"])
+    data["resources"] = fill_known_links(data["resources"])     # links from past notes and the catalog
     data["resources"] = enrich_with_github(data["resources"], data["category"],
                                            transcript + "\n" + screen)
+    data["resources"] = drop_linkless_repeats(data["resources"])
     ensure_action(data)
     return data
 
@@ -654,6 +656,70 @@ def fold_repo_links(resources: list) -> list:
     return out
 
 
+# 'Playwright CLI', 'Taste Skill', 'Claude Code GitHub': the tool is the name without the suffix
+LINK_SUFFIX_RE = re.compile(
+    r"[\s-]+(?:cli|skills?|plugins?|mcp(?:[\s-]+server)?|extension|github(?:[\s-]+repo(?:sitory)?)?|repo)$",
+    re.I)
+
+
+def tool_key(name: str) -> str:
+    """One key per tool: no case, spaces, hyphens or suffixes like CLI/Skill/Plugin/MCP."""
+    base = str(name).strip()
+    while LINK_SUFFIX_RE.search(base):
+        base = LINK_SUFFIX_RE.sub("", base)
+    return squash(base) or squash(name)
+
+
+def known_links() -> dict[str, str]:
+    """tool_key -> link, from the catalog and from links saved in past notes (catalog wins)."""
+    aliases, entries, _ = catalog_maps()
+    links = {tool_key(name): link for name, link, _, _ in all_tools() if link.startswith("http")}
+    for name, info in entries.values():
+        if info.get("link"):
+            links[tool_key(name)] = info["link"]
+    for alias, name in aliases.items():
+        target = links.get(tool_key(name))
+        if target:
+            links.setdefault(tool_key(alias), target)
+    return links
+
+
+def fill_known_links(resources: list, known: dict | None = None) -> list:
+    """A resource with no link gets the link that past notes or the catalog already have."""
+    todo = [r for r in resources if isinstance(r, dict) and not str(r.get("link", "")).strip()]
+    if not todo:
+        return resources
+    try:
+        known = known if known is not None else known_links()
+    except (OSError, ValueError):                # unreadable folder or note: no reuse, note still saved
+        return resources
+    for r in todo:
+        r["link"] = known.get(tool_key(r.get("name", "")), "")
+    return resources
+
+
+def drop_linkless_repeats(resources: list) -> list:
+    """'Claude Code GitHub — No link found' next to a linked 'Claude Code' line: drop the empty one.
+    The same tool twice with the same link (one filled from the catalog) is one line too."""
+    linked = set()
+    for r in resources:
+        link = str(r.get("link", "")).strip() if isinstance(r, dict) else ""
+        if link:
+            linked.add(tool_key(r.get("name", "")))
+            m = GITHUB_REPO_RE.search(link)
+            if m:
+                linked.add(tool_key(m.group(2).removesuffix(".git")))
+    out, seen = [], set()
+    for r in resources:
+        if isinstance(r, dict):
+            key, link = tool_key(r.get("name", "")), str(r.get("link", "")).strip().rstrip("/").lower()
+            if (not link and key in linked) or (link and (key, link) in seen):
+                continue
+            seen.add((key, link))
+        out.append(r)
+    return out
+
+
 def collapse_repeats(text: str) -> str:
     """Whisper sometimes loops: the same sentence again and again, or the whole text twice.
     Keep one copy."""
@@ -676,6 +742,11 @@ INSTALL_CMD_RE = re.compile(
 # repo with the same name (e.g. a 68-star "claude-code-setup") isn't linked by mistake.
 # Repos shown in the video or caption, or in an install command, don't need this.
 MIN_SEARCH_STARS = 300
+WEAK_MATCH_STARS = 2000       # name only contains the tool name: linked, but marked (unverified)
+# Repos from these orgs (or an org named like the tool) match on the name alone
+OFFICIAL_ORGS = {"microsoft", "anthropics", "openai", "google", "google-gemini", "vercel", "facebook",
+                 "meta-llama", "huggingface", "ollama", "remotion-dev", "n8n-io", "github", "aws",
+                 "nvidia", "langchain-ai", "supabase", "cloudflare"}
 GENERIC_WORDS = r"\b(github|repo|repository|plugin|skill|tool|library|framework|the|app)\b"
 
 
@@ -754,12 +825,20 @@ def find_repo(name: str, source_text: str) -> dict | None:
     # 3) GitHub search: the repo name must match the tool name exactly, AND have at
     #    least MIN_SEARCH_STARS stars, so a tiny unrelated repo with the same name
     #    (e.g. a 5-star "StageShow") isn't picked by mistake
+    #    or come from an official org. Only the tool name is sent, never note text.
+    key = tool_key(re.sub(GENERIC_WORDS, "", name, flags=re.I)) or key
+    query = LINK_SUFFIX_RE.sub("", name.strip()) or name
     found = github_get("/search/repositories",
-                       {"q": f"{name} in:name", "sort": "stars", "per_page": 10})
-    for item in (found or {}).get("items", []):
-        if (squash(item.get("name", "")) == key
-                and item.get("stargazers_count", 0) >= MIN_SEARCH_STARS):
+                       {"q": f"{query} in:name", "sort": "stars", "per_page": 10})
+    items = (found or {}).get("items", [])
+    for item in items:
+        stars, owner = item.get("stargazers_count", 0), (item.get("owner") or {}).get("login", "")
+        if tool_key(item.get("name", "")) == key and (
+                stars >= MIN_SEARCH_STARS or owner.lower() in OFFICIAL_ORGS or squash(owner) == key):
             return repo_fields(item)
+    for item in items:                           # weak: the name only contains the tool's name
+        if key in squash(item.get("name", "")) and item.get("stargazers_count", 0) >= WEAK_MATCH_STARS:
+            return {**repo_fields(item), "unverified": True}
     return None
 
 
@@ -767,7 +846,8 @@ def find_repo(name: str, source_text: str) -> dict | None:
 # isn't enough: roadmaps say "learn Git/GitHub" without pointing to a repo.
 CODE_HINT_RE = re.compile(
     r"github\.com/|open[\s-]?source|\bon github\b|\b(?:the |this |my |our )repo(?:sitory)?\b|"
-    r"\bnpx\b|npm (?:i|install)\b|pip install|git clone|brew install|uvx?\s", re.I)
+    r"\bnpx\b|npm (?:i|install)\b|pip install|git clone|brew install|uvx?\s|"
+    r"\b(?:plugins?|mcp(?: servers?)?|cli)\b", re.I)
 
 # Learning resources (courses, docs, tutorials) are websites, not repos
 COURSE_RE = re.compile(
@@ -3626,6 +3706,50 @@ def redo_from_saved(path: Path) -> tuple[Path, dict]:
         raise
     log_timing(f"fast redo, {path.name}", timings)
     return path, data
+
+
+# ---- /relink: find links again for an existing note -----------------------------------------
+
+NO_LINK_LINE_RE = re.compile(r"- (.+?)( \(unverified\))? — No (?:link|repo) found\s*$")
+
+
+def relink_note(path: Path) -> tuple[str, int, int]:
+    """Fill '— No link found' lines in Resources (past notes, catalog, then GitHub by name).
+    A line left empty for a tool that another line already links is dropped.
+    Returns (title, links found, lines dropped). Other lines are not touched."""
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    title = lines[0].lstrip("# ").strip() if lines else path.stem
+    if "## Resources" not in lines:
+        return title, 0, 0
+    start = lines.index("## Resources") + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    rows = []
+    for line in lines[start:end]:
+        m = NO_LINK_LINE_RE.match(line)
+        rows.append({"name": m.group(1), "link": "", "unverified": bool(m.group(2))} if m else {"line": line})
+    linked = set()                               # tools another line already links
+    for r in rows:
+        tm = TOOL_LINE_RE.match(r.get("line", ""))
+        if tm and tm.group(2):
+            linked.add(tool_key(tm.group(1).removesuffix(" (unverified)")))
+            gm = GITHUB_REPO_RE.search(tm.group(2))
+            if gm:
+                linked.add(tool_key(gm.group(2).removesuffix(".git")))
+    missing = [r for r in rows if "name" in r and tool_key(r["name"]) not in linked]
+    fill_known_links(missing)
+    for r in missing:
+        if not r["link"] and not r["unverified"]:
+            r.update(find_repo(r["name"], text) or {})
+    missing = drop_linkless_repeats(missing)     # two empty lines for one tool, now both linked
+    found = sum(1 for r in missing if r["link"])
+    kept = [r for r in rows if "line" in r or any(r is m for m in missing)]
+    dropped = len(rows) - len(kept)
+    if found or dropped:
+        new = [r.get("line") or f"- {resource_line(r)}" for r in kept]
+        write_text_atomic(path, "\n".join(lines[:start] + new + lines[end:]) + "\n")
+        after_notes_change()                     # INDEX.md, DONE.md and the search index
+    return title, found, dropped
 
 
 # ---- yt-dlp auto-update -----------------------------------------------------
