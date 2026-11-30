@@ -1,3 +1,23 @@
+# Progress - better links for tools
+Branch: feature/better-links (from main). Status: in progress.
+
+## Done
+- Step 1: processor.py. `tool_key` makes one key per tool (no case, spaces, hyphens, or suffixes like
+  CLI/Skill/Plugin/MCP/GitHub). `fill_known_links` gives a resource with no link the link from
+  tool_catalog.json or from past notes (via /tools data) before any GitHub lookup.
+- Step 2: tool_catalog.json: n8n, VS Code, Docker, Supabase, Puppeteer and more. Playwright, Claude
+  Code, Remotion, Ollama and Cursor were there already; "Playwright CLI" missed only the suffix.
+- Step 3: `find_repo` search sends only the tool name without its suffix. Clear match: same name and
+  300+ stars, or an official org (microsoft, anthropics...). Weak match (name contains the tool, 2000+
+  stars): linked but "(unverified)". "plugin", "MCP" and "CLI" now count as code talk.
+- Step 4: `drop_linkless_repeats`: an empty line, or a same-link line, for a tool already linked is dropped.
+- Step 5: `/relink N` (bot.py `relink_cmd`, processor `relink_note`): fills "No link found" lines,
+  write_text_atomic, then INDEX.md and the search index. /start, README, botfather-commands.txt.
+- Tests: tests/test_better_links.py. 773 passed.
+
+## Next step
+- Chat simulator, review, push, PR.
+
 # Progress - search floor fix
 Branch: fix/search-floor (from main). Status: done, PR open, not merged.
 

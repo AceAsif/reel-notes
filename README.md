@@ -70,6 +70,7 @@ Reel video ───────────────────────
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
+| `/relink 1` | Looks again for links in note 1 (from your last `/notes`): every "No link found" line gets a link from past notes or `tool_catalog.json` if one is known, else a clear GitHub match by name (only the tool name is sent). A weak match keeps "(unverified)". An empty line for a tool that is already linked is removed. INDEX.md and the search index are updated |
 
 **Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, 🔥 high priority first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Every Sunday at 9:00 a **weekly review** sends your stats and the open actions. Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
 
