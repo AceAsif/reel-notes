@@ -11,6 +11,7 @@
 #   "Animated captions": Add captions to a reel  (Remotion only in Resources)
 #   "Claude Code first steps": Download Claude Code and create a new folder for your project 
 #   "Cracked Skills": Set up the Cracked Skills repo (newest)
+#   "UI plugins roundup": Try one UI plugin (oldest, note 9; Playwright CLI and Strix Skill have no link)
 
 I finished the Hallmark task || done || Ticked: Build a landing page with Claude Code || ✅ Yes, tick it
 I have completed the Hallmark task || done || Ticked: Build a landing page with Claude Code || ✅ Yes, tick it
@@ -31,3 +32,5 @@ open my note about the Strix security scanner || show_note || Run Strix on my re
 find the video about Remotion || || Notes for "Remotion" || Open 1
 which note talked about security scanners || || Strix security scanner
 do I have a note on banana bread? || || No notes found for "banana bread"
+/relink 9 || || Found 2 new link(s), removed 1 repeated line(s)
+/relink 1 || || No new links found

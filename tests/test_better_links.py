@@ -149,3 +149,9 @@ def test_relink_command_replies_with_counts(tmp_path, monkeypatch):
     assert msg.replies[-1] == "📝 My Tip\nFound 2 new link(s), removed 1 repeated line(s). /note 1 shows it."
     asyncio.run(bot.relink_cmd(upd, types.SimpleNamespace(args=["5"], user_data={"last_results": [str(note)]})))
     assert "No note with that number" in msg.replies[-1]
+
+
+def test_broken_old_note_does_not_stop_a_new_note():
+    p.NOTES_DIR.mkdir(parents=True)
+    (p.NOTES_DIR / "2026-11-01_bad.md").write_bytes(b"# Bad \xff\xfe\n")
+    assert p.fill_known_links([{"name": "Taste", "link": ""}])[0]["link"] == ""

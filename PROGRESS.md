@@ -1,5 +1,5 @@
 # Progress - better links for tools
-Branch: feature/better-links (from main). Status: in progress.
+Branch: feature/better-links (from main). Status: done, PR open, not merged.
 
 ## Done
 - Step 1: processor.py. `tool_key` makes one key per tool (no case, spaces, hyphens, or suffixes like
@@ -13,10 +13,14 @@ Branch: feature/better-links (from main). Status: in progress.
 - Step 4: `drop_linkless_repeats`: an empty line, or a same-link line, for a tool already linked is dropped.
 - Step 5: `/relink N` (bot.py `relink_cmd`, processor `relink_note`): fills "No link found" lines,
   write_text_atomic, then INDEX.md and the search index. /start, README, botfather-commands.txt.
-- Tests: tests/test_better_links.py. 773 passed.
+- Step 6: chat_sim sample note "UI plugins roundup" + two /relink scenarios. Simulator: 21 of 21 pass.
+- Step 7: review fixes: a note with broken text no longer stops new notes; /relink on a gone note replies.
+- Tests: tests/test_better_links.py. 774 passed.
+- Sandbox (no network): of the 5 example tools, Playwright CLI gets a link from the catalog. The other
+  4 need a real GitHub search or a past note with their link: not checked here.
 
 ## Next step
-- Chat simulator, review, push, PR.
+- Owner: merge, pull, restart. Try /notes then /relink N on the "5 Claude Code Plugins" note.
 
 # Progress - search floor fix
 Branch: fix/search-floor (from main). Status: done, PR open, not merged.

@@ -34,6 +34,11 @@ import processor  # noqa: E402
 
 STATE_FILES = ("STATE_FILE", "CLEANUP_UNDO_FILE", "SENT_JOBS_FILE", "REMINDERS_FILE", "LINK_INDEX_FILE")
 SAMPLE_NOTES = [  # (title, actions, resources, file name or None). Neutral examples: the repo is public.
+    # oldest note: tools with no link; /relink finds them in the catalog and in the Strix note
+    ("UI plugins roundup", ["Try one UI plugin"],
+     [{"name": "Claude Code", "link": "https://github.com/anthropics/claude-code"},
+      {"name": "Claude Code GitHub", "link": "", "unverified": True},
+      {"name": "Playwright CLI", "link": ""}, {"name": "Strix Skill", "link": ""}], None),
     # "Hallmark" is only in a resource link, not in the action or the title
     ("Claude Code Makes Premium Websites", ["Build a landing page with Claude Code"],
      [{"name": "hallmark", "link": "https://github.com/Nutlope/hallmark"}], None),

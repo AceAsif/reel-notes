@@ -972,7 +972,11 @@ async def relink_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if not 1 <= n <= len(paths) or not Path(paths[n - 1]).exists():
         await update.message.reply_text("No note with that number. Run /notes again.")
         return
-    title, found, dropped = await asyncio.to_thread(processor.relink_note, Path(paths[n - 1]))
+    try:
+        title, found, dropped = await asyncio.to_thread(processor.relink_note, Path(paths[n - 1]))
+    except OSError:
+        await update.message.reply_text("That note is gone. Run /notes again.")
+        return
     if not found and not dropped:
         await update.message.reply_text(f"📝 {title}\nNo new links found.")
         return

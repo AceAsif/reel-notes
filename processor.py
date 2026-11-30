@@ -691,7 +691,7 @@ def fill_known_links(resources: list, known: dict | None = None) -> list:
         return resources
     try:
         known = known if known is not None else known_links()
-    except OSError:                              # notes folder unreadable: no reuse, note still saved
+    except (OSError, ValueError):                # unreadable folder or note: no reuse, note still saved
         return resources
     for r in todo:
         r["link"] = known.get(tool_key(r.get("name", "")), "")
