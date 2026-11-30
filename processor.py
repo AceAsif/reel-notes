@@ -1975,7 +1975,7 @@ def load_name_fixes() -> list[dict]:
         except (OSError, ValueError, AttributeError):
             pass
     return [f for f in fixes if isinstance(f, dict)
-            and str(f.get("wrong", "")).strip() and str(f.get("right", "")).strip()]
+            and squash(str(f.get("wrong", ""))) and str(f.get("right", "")).strip()]   # '-' alone would match everywhere
 
 
 def name_fix_re(wrong: str) -> re.Pattern:
@@ -2034,7 +2034,7 @@ def fuzzy_catalog_names(resources: list, catalog: dict | None = None) -> list:
     """'Sornet 5' -> 'Sonnet 5' when exactly one catalog name is a small typo away.
     A name with no close catalog name, or two equally close ones, is not changed."""
     aliases, entries, _ = catalog_maps(catalog)
-    names = {k: name for k, (name, _) in entries.items()} | {k: squash(v) and v for k, v in aliases.items()}
+    names = {k: name for k, (name, _) in entries.items()} | aliases
     names |= {tool_key(n): n for n in list(names.values())}
     for r in resources:
         if not isinstance(r, dict):

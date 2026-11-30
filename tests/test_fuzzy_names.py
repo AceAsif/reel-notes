@@ -35,6 +35,11 @@ def test_fixname_pair_is_saved_locally_and_newer_wins():
     assert p.fix_names("try open claw now") == "try OpenClaw 2 now"
 
 
+def test_punctuation_only_fix_is_ignored():
+    p.NAME_FIXES_LOCAL_FILE.write_text('{"fixes": [{"wrong": "-", "right": "X"}]}', encoding="utf-8")
+    assert p.fix_names("a b") == "a b"
+
+
 def test_bad_fix_files_are_ignored():
     p.NAME_FIXES_LOCAL_FILE.write_text("not json", encoding="utf-8")
     assert p.fix_names("cloud code") == "Claude Code"              # shipped list still works

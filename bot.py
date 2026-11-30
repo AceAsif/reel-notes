@@ -990,7 +990,7 @@ async def fixname_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
     wrong, sep, right = " ".join(context.args or []).replace("\u2192", "->").partition("->")
     wrong, right = wrong.strip(), right.strip()
-    if not sep or not wrong or not right or len(wrong) > 40 or len(right) > 40:
+    if not sep or not processor.squash(wrong) or not right or len(wrong) > 40 or len(right) > 40:
         await update.message.reply_text("Send /fixname wrong -> right, e.g. /fixname cloud code -> Claude Code")
         return
     if wrong == right:
