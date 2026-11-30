@@ -1,3 +1,16 @@
+# Progress - search floor fix
+Branch: fix/search-floor (from main). Status: done, PR open, not merged.
+
+- Root cause: the floor let any note with one shared exact word through ("recipe", "bread"), so
+  /search banana bread recipe still listed notes whose raw meaning score was below SEARCH_MIN_SCORE.
+- Fix: keep a note only if its raw cosine meaning score >= SEARCH_MIN_SCORE or its title matches.
+  Exact words still help the order. Chat search uses the same ranked_search. Default now 0.6
+  (real notes: unrelated up to 0.553, real matches from 0.619). .env.example and README updated.
+- The settings file is loaded in bot.py before processor is imported, so the floor comes from it.
+- Tests: raw 0.50-0.55 with shared words gives "No notes found" (/search and chat); 0.70 is listed;
+  default 0.6. 760 passed. Simulator: all pass. Real folder count 206 before and after.
+- Decision: a note that only shares a word but scores low on meaning is no longer shown.
+
 # Progress - search cutoff and chat search
 Branch: feature/search-cutoff-chat
 Last updated: 2026-11-30
