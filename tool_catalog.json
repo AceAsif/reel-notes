@@ -62,6 +62,8 @@
     "Unity": {"type": "tool", "link": "https://unity.com"},
     "Remotion": {"type": "tool", "link": "https://www.remotion.dev"},
     "Playwright": {"type": "tool", "link": "https://playwright.dev"},
+    "Awesome Design": {"type": "repo", "link": "https://github.com/VoltAgent/awesome-design-md"},
+    "Web Design Guidelines": {"type": "repo", "link": "https://github.com/vercel-labs/agent-skills"},
     "n8n": {"type": "tool", "link": "https://n8n.io"},
     "VS Code": {"type": "tool", "link": "https://code.visualstudio.com"},
     "Windsurf": {"type": "tool", "link": "https://windsurf.com"},

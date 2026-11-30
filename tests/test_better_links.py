@@ -110,9 +110,9 @@ def test_relink_fills_links_and_drops_repeats(monkeypatch):
     text = path.read_text(encoding="utf-8")
     assert (title, found, dropped) == ("5 Claude Code Plugins for Better UI", 2, 1)
     assert "- Playwright CLI https://playwright.dev" in text
-    assert "- Image2Code https://github.com/someone/image2code" in text
+    assert "- Image2Code https://github.com/someone/image2code" in text   # not in the catalog: GitHub search
     assert "Claude Code GitHub" not in text
-    assert "- Taste Skill — No link found" in text            # no clear match: left as it was
+    assert "- Taste Skill — No link found" in text            # its own line, no clear match: left as it was
     assert "- Mystery Thing (unverified) — No link found" in text   # unverified: no GitHub search
     assert "- [ ] Try one plugin" in text and "Five plugins." in text
     assert calls == [1]                                         # INDEX.md and search index rebuilt
@@ -155,3 +155,49 @@ def test_broken_old_note_does_not_stop_a_new_note():
     p.NOTES_DIR.mkdir(parents=True)
     (p.NOTES_DIR / "2026-11-01_bad.md").write_bytes(b"# Bad \xff\xfe\n")
     assert p.fill_known_links([{"name": "Taste", "link": ""}])[0]["link"] == ""
+
+
+def test_catalog_has_the_new_design_tools():
+    out = p.fill_known_links([{"name": "Awesome Design", "link": ""}, {"name": "Web Design Guidelines", "link": ""},
+                              {"name": "Image2Code", "link": ""}])
+    assert [r["link"] for r in out] == ["https://github.com/VoltAgent/awesome-design-md",
+                                        "https://github.com/vercel-labs/agent-skills",
+                                        ""]                    # Image2Code: no confirmed link, so none
+
+
+def test_catalog_beats_an_older_note_and_github(monkeypatch):
+    p.NOTES_DIR.mkdir(parents=True)
+    (p.NOTES_DIR / "2026-11-01_old.md").write_text(
+        "# Old\n\n## Resources\n- Web Design Guidelines https://github.com/someone/old-guide\n", encoding="utf-8")
+    monkeypatch.setattr(p, "github_request", search_only([repo("awesome-design", "someone", 5000)]))
+    out = p.clean_resources([{"name": "Web Design Guidelines", "link": "https://github.com/someone/old-guide"},
+                             {"name": "Awesome Design Skill", "link": ""}])
+    assert [r["link"] for r in out] == ["https://github.com/vercel-labs/agent-skills",
+                                        "https://github.com/VoltAgent/awesome-design-md"]
+    assert p.fill_known_links([{"name": "Web Design Guidelines", "link": ""}])[0]["link"] == \
+        "https://github.com/vercel-labs/agent-skills"
+
+
+def test_line_with_no_tool_name_is_dropped():
+    res = [{"name": "", "link": ""}, {"name": "  ", "link": ""}, {"name": "Other Tool", "link": ""}]
+    assert [r["name"] for r in p.drop_linkless_repeats(res)] == ["Other Tool"]
+    assert "Other Tool" in p.resource_line(res[2])
+
+
+def test_relink_puts_the_catalog_link_and_drops_nameless_lines(monkeypatch):
+    p.NOTES_DIR.mkdir(parents=True)
+    path = p.NOTES_DIR / "2026-11-30_ui.md"
+    path.write_text("# 5 Claude Code Plugins for Better UI\n\n## Resources\n"
+                    "- Awesome Design https://github.com/someone/wrong-repo  ⭐ 12\n"
+                    "- — No link found\n"
+                    "- Claude Code https://github.com/anthropics/claude-code\n\n## Action items\n- [ ] Try it\n",
+                    encoding="utf-8")
+    monkeypatch.setattr(p, "github_request", search_only([]))
+    monkeypatch.setattr(p, "after_notes_change", lambda: None)
+    assert p.relink_note(path) == ("5 Claude Code Plugins for Better UI", 1, 1)
+    text = path.read_text(encoding="utf-8")
+    assert "- Awesome Design https://github.com/VoltAgent/awesome-design-md  ⭐ 12" in text
+    assert "— No link found" not in text and "wrong-repo" not in text
+    assert "- Claude Code https://github.com/anthropics/claude-code\n\n## Action items" in text   # blank line kept
+    assert "- [ ] Try it" in text
+
