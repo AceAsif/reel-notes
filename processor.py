@@ -712,6 +712,8 @@ def drop_linkless_repeats(resources: list) -> list:
     out, seen = [], set()
     for r in resources:
         if isinstance(r, dict):
+            if not str(r.get("name", "")).strip():
+                continue
             key, link = tool_key(r.get("name", "")), str(r.get("link", "")).strip().rstrip("/").lower()
             if (not link and key in linked) or (link and (key, link) in seen):
                 continue
@@ -1900,6 +1902,17 @@ def clean_tools(raw: list[tuple[str, str, str]], catalog: dict | None = None) ->
     return sorted(tools, key=lambda t: (-t[2], t[0].lower()))
 
 
+def catalog_by_tool_key(entries: dict) -> dict:
+    """The catalog entries keyed by tool_key, so 'Awesome Design Skill' finds 'Awesome Design'."""
+    return {tool_key(name): (name, info) for name, info in entries.values()}
+
+
+def catalog_links() -> dict[str, str]:
+    """tool_key -> link, from the catalog only. It beats links in older notes and GitHub search."""
+    return {k: info["link"] for k, (_, info) in catalog_by_tool_key(catalog_maps()[1]).items()
+            if info.get("link")}
+
+
 def clean_resources(resources: list, catalog: dict | None = None) -> list:
     """A new note's resources, cleaned with the /tools catalog rules: alias -> one name, stoplist,
     file names and non-tool types (company, course, language...) dropped, the catalog link used.
@@ -1914,7 +1927,7 @@ def clean_resources(resources: list, catalog: dict | None = None) -> list:
         key = squash(name)
         if not key or key in stop or FILE_NAME_RE.search(name):
             continue
-        name, info = entries.get(key, (name, {}))
+        name, info = entries.get(key) or catalog_by_tool_key(entries).get(tool_key(name), (name, {}))
         if info.get("type", "tool") not in TOOL_TYPES_SHOWN:
             continue
         link = str(r.get("link", "")).strip()
@@ -3711,6 +3724,7 @@ def redo_from_saved(path: Path) -> tuple[Path, dict]:
 # ---- /relink: find links again for an existing note -----------------------------------------
 
 NO_LINK_LINE_RE = re.compile(r"- (.+?)( \(unverified\))? — No (?:link|repo) found\s*$")
+NO_NAME_LINE_RE = re.compile(r"-\s*— No (?:link|repo) found\s*$")
 
 
 def relink_note(path: Path) -> tuple[str, int, int]:
@@ -3724,8 +3738,14 @@ def relink_note(path: Path) -> tuple[str, int, int]:
         return title, 0, 0
     start = lines.index("## Resources") + 1
     end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-    rows = []
+    rows, catalog, fixed = [], catalog_links(), 0
     for line in lines[start:end]:
+        if NO_NAME_LINE_RE.match(line):          # no tool name: nothing to link
+            continue
+        tm = TOOL_LINE_RE.match(line)
+        good = catalog.get(tool_key(tm.group(1).removesuffix(" (unverified)"))) if tm and tm.group(2) else None
+        if good and tm.group(2).rstrip("/") != good.rstrip("/"):
+            line, fixed = line.replace(tm.group(2), good, 1), fixed + 1   # the catalog link wins
         m = NO_LINK_LINE_RE.match(line)
         rows.append({"name": m.group(1), "link": "", "unverified": bool(m.group(2))} if m else {"line": line})
     linked = set()                               # tools another line already links
@@ -3742,11 +3762,11 @@ def relink_note(path: Path) -> tuple[str, int, int]:
         if not r["link"] and not r["unverified"]:
             r.update(find_repo(r["name"], text) or {})
     missing = drop_linkless_repeats(missing)     # two empty lines for one tool, now both linked
-    found = sum(1 for r in missing if r["link"])
+    found = fixed + sum(1 for r in missing if r["link"])
     kept = [r for r in rows if "line" in r or any(r is m for m in missing)]
-    dropped = len(rows) - len(kept)
+    dropped = end - start - len(kept)
     if found or dropped:
-        new = [r.get("line") or f"- {resource_line(r)}" for r in kept]
+        new = [r["line"] if "line" in r else f"- {resource_line(r)}" for r in kept]   # a blank line stays blank
         write_text_atomic(path, "\n".join(lines[:start] + new + lines[end:]) + "\n")
         after_notes_change()                     # INDEX.md, DONE.md and the search index
     return title, found, dropped
