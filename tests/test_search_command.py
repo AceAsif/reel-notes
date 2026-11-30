@@ -89,7 +89,7 @@ def press(data, user_data):
 def test_top_five_with_open_and_more_buttons(folder, monkeypatch):
     for n in range(1, 13):
         note(folder, n, f"Python tip {n}", points=(f"Python point number {n}.",))
-    monkeypatch.setattr(p, "embed", fake_embed())
+    monkeypatch.setattr(p, "embed", fake_embed(close_to_query=("Python",)))
     user_data = {}
     text, markup = search("python", user_data).replies[-1]
     assert text.count("\n1. ") + text.count("\n5. ") == 2 and "\n6. " not in text
@@ -162,7 +162,7 @@ def test_below_the_floor_says_no_notes_found(folder, monkeypatch):
     assert text == '🔍 No notes found for "banana bread recipe".' and markup is None
 
 
-def test_above_the_floor_or_with_an_exact_word_is_shown(folder, monkeypatch):
+def test_above_the_floor_or_with_a_title_match_is_shown(folder, monkeypatch):
     note(folder, 1, "Remotion basics", points=("Make videos with code.",))
     note(folder, 2, "Pasta night", points=("Cook pasta.",))
     note(folder, 3, "Knitting", points=("Banana bread is not here.",))     # has the word "banana"
@@ -171,8 +171,52 @@ def test_above_the_floor_or_with_an_exact_word_is_shown(folder, monkeypatch):
     monkeypatch.setattr(p, "SEARCH_MIN_SCORE", 0.5)
     titles = [r["title"] for r in p.ranked_search("AI video tools")[0]]
     assert titles == ["Remotion basics"]                                          # 0.8 kept, 0.3 dropped
-    titles = [r["title"] for r in p.ranked_search("banana")[0]]
-    assert "Knitting" in titles and "Pasta night" not in titles                    # exact word kept (0.2)
+    assert [r["title"] for r in p.ranked_search("banana")[0]] == ["Remotion basics"]  # shared word not enough
+    assert [r["title"] for r in p.ranked_search("knitting")[0]] == ["Knitting", "Remotion basics"]  # title 0.2 kept, first
+
+
+def raw_embed(cosines):
+    """Each note's raw cosine with the query, keyed by a word in its text."""
+    def embed(texts, prefix):
+        if prefix.startswith("search_query"):
+            return [[1.0, 0.0] for _ in texts]
+        c = [next(v for k, v in cosines.items() if k in t) for t in texts]
+        return [[v, (1 - v * v) ** 0.5] for v in c]
+    return embed
+
+
+def test_real_note_scores_banana_bread_finds_nothing_even_with_shared_words(folder, monkeypatch):
+    # real notes: unrelated queries reach 0.50-0.55 raw; min-max spread would turn 0.55 into 1.0
+    for n, (word, cos) in enumerate([("Alpha", 0.50), ("Beta", 0.52), ("Gamma", 0.53), ("Delta", 0.55)], 1):
+        note(folder, n, f"{word} tips", points=(f"A recipe with bread for {word}.",))   # shares exact words
+    monkeypatch.setattr(p, "embed", raw_embed({"Alpha": 0.50, "Beta": 0.52, "Gamma": 0.53, "Delta": 0.55}))
+    monkeypatch.setattr(p, "SEARCH_MIN_SCORE", 0.6)
+    assert p.ranked_search("banana bread recipe") == ([], True)
+    assert search("banana bread recipe", {}).replies[-1][0] == '🔍 No notes found for "banana bread recipe".'
+    msg = Msg()                                                                    # chat search, same rule
+    msg.text, msg.reply_to_message = "do I have a note on banana bread recipe?", None
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.chat(upd, types.SimpleNamespace(user_data={}, chat_data={})))
+    assert msg.replies[-1][0] == '🔍 No notes found for "banana bread recipe".'
+
+
+def test_real_note_scores_a_close_note_is_listed(folder, monkeypatch):
+    note(folder, 1, "Remotion basics", points=("Make videos with code.",))
+    note(folder, 2, "Pasta night", points=("Cook pasta.",))
+    monkeypatch.setattr(p, "embed", raw_embed({"Remotion": 0.70, "Pasta": 0.52}))
+    monkeypatch.setattr(p, "SEARCH_MIN_SCORE", 0.6)
+    text, markup = search("AI video tools", {}).replies[-1]
+    assert "1. Remotion basics" in text and "Pasta night" not in text and labels(markup) == ["Open 1"]
+
+
+def test_default_floor_is_0_6(monkeypatch):
+    import importlib
+    monkeypatch.delenv("SEARCH_MIN_SCORE", raising=False)
+    try:
+        assert importlib.reload(p).SEARCH_MIN_SCORE == 0.6
+    finally:
+        importlib.reload(p)
 
 
 def test_the_floor_comes_from_the_settings(monkeypatch):

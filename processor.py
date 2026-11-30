@@ -1986,10 +1986,10 @@ SEARCH_INDEX_FILE = Path(os.getenv("SEARCH_INDEX_FILE", "search_index.json"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 EMBED_SECTIONS = ("Summary", "Key points", "Resources")
 MEANING_WEIGHT = 0.7                     # the rest (0.3) is the exact-word score
-# A note with no exact word and no title match needs at least this raw meaning score (cosine 0-1).
-# shortcut: 0.5 comes from sample notes (unrelated queries up to 0.48, real matches from 0.53);
-# tune it on real notes with tools/search_scores.py.
-SEARCH_MIN_SCORE = float(os.getenv("SEARCH_MIN_SCORE", "0.5"))
+# A note with no exact or near-exact title match needs at least this raw meaning score (cosine 0-1).
+# 0.6 from real notes: unrelated queries top out near 0.55, real matches start near 0.62.
+# Tune it with tools/search_scores.py.
+SEARCH_MIN_SCORE = float(os.getenv("SEARCH_MIN_SCORE", "0.6"))
 
 
 def note_embed_text(path: Path) -> str:
@@ -2079,9 +2079,8 @@ def ranked_search(query: str, limit: int = 10) -> tuple[list[dict], bool]:
     for r in results:
         r["title_boost"] = title_match(query, r["title"])
         r["score"] += 1 + r["title_boost"] if r["title_boost"] else 0   # always above the 0-1 scores
-    if used:                                           # "banana bread" must not list 10 random notes
-        results = [r for r in results if r["title_boost"] or r["word_raw"]
-                   or r["meaning_raw"] >= SEARCH_MIN_SCORE]
+    if used:   # raw cosine only: one shared word ("recipe") must not let an unrelated note through
+        results = [r for r in results if r["title_boost"] or r["meaning_raw"] >= SEARCH_MIN_SCORE]
     results.sort(key=lambda r: (r["score"], r["path"].name), reverse=True)
     return results[:limit], used
 
