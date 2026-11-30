@@ -108,11 +108,11 @@ def test_relink_fills_links_and_drops_repeats(monkeypatch):
     monkeypatch.setattr(p, "github_request", search_only([repo("image2code", "someone", 900)], sent))
     title, found, dropped = p.relink_note(path)
     text = path.read_text(encoding="utf-8")
-    assert (title, found, dropped) == ("5 Claude Code Plugins for Better UI", 2, 2)
+    assert (title, found, dropped) == ("5 Claude Code Plugins for Better UI", 2, 1)
     assert "- Playwright CLI https://playwright.dev" in text
-    assert "- Image2Code https://github.com/Leonxlnx/taste-skill" in text      # catalog, not GitHub search
+    assert "- Image2Code https://github.com/someone/image2code" in text   # not in the catalog: GitHub search
     assert "Claude Code GitHub" not in text
-    assert "Taste Skill" not in text                 # Image2Code's catalog repo is taste-skill: one line
+    assert "- Taste Skill — No link found" in text            # its own line, no clear match: left as it was
     assert "- Mystery Thing (unverified) — No link found" in text   # unverified: no GitHub search
     assert "- [ ] Try one plugin" in text and "Five plugins." in text
     assert calls == [1]                                         # INDEX.md and search index rebuilt
@@ -162,19 +162,20 @@ def test_catalog_has_the_new_design_tools():
                               {"name": "Image2Code", "link": ""}])
     assert [r["link"] for r in out] == ["https://github.com/VoltAgent/awesome-design-md",
                                         "https://github.com/vercel-labs/agent-skills",
-                                        "https://github.com/Leonxlnx/taste-skill"]
+                                        ""]                    # Image2Code: no confirmed link, so none
 
 
 def test_catalog_beats_an_older_note_and_github(monkeypatch):
     p.NOTES_DIR.mkdir(parents=True)
     (p.NOTES_DIR / "2026-11-01_old.md").write_text(
-        "# Old\n\n## Resources\n- Image2Code https://github.com/someone/image2code\n", encoding="utf-8")
+        "# Old\n\n## Resources\n- Web Design Guidelines https://github.com/someone/old-guide\n", encoding="utf-8")
     monkeypatch.setattr(p, "github_request", search_only([repo("awesome-design", "someone", 5000)]))
-    out = p.clean_resources([{"name": "Image2Code", "link": "https://github.com/someone/image2code"},
+    out = p.clean_resources([{"name": "Web Design Guidelines", "link": "https://github.com/someone/old-guide"},
                              {"name": "Awesome Design Skill", "link": ""}])
-    assert [r["link"] for r in out] == ["https://github.com/Leonxlnx/taste-skill",
+    assert [r["link"] for r in out] == ["https://github.com/vercel-labs/agent-skills",
                                         "https://github.com/VoltAgent/awesome-design-md"]
-    assert p.fill_known_links([{"name": "Image2Code", "link": ""}])[0]["link"] == "https://github.com/Leonxlnx/taste-skill"
+    assert p.fill_known_links([{"name": "Web Design Guidelines", "link": ""}])[0]["link"] == \
+        "https://github.com/vercel-labs/agent-skills"
 
 
 def test_line_with_no_tool_name_is_dropped():
