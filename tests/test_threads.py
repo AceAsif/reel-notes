@@ -173,8 +173,8 @@ def test_failures_give_the_exact_message_and_log_the_real_reason(tmp_path, monke
     Net(monkeypatch, **make(monkeypatch))
     with pytest.raises(t.ThreadsError) as err:
         t.download(POST, tmp_path)
-    assert str(err.value) == ("I could not get this Threads video. "
-                              "Please save the video and send me the file.")
+    assert str(err.value) == ("I could not get this Threads video. Save the video and send me "
+                              "the file, or ask Muse to make the note.")
     log = capsys.readouterr().out
     assert "threads:" in log and POST in log and len(log.strip().splitlines()) >= 1
 

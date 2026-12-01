@@ -38,7 +38,8 @@ VIDEO_HOST_SUFFIXES = ("cdninstagram.com", "fbcdn.net", "instagram.com", "facebo
                        "fbsbx.com", "threads.com", "threads.net")
 
 # What the bot tells you (short, simple English)
-MSG_NO_VIDEO = "I could not get this Threads video. Please save the video and send me the file."
+MSG_NO_VIDEO = ("I could not get this Threads video. Save the video and send me the file, "
+                "or ask Muse to make the note.")
 MSG_TEXT_ONLY = ("This Threads post has text but no video. I only save videos from Threads links. "
                  "To keep the text, send me a screenshot of the post.")
 MSG_IMAGES_ONLY = ("This Threads post has pictures but no video. I cannot download pictures from "
