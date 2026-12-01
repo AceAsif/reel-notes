@@ -1978,6 +1978,12 @@ JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekl
                "monthly": monthly_summary, "ytdlp": daily_ytdlp_update}
 
 
+async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """At start: notes added to the folder outside the bot (e.g. by Muse) get the bot's format
+    and go into /notes, /search and INDEX.md."""
+    await asyncio.to_thread(processor.adopt_outside_notes)
+
+
 async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Send every scheduled message that is due and not sent yet (see above)."""
     async with _jobs_lock:                       # two checks at once must not send twice
@@ -2123,6 +2129,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("month", month))
     app.add_handler(CallbackQueryHandler(resurface_button_pressed, pattern=r"^resurf:"))
 
+    app.job_queue.run_once(adopt_outside_notes, when=5)
     if ALLOWED_USER_ID:
         chat_id = int(ALLOWED_USER_ID)
         # Daily nudge, Sunday review, Wednesday "remember this?", monthly summary and the

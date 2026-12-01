@@ -1,15 +1,15 @@
-# Progress - fuzzy names
-Branch: feature/fuzzy-names (from main). Status: done, PR open, not merged.
+# Progress - Muse notes and Threads hint
+Branch: feature/muse-notes-threads-hint (from main). Status: done, PR open, not merged.
 
 ## Done
-- name_fixes.json: misheard names fixed in the transcript before the AI reads it (new notes and /redo).
-  "cloud code" -> Claude Code, "sornet" -> Sonnet, "IQ" -> Haiku only next to Claude/Opus/Sonnet/model
-  in the same sentence.
-- Resource names one or two letters off a tool_catalog.json name get the catalog name. Only when exactly
-  one name is that close. Names under 5 letters are never guessed (Grok vs Groq).
-- /fixname wrong -> right: saved in name_fixes.local.json (gitignored), and fixed in the newest note.
-- Every saved .md note gets exactly one blank line before each "## " heading, up to "## Transcript".
-- Tests in tests/test_fuzzy_names.py. Chat sim scenarios for /fixname. 790 passed.
+- Threads failure message now says: send the video file, or ask Muse to make the note.
+- At start (5 s after launch) the bot tidies notes written into the notes folder by someone else
+  (e.g. Muse): adds '# Title' (from the file name) and missing Date / Category / Source lines,
+  turns to-dos under Action items / Habit to try into '- [ ] [open]' lines, adds a blank line
+  before each '## ' heading, and renames files without a date to 'YYYY-MM-DD_HHMM_slug.md'.
+  Then INDEX.md, DONE.md and the search index are rebuilt. Bot notes are not changed.
+- A 'Date:' with no time (2026-11-05) is now read too.
+- Tests in tests/test_outside_notes.py. 795 passed.
 
 ## Next step
-- Owner: pull, restart, try /fixname on a real note. Claude does not open the real notes folder.
+- Owner: pull, restart from the tray, check a Muse note shows in /notes and /search.

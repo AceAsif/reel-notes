@@ -171,4 +171,5 @@ def test_threads_reply_is_not_changed(monkeypatch):
     monkeypatch.setattr(bot.processor.threads_link, "download", fail)
     status = Status()
     assert asyncio.run(bot.note_from_link(status, "https://www.threads.net/@ann/post/ABC")) is None
-    assert status.texts == ["I could not get this Threads video. Please save the video and send me the file."]
+    assert status.texts == ["I could not get this Threads video. Save the video and send me the file, "
+                            "or ask Muse to make the note."]

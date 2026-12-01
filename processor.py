@@ -2540,6 +2540,73 @@ def after_notes_change() -> None:
         _log_notes(f"search index not updated: {exc!r}")
 
 
+# ---- notes added to the folder by someone else (e.g. Muse) --------------------------------
+
+NOTE_NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}_")
+OUTSIDE_TODO_RE = re.compile(r"^[-*] (?:\[([ xX-])\] )?")
+
+
+def tidy_outside_note(text: str, path: Path) -> str:
+    """Give a note written outside the bot the bot's format: '# Title', the Date, Category and
+    Source header lines, and '- [ ] [open]' to-dos. A bot note comes back unchanged."""
+    lines = text.lstrip("﻿").strip("\n").split("\n")
+    if not lines[0].startswith("# "):
+        lines.insert(0, f"# {path.stem.replace('_', ' ').replace('-', ' ').strip() or 'Note'}")
+    saved = _note_date(path, lines) or datetime.fromtimestamp(path.stat().st_mtime)
+    missing = [f"- {k}: {v}" for k, v in (("Date", f"{saved:%Y-%m-%d %H:%M}"),
+                                          ("Category", "other"), ("Source", "-"))
+               if not _header_value(lines, k)]
+    if missing:
+        i = 1
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+        if i < len(lines) and re.match(r"- [A-Z][A-Za-z ]*: ", lines[i]):
+            while i < len(lines) and lines[i].startswith("- "):
+                i += 1                           # after the header lines it already has
+            lines[i:i] = missing
+        else:
+            lines[1:i] = ["", *missing, ""]
+    section = ""
+    for n, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line[3:].strip()
+        elif section in ("Action items", "Habit to try") and (m := OUTSIDE_TODO_RE.match(line)):
+            box = (m.group(1) or " ").lower()
+            lines[n] = set_status(f"- [{box}] " + line[m.end():])
+    return "\n".join(lines) + "\n"
+
+
+def adopt_outside_notes() -> list[Path]:
+    """Notes put in the notes folder by someone else: fix their format, give them the bot's
+    file name (date first, so /notes sorts them), then rebuild INDEX.md and the search index.
+    Returns the notes that changed. Runs when the bot starts."""
+    changed = []
+    if not notes_ready():
+        return changed
+    for path in note_paths(NOTES_DIR):
+        try:
+            text = path.read_text(encoding="utf-8")
+            new = tidy_outside_note(text, path)
+            target = path
+            if not NOTE_NAME_RE.match(path.name):
+                lines = new.split("\n")
+                saved = _note_date(path, lines) or datetime.fromtimestamp(path.stat().st_mtime)
+                target = _free_name(NOTES_DIR, f"{saved:%Y-%m-%d_%H%M}_"
+                                               f"{slugify(lines[0].lstrip('# '))}.md")
+            if target == path and tidy_headings(new) == text:
+                continue
+            write_text_atomic(target, new)
+            if target != path:
+                path.unlink()                    # only after the new file is written
+            changed.append(target)
+        except (OSError, UnicodeDecodeError) as exc:
+            _log_notes(f"could not adopt {path.name}: {exc!r}")
+    if changed:
+        _log_notes(f"adopted {len(changed)} outside note(s): {[p.name for p in changed]}")
+        after_notes_change()
+    return changed
+
+
 def delete_note(path: Path) -> Path:
     """Move the note into deleted/ next to it and remember it for /undelete."""
     folder = path.parent / DELETED_SUBDIR
@@ -3708,7 +3775,8 @@ def _slide_counts(text: str) -> tuple[int, int]:
 
 
 def _note_date(path: Path, lines: list[str]) -> datetime | None:
-    for value, form in ((_header_value(lines, "Date"), "%Y-%m-%d %H:%M"), (path.name[:15], "%Y-%m-%d_%H%M")):
+    for value, form in ((_header_value(lines, "Date"), "%Y-%m-%d %H:%M"), (_header_value(lines, "Date"), "%Y-%m-%d"),
+                        (path.name[:15], "%Y-%m-%d_%H%M")):
         try:
             return datetime.strptime(value, form)
         except ValueError:
