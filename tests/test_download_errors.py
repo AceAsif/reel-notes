@@ -124,6 +124,7 @@ def test_download_shows_the_last_yt_dlp_error(tmp_path, monkeypatch, capsys):
     for secret in ("private-looking-token", "cookies", "http", str(tmp_path), "ERROR", "\x1b"):
         assert secret not in text
     assert isinstance(calls[0]["logger"], processor.YtdlpErrors)       # every site gets the logger
+    assert calls[0]["socket_timeout"] == 30                            # a stalled site can't hang it
     assert calls[0]["cookiefile"] == str(tmp_path / "cookies-file")   # cookies use is unchanged
     log = capsys.readouterr().out
     assert " download: yt-dlp failed: " in log and "private-looking-token" not in log

@@ -1619,7 +1619,14 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
     processor.remove_reminder(aid)
     found = processor.find_action(aid)
     if found is None:
-        return                                  # already done or skipped
+        if processor.action_finished(reminder["text"]):
+            return                              # already done or skipped
+        print(f"reminder for a to-do I can't find: id {aid}", flush=True)
+        await context.bot.send_message(
+            context.job.chat_id,
+            f"⏰ Reminder for a to-do I can't find:\n\n{reminder['text']}\n\n"
+            "Its note may be renamed or deleted. Send /todo to see your list.")
+        return
     _, action = found
     icon = processor.PRIORITY_ICON[action["priority"]]
     buttons = InlineKeyboardMarkup([[
@@ -1981,14 +1988,29 @@ JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekl
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """At start: notes added to the folder outside the bot (e.g. by Muse) get the bot's format
-    and go into /notes, /search and INDEX.md."""
-    await asyncio.to_thread(processor.adopt_outside_notes)
+    """At start and every 5 minutes: notes added to the folder outside the bot (e.g. by Muse)
+    get the bot's format and go into /notes, /search and INDEX.md. A renamed note's to-dos
+    get new ids, so the saved /todo and /cleanup lists and the reminder jobs follow them."""
+    _, moved = await asyncio.to_thread(processor.adopt_outside_notes)
+    if not moved:
+        return
+    app = context.application
+    for user_data in app.user_data.values():
+        for key in ("todo_map", "cleanup_ids"):
+            if user_data.get(key):
+                user_data[key] = [moved.get(i, i) for i in user_data[key]]
+    reminders = {r["action_id"]: r for r in processor.load_reminders()}
+    for old, new in moved.items():
+        for job in app.job_queue.get_jobs_by_name(f"remind:{old}"):
+            job.schedule_removal()
+            if new in reminders:
+                schedule_reminder(app.job_queue, reminders[new], job.chat_id)
 
 
 async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Send every scheduled message that is due and not sent yet (see above)."""
     async with _jobs_lock:                       # two checks at once must not send twice
+        await adopt_outside_notes(context)     # notes added by Muse since the last check
         moved = await asyncio.to_thread(processor.sync_pending)   # Drive is back? move the notes
         if moved:
             try:
