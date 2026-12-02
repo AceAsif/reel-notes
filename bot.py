@@ -1876,6 +1876,7 @@ async def cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     buttons = InlineKeyboardMarkup([[
         InlineKeyboardButton(f"🧹 Yes, skip {len(plan['ids'])}", callback_data="cleanup:yes"),
         InlineKeyboardButton("Cancel", callback_data="cleanup:no")]])
+    context.user_data["cleanup_ids"] = plan["ids"]     # "Yes" skips only what was shown
     await update.message.reply_text(cleanup_text(plan), reply_markup=buttons)
 
 
@@ -1885,13 +1886,14 @@ async def cleanup_button_pressed(update: Update, context: ContextTypes.DEFAULT_T
     if not is_allowed(update):
         return
     if query.data == "cleanup:yes":
-        # work out the list again now: the first message may be old
-        skipped = await asyncio.to_thread(
-            lambda: processor.skip_with_undo(processor.cleanup_plan()["ids"]))
+        # only the to-dos this list showed, and only those still open (skip ignores the rest)
+        shown = context.user_data.pop("cleanup_ids", None) or []
+        skipped = await asyncio.to_thread(processor.skip_with_undo, shown) if shown else []
         left = len(processor.open_actions())
         reply = (f"🧹 Skipped {len(skipped)}. {left} open actions left. "
                  "Send /todo to see them.\nWrong? Send /undocleanup to put them back."
-                 ) if skipped else "Nothing left to clean up."
+                 ) if skipped else ("Nothing left to clean up." if shown
+                                    else "This list is old. Send /cleanup again.")
     else:
         reply = "OK, nothing changed."
     try:
