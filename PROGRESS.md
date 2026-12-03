@@ -1,15 +1,17 @@
-# Progress - Muse notes and Threads hint
-Branch: feature/muse-notes-threads-hint (from main). Status: done, PR open, not merged.
+# Progress - audit fixes (cleanup, reminders, yt-dlp timeout)
+Branch: fix/audit-cleanup-reminders (from main). Status: done, PR open, not merged.
 
 ## Done
-- Threads failure message now says: send the video file, or ask Muse to make the note.
-- At start (5 s after launch) the bot tidies notes written into the notes folder by someone else
-  (e.g. Muse): adds '# Title' (from the file name) and missing Date / Category / Source lines,
-  turns to-dos under Action items / Habit to try into '- [ ] [open]' lines, adds a blank line
-  before each '## ' heading, and renames files without a date to 'YYYY-MM-DD_HHMM_slug.md'.
-  Then INDEX.md, DONE.md and the search index are rebuilt. Bot notes are not changed.
-- A 'Date:' with no time (2026-11-05) is now read too.
-- Tests in tests/test_outside_notes.py. 795 passed.
+- /cleanup saves the to-do ids it showed. "Yes" skips only those that are still open.
+  An old button after a restart says "This list is old. Send /cleanup again."
+- A renamed outside note (Muse) moves its saved state to the new to-do ids: reminders.json,
+  the /cleanup undo file, the /todo and /cleanup lists in memory, and the reminder jobs.
+  Done/skipped and priority live in the note text, so they move with it.
+- adopt_outside_notes now also runs every 5 minutes (from run_due_jobs), not only at start.
+- A reminder whose to-do can't be found (and is not done or skipped) is logged and sent as
+  "Reminder for a to-do I can't find".
+- yt-dlp now has socket_timeout=30.
+- Tests: tests/test_outside_notes.py, tests/test_bot.py, tests/test_download_errors.py. 802 passed.
 
 ## Next step
-- Owner: pull, restart from the tray, check a Muse note shows in /notes and /search.
+- Owner: pull, restart from the tray.

@@ -1132,6 +1132,7 @@ def download_media(url: str, workdir: Path) -> tuple[list[Path], str, dict]:
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,             # no [download] lines filling bot.log
+        "socket_timeout": 30,           # a stalled connection fails instead of hanging the note
         # Long YouTube videos would take ages: only take videos up to MAX_MINUTES
         "match_filter": yt_dlp.utils.match_filter_func(
             f"duration <=? {MAX_MINUTES * 60}"),
@@ -2576,14 +2577,22 @@ def tidy_outside_note(text: str, path: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
-def adopt_outside_notes() -> list[Path]:
+def adopt_outside_notes() -> tuple[list[Path], dict[str, str]]:
     """Notes put in the notes folder by someone else: fix their format, give them the bot's
     file name (date first, so /notes sorts them), then rebuild INDEX.md and the search index.
-    Returns the notes that changed. Runs when the bot starts."""
-    changed = []
+    A to-do id is made from the file name, so a renamed note's reminders and /cleanup undo
+    move to the new name. Returns (the notes that changed, {old to-do id: new id}).
+    Runs when the bot starts and every 5 minutes."""
+    changed, moved, renamed = [], {}, {}
     if not notes_ready():
-        return changed
-    for path in note_paths(NOTES_DIR):
+        return changed, moved
+    paths = note_paths(NOTES_DIR)
+    try:
+        before = open_actions() if any(not NOTE_NAME_RE.match(p.name) for p in paths) else []
+    except (OSError, UnicodeDecodeError) as exc:   # a broken note: no ids to move, still adopt
+        _log_notes(f"could not read the to-dos before adopting: {exc!r}")
+        before = []
+    for path in paths:
         try:
             text = path.read_text(encoding="utf-8")
             new = tidy_outside_note(text, path)
@@ -2598,13 +2607,37 @@ def adopt_outside_notes() -> list[Path]:
             write_text_atomic(target, new)
             if target != path:
                 path.unlink()                    # only after the new file is written
+                renamed[path.name] = target.name
+                for a in before:
+                    if a["path"] == path:        # same text, so only the file name part changes
+                        repeat = int(a["id"].rsplit("-", 1)[1]) if "-" in a["id"] else 1
+                        moved[a["id"]] = action_key(target, a["action"], repeat)
             changed.append(target)
         except (OSError, UnicodeDecodeError) as exc:
             _log_notes(f"could not adopt {path.name}: {exc!r}")
+    if renamed:
+        move_saved_ids(moved, renamed)
     if changed:
         _log_notes(f"adopted {len(changed)} outside note(s): {[p.name for p in changed]}")
         after_notes_change()
-    return changed
+    return changed, moved
+
+
+def move_saved_ids(moved: dict[str, str], renamed: dict[str, str]) -> None:
+    """After notes were renamed: reminders follow the new to-do ids, and the last /cleanup
+    undo follows the new file names. Done/skipped and priority are in the note itself."""
+    reminders = load_reminders()
+    if any(r["action_id"] in moved for r in reminders):
+        save_reminders([dict(r, action_id=moved.get(r["action_id"], r["action_id"]))
+                        for r in reminders])
+    try:
+        undo = json.loads(CLEANUP_UNDO_FILE.read_text(encoding="utf-8"))
+        if any(i["path"] in renamed for i in undo["items"]):
+            for i in undo["items"]:
+                i["path"] = renamed.get(i["path"], i["path"])
+            write_json_atomic(CLEANUP_UNDO_FILE, undo)
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        pass                                     # no /cleanup to undo
 
 
 def delete_note(path: Path) -> Path:
@@ -2764,6 +2797,17 @@ def legacy_action_id(action: dict) -> str:
     change still use it."""
     import hashlib
     return hashlib.md5(action["path"].name.encode()).hexdigest()[:8] + ":" + str(action["line"])
+
+
+def action_finished(text: str) -> bool:
+    """Is there a done or skipped to-do with this text in any note?"""
+    for _, path in _note_files():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("- [-] "):        # read a skipped line like a done one
+                line = "- [x] " + re.sub(r" ❌ (\d{4}-\d{2}-\d{2})\s*$", r" ✅ \1", line[6:])
+            if done_line_text(line) == text:
+                return True
+    return False
 
 
 def find_action(aid: str) -> tuple[int, dict] | None:

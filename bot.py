@@ -1619,7 +1619,14 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
     processor.remove_reminder(aid)
     found = processor.find_action(aid)
     if found is None:
-        return                                  # already done or skipped
+        if processor.action_finished(reminder["text"]):
+            return                              # already done or skipped
+        print(f"reminder for a to-do I can't find: id {aid}", flush=True)
+        await context.bot.send_message(
+            context.job.chat_id,
+            f"⏰ Reminder for a to-do I can't find:\n\n{reminder['text']}\n\n"
+            "Its note may be renamed or deleted. Send /todo to see your list.")
+        return
     _, action = found
     icon = processor.PRIORITY_ICON[action["priority"]]
     buttons = InlineKeyboardMarkup([[
@@ -1876,6 +1883,7 @@ async def cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     buttons = InlineKeyboardMarkup([[
         InlineKeyboardButton(f"🧹 Yes, skip {len(plan['ids'])}", callback_data="cleanup:yes"),
         InlineKeyboardButton("Cancel", callback_data="cleanup:no")]])
+    context.user_data["cleanup_ids"] = plan["ids"]     # "Yes" skips only what was shown
     await update.message.reply_text(cleanup_text(plan), reply_markup=buttons)
 
 
@@ -1885,13 +1893,14 @@ async def cleanup_button_pressed(update: Update, context: ContextTypes.DEFAULT_T
     if not is_allowed(update):
         return
     if query.data == "cleanup:yes":
-        # work out the list again now: the first message may be old
-        skipped = await asyncio.to_thread(
-            lambda: processor.skip_with_undo(processor.cleanup_plan()["ids"]))
+        # only the to-dos this list showed, and only those still open (skip ignores the rest)
+        shown = context.user_data.pop("cleanup_ids", None) or []
+        skipped = await asyncio.to_thread(processor.skip_with_undo, shown) if shown else []
         left = len(processor.open_actions())
         reply = (f"🧹 Skipped {len(skipped)}. {left} open actions left. "
                  "Send /todo to see them.\nWrong? Send /undocleanup to put them back."
-                 ) if skipped else "Nothing left to clean up."
+                 ) if skipped else ("Nothing left to clean up." if shown
+                                    else "This list is old. Send /cleanup again.")
     else:
         reply = "OK, nothing changed."
     try:
@@ -1979,14 +1988,29 @@ JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekl
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """At start: notes added to the folder outside the bot (e.g. by Muse) get the bot's format
-    and go into /notes, /search and INDEX.md."""
-    await asyncio.to_thread(processor.adopt_outside_notes)
+    """At start and every 5 minutes: notes added to the folder outside the bot (e.g. by Muse)
+    get the bot's format and go into /notes, /search and INDEX.md. A renamed note's to-dos
+    get new ids, so the saved /todo and /cleanup lists and the reminder jobs follow them."""
+    _, moved = await asyncio.to_thread(processor.adopt_outside_notes)
+    if not moved:
+        return
+    app = context.application
+    for user_data in app.user_data.values():
+        for key in ("todo_map", "cleanup_ids"):
+            if user_data.get(key):
+                user_data[key] = [moved.get(i, i) for i in user_data[key]]
+    reminders = {r["action_id"]: r for r in processor.load_reminders()}
+    for old, new in moved.items():
+        for job in app.job_queue.get_jobs_by_name(f"remind:{old}"):
+            job.schedule_removal()
+            if new in reminders:
+                schedule_reminder(app.job_queue, reminders[new], job.chat_id)
 
 
 async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Send every scheduled message that is due and not sent yet (see above)."""
     async with _jobs_lock:                       # two checks at once must not send twice
+        await adopt_outside_notes(context)     # notes added by Muse since the last check
         moved = await asyncio.to_thread(processor.sync_pending)   # Drive is back? move the notes
         if moved:
             try:

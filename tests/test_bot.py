@@ -574,7 +574,16 @@ def cleanup_setup(tmp_path, monkeypatch):
         "## Transcript\nx\n", encoding="utf-8")
 
 
-def press_cleanup(data):
+def show_cleanup(ctx):
+    sent = []
+    class Msg:
+        async def reply_text(self, t, reply_markup=None): sent.append((t, reply_markup))
+    upd = types.SimpleNamespace(message=Msg(), effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.cleanup(upd, ctx))
+    return sent
+
+
+def press_cleanup(data, ctx=None):
     replies, cleared = [], []
     async def answer(): pass
     async def edit_message_reply_markup(reply_markup=None): cleared.append(True)
@@ -583,26 +592,40 @@ def press_cleanup(data):
                                   edit_message_reply_markup=edit_message_reply_markup,
                                   message=types.SimpleNamespace(reply_text=reply_text))
     upd = types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1))
-    asyncio.run(bot.cleanup_button_pressed(upd, None))
+    asyncio.run(bot.cleanup_button_pressed(upd, ctx or types.SimpleNamespace(user_data={})))
     return replies, cleared
 
 
 def test_cleanup_asks_first_then_skips(tmp_path, monkeypatch):
     cleanup_setup(tmp_path, monkeypatch)
-    sent = []
-    class Msg:
-        async def reply_text(self, t, reply_markup=None): sent.append((t, reply_markup))
-    upd = types.SimpleNamespace(message=Msg(), effective_user=types.SimpleNamespace(id=1))
-    asyncio.run(bot.cleanup(upd, None))
-    text, markup = sent[0]
+    ctx = types.SimpleNamespace(user_data={})
+    text, markup = show_cleanup(ctx)[0]
     assert "3 open actions" in text and "skip 2 and keep 1" in text
     assert [b.callback_data for b in markup.inline_keyboard[0]] == ["cleanup:yes", "cleanup:no"]
     assert len(bot.processor.open_actions()) == 3              # nothing changed yet
-    replies, cleared = press_cleanup("cleanup:yes")
+    replies, cleared = press_cleanup("cleanup:yes", ctx)
     assert "Skipped 2. 1 open actions left" in replies[0] and cleared
     assert [a["action"] for a in bot.processor.open_actions()] == ["Keep me"]
-    replies, _ = press_cleanup("cleanup:yes")                   # pressed twice
-    assert "Nothing left" in replies[0]
+    replies, _ = press_cleanup("cleanup:yes", ctx)              # pressed twice
+    assert "This list is old" in replies[0]
+
+
+def test_old_cleanup_button_skips_only_what_it_showed(tmp_path, monkeypatch):
+    cleanup_setup(tmp_path, monkeypatch)
+    ctx = types.SimpleNamespace(user_data={})
+    assert "skip 2" in show_cleanup(ctx)[0][0]
+    (tmp_path / "2026-11-02_1000_new.md").write_text(          # a new note after the list
+        "# New\n\n- Date: 2026-11-02 10:00\n- Category: tech\n\n## Action items\n"
+        "- [ ] [open] 🔥 New best\n- [ ] [open] New extra\n", encoding="utf-8")
+    replies, _ = press_cleanup("cleanup:yes", ctx)
+    assert "Skipped 2." in replies[0]
+    assert {a["action"] for a in bot.processor.open_actions()} == {"Keep me", "New best", "New extra"}
+
+
+def test_cleanup_button_after_a_restart_skips_nothing(tmp_path, monkeypatch):
+    cleanup_setup(tmp_path, monkeypatch)
+    replies, _ = press_cleanup("cleanup:yes")                   # no list shown in this run
+    assert "This list is old" in replies[0] and len(bot.processor.open_actions()) == 3
 
 
 def test_cleanup_cancel_changes_nothing(tmp_path, monkeypatch):
@@ -630,7 +653,9 @@ def test_undocleanup_command(tmp_path, monkeypatch):
     upd = types.SimpleNamespace(message=Msg(), effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.undo_cleanup_cmd(upd, None))
     assert "Nothing to undo" in sent[0]
-    replies, _ = press_cleanup("cleanup:yes")
+    ctx = types.SimpleNamespace(user_data={})
+    show_cleanup(ctx)
+    replies, _ = press_cleanup("cleanup:yes", ctx)
     assert "/undocleanup" in replies[0] and len(bot.processor.open_actions()) == 1
     asyncio.run(bot.undo_cleanup_cmd(upd, None))
     assert "Put back 2 of 2" in sent[1] and len(bot.processor.open_actions()) == 3
