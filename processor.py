@@ -2363,6 +2363,83 @@ def complete_actions(numbers: list[int], mark: str = "x") -> list[str]:
     return [a["action"] for a in chosen]
 
 
+# ---- /add and the Other idea button: to-dos and notes added by hand ------------------------
+
+TASKS_NOTE_SLUG = "my-to-dos"      # /add task puts every to-do into this one note
+
+
+def insert_action(lines: list[str], text: str) -> list[str]:
+    """Add '- [ ] [open] text' at the end of '## Action items' (made before the transcript if missing)."""
+    line = action_line(clean_actions([text])[0])
+    if "## Action items" not in lines:
+        at = lines.index("## Transcript") if "## Transcript" in lines else len(lines)
+        return lines[:at] + ["## Action items", line, ""] + lines[at:]
+    i = lines.index("## Action items") + 1
+    while i < len(lines) and lines[i].startswith(("- ", "  ")):
+        i += 1                                   # past the to-dos and their 'Learned' lines
+    return lines[:i] + [line] + lines[i:]
+
+
+def manual_note(title: str, text: str = "", actions: list[str] = ()) -> Path:
+    """A note made by hand, in the same format as a reel note (no transcript to save)."""
+    data = {"title": title, "category": "other", "summary": text or title, "key_points": [],
+            "resources": [], "tags": [], "action_items": clean_actions(list(actions))}
+    return save_note(data, "", "", "")
+
+
+def add_task(text: str) -> Path:
+    """/add task: one more open to-do in the 'My to-dos' note (made the first time)."""
+    found = [p for p in note_paths(NOTES_DIR) if p.stem.endswith("_" + TASKS_NOTE_SLUG)] \
+        if NOTES_DIR.is_dir() else []
+    if not found:
+        return manual_note("My to-dos", "To-dos added with /add task.", [text])
+    path = found[-1]
+    lines = insert_action(path.read_text(encoding="utf-8").split("\n"), text)
+    write_text_atomic(path, "\n".join(lines))
+    after_notes_change()
+    return path
+
+
+def short_key(text: str) -> str:
+    """8 characters that fit in a Telegram button (callback data is at most 64 bytes)."""
+    import hashlib
+    return hashlib.md5(text.encode("utf-8")).hexdigest()[:8]
+
+
+def other_ideas(path: Path) -> list[str]:
+    """The lines under '## Other ideas', without their '- '."""
+    ideas, section = [], ""
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if line.startswith("## "):
+            section = line[3:].strip()
+        elif section == "Other ideas" and line.startswith("- "):
+            ideas.append(line[2:].strip())
+    return ideas
+
+
+def idea_to_action(note_key: str, idea_key: str) -> tuple[str, str] | None:
+    """Move one '## Other ideas' line into '## Action items' as an open to-do.
+    Returns (note title, idea), or None if the note or the idea is not there (already moved)."""
+    path = next((p for p in note_paths(NOTES_DIR) if short_key(p.name) == note_key), None) \
+        if NOTES_DIR.is_dir() else None
+    if path is None:
+        return None
+    lines, section = path.read_text(encoding="utf-8").split("\n"), ""
+    for i, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line[3:].strip()
+        elif section == "Other ideas" and line.startswith("- ") and short_key(line[2:].strip()) == idea_key:
+            idea = line[2:].strip()
+            del lines[i]
+            start = lines.index("## Other ideas")
+            if start + 1 == len(lines) or not lines[start + 1].startswith("- "):   # last idea: drop the heading
+                del lines[start]
+            write_text_atomic(path, "\n".join(insert_action(lines, idea)))
+            after_notes_change()
+            return lines[0].lstrip("# ").strip(), idea
+    return None
+
+
 # ---- "What did you learn?": one line saved under a done action --------------------------------
 # After you tick an action, the bot asks for one line. It is saved in the note, right under
 # the done action, like this (two spaces in front, so it is NOT a to-do and not an action line):
