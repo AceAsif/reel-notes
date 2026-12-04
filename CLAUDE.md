@@ -7,7 +7,7 @@ items, and helps the user DO the actions. Read `docs/HANDOVER.md` first, then `R
 
 - Work on a feature branch. Make small commits. Push the branch.
 - Do not merge into `main`. The maintainer squash-merges the pull request.
-- Open a pull request only when asked. `gh pr create` is blocked here. Use
+- Open a pull request only when asked, with `gh pr create`. If a hook blocks it, use
   `gh api repos/<owner>/<repo>/pulls` instead.
 - Commit messages are plain: one short line. Do not add `Co-Authored-By` or
   `Claude-Session` lines, in commits or anywhere else.
