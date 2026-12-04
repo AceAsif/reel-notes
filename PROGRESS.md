@@ -10,7 +10,8 @@ Branch: feature/add-and-idea-button (from main). Status: done, PR open, not merg
   "## Action items" as an [open] to-do. The empty heading is removed. Pressed again: "already on
   your to-do list".
 - /start text, README and botfather-commands.txt list /add.
-- Tests in tests/test_add.py. 812 passed.
+- /add keeps a to-do or title on one line (a line break would hide part of it).
+- Tests in tests/test_add.py. 813 passed.
 
 ## Next step
 - Owner: pull, restart from the tray, update the BotFather command list.

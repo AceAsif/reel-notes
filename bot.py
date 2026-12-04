@@ -1061,8 +1061,8 @@ async def add(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_allowed(update):
         return
     kind, _, rest = (update.message.text or "").partition(" ")[2].strip().partition(" ")
-    rest = rest.strip()
     title, bar, body = rest.partition("|")
+    rest, title = " ".join(rest.split()), " ".join(title.split())   # one line: a to-do can't wrap
     if kind.lower() == "task" and rest:
         await asyncio.to_thread(processor.add_task, rest)
         await update.message.reply_text(f"✅ To-do added: {rest}\nSee it with /todo")

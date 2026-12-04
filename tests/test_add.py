@@ -57,6 +57,11 @@ def test_add_note_uses_the_bot_note_format(folder):
     assert "Zebra facts" in (folder / "INDEX.md").read_text(encoding="utf-8")
 
 
+def test_add_task_on_two_lines_stays_one_to_do(folder):
+    send_add("/add task Call Sam\nand Ann")
+    assert [a["action"] for a in p.open_actions()] == ["Call Sam and Ann"]
+
+
 @pytest.mark.parametrize("text", ["/add", "/add task", "/add note No bar here", "/add note | body",
                                   "/add note Title |", "/add thing x"])
 def test_add_bad_format_gives_the_usage_line(folder, text):
