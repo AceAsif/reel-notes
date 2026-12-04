@@ -320,8 +320,8 @@ mocked. Always run the tests before committing.
 ### Working rules (short version of `CLAUDE.md`)
 
 - One feature branch per task, small commits, push. Never merge; the owner squash-merges.
-- Plain one-line commit messages, no trailer lines. `gh pr create` is blocked; give the
-  `pull/new/<branch>` link or use `gh api`.
+- Plain one-line commit messages, no trailer lines. Open the PR with `gh pr create`
+  (or `gh api` if a hook blocks it).
 - `python -m pytest -q` before every commit (the hook blocks a commit when a test fails).
 - After changing chat or intent code: `python tools/chat_sim.py --file tests/chat_scenarios.txt`.
 - Never read private files or the real notes. The hook blocks any command that names one.

@@ -55,7 +55,9 @@ Reel video ───────────────────────
 | `/ask your question` | Answers from **your saved notes only**, e.g. `/ask which tools help Claude remember things?`. Shows which notes it used, so you can check. If nothing matches, it says so instead of guessing |
 | `/search strix` | Finds notes by meaning and by exact words (`/search how to film a video` finds video notes without those words). The exact title always comes first. Shows the top 5 with date and the matching key point, an **Open** button for each, and **More** for 6 to 10. The numbers also work with `/note 2` and `/delete 2`. If Ollama is off, it searches exact words only and says so. A note needs a raw meaning score of at least `SEARCH_MIN_SCORE` (default 0.6) unless its title matches, so *banana bread recipe* says "No notes found". To tune it, run `python tools/search_scores.py`: it prints only numbers. In chat, *"find the video about X"*, *"which note talked about X"* and *"do I have a note on X"* run the same search |
 | `/notes` | Lists your 10 newest notes |
-| `/note 1` | Opens note 1 from your last `/search`, `/notes` or `/tag` (without the transcript) |
+| `/note 1` | Opens note 1 from your last `/search`, `/notes` or `/tag` (without the transcript). Each line under *Other ideas* gets a **➕ To-do** button that moves it into Action items as an open to-do |
+| `/add task Call Sam` | Adds a to-do by hand (for links that won't download). All of them go into one note, *My to-dos* |
+| `/add note Title \| text` | Saves a note by hand, in the same format as a reel note. It shows in `/notes`, `/search` and INDEX.md |
 | `/tags` | Lists all your tags with how many notes use each |
 | `/tools` | Lists the tools, models and repos in your notes: name, link (or "No repo found") and how many notes mention it. `/tools all` also shows courses, companies, languages and channels, with their type. The list is cleaned with `tool_catalog.json` (aliases, official links, a stoplist); saved notes are not changed |
 | `/dupes` | Lists videos that already have more than one note, with file names and dates. Nothing is deleted |

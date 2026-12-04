@@ -130,7 +130,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n"
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
         "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /stats\n"
-        "Notes: /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
+        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /fixname cloud code -> Claude Code  "
@@ -1031,8 +1031,47 @@ async def undelete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def send_note(update: Update, path: Path) -> None:
-    """The /note reply: the note without its transcript."""
-    await update.message.reply_text(processor.note_summary_text(path)[:4000])
+    """The /note reply: the note without its transcript. Each Other idea gets a button
+    that moves it to the to-do list."""
+    note_key = processor.short_key(path.name)
+    rows = [[InlineKeyboardButton(f"➕ To-do: {idea[:40]}",
+                                  callback_data=f"idea:{note_key}:{processor.short_key(idea)}")]
+            for idea in processor.other_ideas(path)[:8]]
+    await update.message.reply_text(processor.note_summary_text(path)[:4000],
+                                    reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+
+
+async def idea_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """➕ To-do button under a note: move that Other idea into Action items."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, note_key, idea_key = query.data.split(":", 2)
+    moved = await asyncio.to_thread(processor.idea_to_action, note_key, idea_key)
+    await query.message.reply_text(f"✅ Added to your to-dos: {moved[1]}\n📌 From: {moved[0]}"
+                                   if moved else "That idea is already on your to-do list.")
+
+
+ADD_USAGE = "Usage: /add task <text>  or  /add note <title> | <text>"
+
+
+async def add(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/add task Call Sam   or   /add note Title | text  (for links that won't download)."""
+    if not is_allowed(update):
+        return
+    kind, _, rest = (update.message.text or "").partition(" ")[2].strip().partition(" ")
+    title, bar, body = rest.partition("|")
+    rest, title = " ".join(rest.split()), " ".join(title.split())   # one line: a to-do can't wrap
+    if kind.lower() == "task" and rest:
+        await asyncio.to_thread(processor.add_task, rest)
+        await update.message.reply_text(f"✅ To-do added: {rest}\nSee it with /todo")
+    elif kind.lower() == "note" and bar and title.strip() and body.strip():
+        path = await asyncio.to_thread(processor.manual_note, title.strip(), body.strip())
+        context.user_data["last_results"] = [str(path)]
+        await update.message.reply_text(f"📝 Note saved: {title.strip()}\nOpen it with /note 1")
+    else:
+        await update.message.reply_text(ADD_USAGE)
 
 
 async def ask(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2108,6 +2147,8 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("low", low))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
+    app.add_handler(CommandHandler("add", add))
+    app.add_handler(CallbackQueryHandler(idea_button_pressed, pattern=r"^idea:"))
     app.add_handler(CallbackQueryHandler(search_button_pressed, pattern=r"^srch:(more|open:\d+)$"))
     app.add_handler(CommandHandler("delete", delete_cmd))
     app.add_handler(CommandHandler("relink", relink_cmd))
