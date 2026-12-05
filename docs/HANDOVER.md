@@ -1,6 +1,6 @@
 # Reel Notes: Handover Document
 
-Last updated: 2026-11-28 (see section 13 for everything since 23 Nov). This document explains what the bot does, how it works,
+Last updated: 2026-12-05, pull requests up to #62 (see section 13 for everything since 23 Nov). This document explains what the bot does, how it works,
 and where it is weak, so a new reader (human or AI) can understand it fast and
 suggest improvements. Read it together with `README.md` (user guide) and the code.
 
@@ -53,7 +53,7 @@ processor.py ── all logic (no Telegram code)
 | `bot.py` (~1900 lines) | Telegram layer: handlers, inline buttons, jobs, formatting replies |
 | `processor.py` (~3200 lines) | Everything else (see section 5) |
 | `tray.py` | Windows tray icon: start/stop the bot, open log |
-| `tests/` | pytest, about 680 tests (stubs for pytesseract and faster_whisper, Ollama mocked) |
+| `tests/` | pytest, about 820 tests (stubs for pytesseract and faster_whisper, Ollama mocked) |
 | `tools/chat_sim.py` | Chat simulator: real handlers, sample notes, temp files, local Ollama only |
 | `tool_catalog.json` | Tool aliases, official links, stoplist and types for `/tools` and new notes |
 | `PROGRESS.md` | Checkpoint file for the current task (see "checkpoint-and-report" workflow) |
@@ -116,7 +116,12 @@ reminders still work (`legacy_action_id`).
 
 - **Capture:** link (Instagram, Facebook, YouTube Shorts, TikTok, X video posts), video file,
   carousel link, screenshot(s). Threads links are coded (`threads_link.py`) but gave no video in a
-  real test: the bot then asks for the video file.
+  real test: the bot then asks for the video file, or to ask Muse to make the note.
+- **By hand:** `/add task <text>` adds an open to-do to one "My to-dos" note; `/add note <title> | <text>`
+  saves a note in the normal format. On `/note`, each "Other idea" has a ➕ To-do button.
+- **Outside notes:** a note put in the notes folder by another tool (e.g. Muse) is tidied at start and
+  every 5 minutes (`adopt_outside_notes`): header, `[open]` to-dos, date-first file name. Reminders and
+  saved lists follow the new to-do ids.
 - **Actions:** `/todo` (paged, ⏰ DUE SOON, 🔥/▫️/🔽 groups), `/done`, `/skip`, `/high` `/normal`
   `/low`, `/due` (dates), `/remind` (+ `/reminders`, `/unremind`; natural-language dates via
   `parse_when`), `/nudge`.
@@ -196,9 +201,9 @@ These are the real pain points and honest gaps. Good places to start.
 3. **OCR is noisy** (see "On-screen text" in notes). Frame sampling every 2 s is a blunt
    tool; duplicate frames and low-quality text are common. It is not slow: 2 to 9 s per reel.
 4. **Regex-based promo/offer filter** (`LOW_PRIORITY_RE`) is fragile and English-only.
-5. **No database/index.** `/search`, chat retrieval (`relevant_notes`) and stats scan
-   every file each time. Retrieval is keyword-based, not semantic (no embeddings),
-   so chat mode can miss relevant notes.
+5. (Partly fixed, #44 to #55) `/search` uses a local meaning index (Ollama embeddings, saved in
+   `search_index.json`) plus exact words, with a score floor. Chat retrieval (`relevant_notes`) and
+   stats still scan every file.
 6. (Fixed) `action_id` no longer uses line numbers, and `/todo` numbers stay the same until
    the next `/todo`. The saved list is in memory only, so it is lost when the bot restarts.
 7. **Single process, single user, PC must be on.** No queue: two long jobs at once can
@@ -211,7 +216,7 @@ These are the real pain points and honest gaps. Good places to start.
 10. **Security:** the bot token and cookies are local files; bot trusts `ALLOWED_USER_ID`
     only. No rate limiting; prompt-injection through video text into the notes/chat
     prompt is not specifically handled.
-11. Several large functions in `processor.py` (about 2500 lines) and `bot.py` (about 1600 lines);
+11. Several large functions in `processor.py` (about 4100 lines) and `bot.py` (about 2200 lines);
     one file per layer is getting big.
 12. **"High" priority means little:** in a real list, about half of the open actions were 🔥. The AI
     marks too many. "Pick 3 for this week" (section 10) is the planned fix.
@@ -241,12 +246,12 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
 | 1 | **Pick 3 for this week.** The Sunday review shows your top actions as buttons. Tap up to 3. The nudge uses only those. | 🟡 | Half of the open actions are 🔥, so priority is not a plan. Three is a plan. |
 | 2 | **Keep or drop after 3 nudges.** Count the nudges per action. After 3 with no Done, ask: Keep / Drop. | 🟢 | An action ignored 3 times will not be done by a 4th message. |
 | 3 | **`/review` old notes.** One old note at a time with Keep / Drop buttons. | 🟡 | You choose your list, 5 notes per round. |
-| 4 | **Bring back an "Other idea".** `/note` shows a button to move an idea into the to-do list. | 🟢 | Extra ideas are plain bullets. You cannot bring one back from Telegram. |
+| 4 | (Done 2026-12-04, #62) **Bring back an "Other idea".** `/note` shows a button to move an idea into the to-do list. | 🟢 | Extra ideas are plain bullets. You cannot bring one back from Telegram. |
 | 5 | **7-day habit check** for 🧠 actions. | 🟡 | 32 of the 110 open actions are habits. A habit is not a one-time tick. |
 | 6 | (Done 2026-11-26) **`/tools` list.** All tools and repos from all notes, with the number of notes that mention each. | 🟢 | A tool in 4 reels is a strong sign to try it first. |
 | 7 | **"You already saved this topic".** One line under a new note when older notes share 2 or more tags. | 🟢 | Saving the same idea again and again is a hint to act on it. |
 | 8 | **Topic cheat sheet** (`/topic claude`). Merge the key points of one tag into one page. | 🟡 | Ten small notes become one page. Limit to 8 notes and show the sources. |
-| 9 | **`/add`.** Add your own action. | 🟢 | One list for everything. Low rank: your problem is doing, not adding. |
+| 9 | (Done 2026-12-04, #62) **`/add`.** Add your own action. | 🟢 | One list for everything. Low rank: your problem is doing, not adding. |
 
 ### Small fixes and checks
 
@@ -298,7 +303,7 @@ mocked. Always run the tests before committing.
 - Keep replies simple, short, and in plain English.
 - Never add paid services. Prefer free/local options and explain trade-offs.
 
-## 13. Handover 2026-11-28
+## 13. Handover (updated 2026-12-05)
 
 ### Where everything lives
 
@@ -315,7 +320,7 @@ mocked. Always run the tests before committing.
 | Rules for Claude Code, hooks | `CLAUDE.md`, `.claude/settings.json`, `.claude/hooks/` |
 | BotFather command list | `botfather-commands.txt` |
 | Current task checkpoint | `PROGRESS.md` (rewritten for each branch) |
-| Private, never read or committed | `.env`, the notes folder, `bot.log`, `cookies.txt`, `reminders.json`, `sent_jobs.json`, `bot_state.json`, `cleanup_undo.json`, `link_index.json` |
+| Private, never read or committed | `.env`, the notes folder, `bot.log`, `cookies.txt`, `reminders.json`, `sent_jobs.json`, `bot_state.json`, `cleanup_undo.json`, `link_index.json`, `search_index.json`, `bot.old.log` |
 
 ### Working rules (short version of `CLAUDE.md`)
 
@@ -347,19 +352,32 @@ mocked. Always run the tests before committing.
 - #39 A new note always gets an action: the AI is asked again, then a default ("Try <tool>: <link>"
   or "Review this note") with a warning. Shared-link resources and repeated transcripts fixed.
 
-Pushed, not merged yet (owner to merge):
-- `fix/chat-task-matching`: task matching looks at the whole note (title, file name, summary, tags,
-  resources); several matches or none show action buttons. main is merged into it.
-- `fix/redo-and-repo-links`: `/redo` writes into the same file (no `old/` copy) and keeps done and
-  skipped actions; links inside a GitHub repo join that repo's line as "also:".
+- #40 Chat task matching looks at the whole note; several matches or none show action buttons.
+- #41 `/redo` writes into the same file and keeps done and skipped actions; links inside a GitHub
+  repo join that repo's line as "also:".
+- #42, #43 Handover update; a personal file is no longer tracked.
+- #44, #52, #53, #54, #55 Search by meaning: a local embedding index that syncs itself, title first,
+  reasons, Open and More buttons, a score floor (`SEARCH_MIN_SCORE`), chat search phrases.
+- #45 Notes and state files are written to a temp file, then swapped in; a broken state file is backed up.
+- #46 The bot is locked until `ALLOWED_USER_ID` is set. #47 Chat ticks match the whole message.
+- #48 `/done` lists what you finished. #49, #50 Note headers, `[open]/[done]/[skipped]` words,
+  INDEX.md / DONE.md / WEEKLY.md for outside readers, `/delete`. #51 Sample notes and tests never touch
+  the real notes folder.
+- #57, #58 Better tool links (catalog links win), `/relink`. #59 Misheard tool names fixed
+  (`name_fixes.json`, `/fixname`).
+- #60 Outside (Muse) notes picked up; the Threads failure message suggests Muse.
+- #61 `/cleanup` skips only what it showed; reminders follow renamed outside notes; outside notes are
+  checked every 5 minutes; yt-dlp has a 30 s network timeout.
+- #62 `/add task`, `/add note`, ➕ To-do button for Other ideas; `gh pr create` is allowed.
+- (next PR) Tray: log handle closed, the log over 5 MB moves to `bot.old.log`, relative `NOTES_DIR`
+  fixed, a second tray copy says so. `tools/backfill_notes.py --apply` refuses while the tray runs.
 
 ### Open to-dos
 
 | To-do | Effort |
 |---|---|
-| Save notes and state files safely: write to a temp file, then replace (a crash mid-save can empty a note or lose all reminders) | small |
-| Paste the new `botfather-commands.txt` into BotFather (`/tools`, `/dupes`) | small |
-| Install `gh` on the PC so pull requests can be opened from Claude Code | small |
+| Paste the new `botfather-commands.txt` into BotFather (`/add`, `/fixname`, `/relink`) | small |
+| Muse may keep editing a note under its old name after the bot renames it (a duplicate); not seen yet | small |
 | Short links (`vm.tiktok.com`, share links) only match the same short link | medium |
 | "Not this one" and the pick list show at most 5 actions; a common word (e.g. "Claude") can fill them | medium |
 | A task message without a task word ("I sent the card") goes to normal chat, no buttons | medium |

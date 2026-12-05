@@ -1,17 +1,17 @@
-# Progress - /add and the Other idea button
-Branch: feature/add-and-idea-button (from main). Status: done, PR open, not merged.
+# Progress - tray, tools and docs checks
+Branch: fix/tray-tools-docs (from main, after #62). Status: done, PR open, not merged.
 
-## Done
-- CLAUDE.md and HANDOVER.md: open PRs with `gh pr create` (gh api only if a hook blocks it).
-- /add task <text>: adds an [open] to-do to one note, "My to-dos" (made the first time).
-- /add note <title> | <text>: saves a note in the bot's format (save_note), so INDEX.md and the
-  search index are updated. Wrong format: one usage line.
-- /note view: each "## Other ideas" line gets a "➕ To-do" button. It moves the line into
-  "## Action items" as an [open] to-do. The empty heading is removed. Pressed again: "already on
-  your to-do list".
-- /start text, README and botfather-commands.txt list /add.
-- /add keeps a to-do or title on one line (a line break would hide part of it).
-- Tests in tests/test_add.py. 813 passed.
+## Checked
+- tray.py, real and fixed: a second copy now logs and shows a message box; the log handle given to
+  the bot is closed in the tray; a log over 5 MB moves to bot.old.log when the bot starts; a relative
+  NOTES_DIR is read next to the bot (like the bot does); tests added (tests/test_tray.py).
+- tools/backfill_notes.py, fixed: --apply refuses while the tray holds its lock port; --force skips it.
+- threads_link.py partial item_NA.mp4: not real. The download runs in a TemporaryDirectory
+  (bot.py), and the file is closed before the error leaves, so the folder and the file are removed.
+- tools/search_scores.py import order: not a bug. chat_sim is imported first on purpose (it loads
+  .env like the bot and has the sandbox); the comment says so.
+- docs/HANDOVER.md updated to PR #62.
+- 822 passed.
 
 ## Next step
-- Owner: pull, restart from the tray, update the BotFather command list.
+- Owner: merge, then restart the tray once (Quit, start again) to get the new tray code.
