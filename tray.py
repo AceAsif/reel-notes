@@ -7,6 +7,7 @@ Right-click the icon for: open notes, open log, restart, stop/start, quit.
 
 Start it with:  .venv\\Scripts\\pythonw.exe tray.py   (pythonw = no console window)
 """
+import ctypes
 import datetime
 import os
 import socket
@@ -26,7 +27,11 @@ try:                       # use the same notes folder as the bot (NOTES_DIR in 
     load_dotenv(HERE / ".env")
 except ImportError:
     pass
-NOTES = Path(os.getenv("NOTES_DIR") or HERE / "notes")
+NOTES = Path(os.getenv("NOTES_DIR") or "notes")
+if not NOTES.is_absolute():   # the bot runs in HERE, so a relative NOTES_DIR means HERE / it
+    NOTES = HERE / NOTES
+OLD_LOG = HERE / "bot.old.log"   # ends in .log, so .gitignore keeps it out of git
+LOG_MAX_BYTES = 5 * 2**20
 PYTHON = HERE / ".venv" / "Scripts" / "python.exe"
 if not PYTHON.exists():
     PYTHON = Path(sys.executable)
@@ -41,6 +46,16 @@ COLOURS = {"running": "#22c55e", "starting": "#eab308", "stopped": "#ef4444"}
 def log(message: str) -> None:
     with LOG.open("a", encoding="utf-8") as f:
         f.write(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {message}\n")
+
+
+def rotate_log() -> None:
+    """A log over 5 MB becomes bot.old.log (the one before is replaced). Call it only while the
+    bot is stopped: on Windows a file that is open can't be renamed."""
+    try:
+        if LOG.stat().st_size > LOG_MAX_BYTES:
+            os.replace(LOG, OLD_LOG)
+    except OSError:
+        pass                  # no log yet, or it is busy: try again at the next start
 
 
 def make_image(state: str) -> Image.Image:
@@ -67,13 +82,14 @@ class BotRunner:
     def start_bot(self) -> None:
         if self.is_running():
             return
+        rotate_log()
         log("Starting bot")
-        logfile = LOG.open("a", encoding="utf-8")
-        self.proc = subprocess.Popen(
-            [str(PYTHON), "-u", str(HERE / "bot.py")],
-            cwd=HERE, stdout=logfile, stderr=subprocess.STDOUT,
-            creationflags=NO_WINDOW,
-        )
+        with LOG.open("a", encoding="utf-8") as logfile:   # the bot keeps its own copy of the handle
+            self.proc = subprocess.Popen(
+                [str(PYTHON), "-u", str(HERE / "bot.py")],
+                cwd=HERE, stdout=logfile, stderr=subprocess.STDOUT,
+                creationflags=NO_WINDOW,
+            )
         self.started_at = datetime.datetime.now()
 
     def stop_bot(self) -> None:
@@ -186,8 +202,20 @@ def already_running() -> bool:
         return True
 
 
-if __name__ == "__main__":
+ALREADY_RUNNING = "Reel Notes is already running. Look for the R icon near the clock."
+
+
+def main() -> int:
     if already_running():
-        sys.exit(0)
+        log("A second tray app was started and closed: one is already running")
+        windll = getattr(ctypes, "windll", None)         # Windows only
+        if windll:                # pythonw has no console, so a print would be lost
+            windll.user32.MessageBoxW(None, ALREADY_RUNNING, "Reel Notes", 0x40)
+        return 0
     log("Tray app started")
     BotRunner().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
