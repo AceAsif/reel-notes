@@ -3185,6 +3185,62 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
     return bucket[day % len(bucket)]
 
 
+# ---- the long to-do list: quick wins, old actions, ignored nudges ---------------------------
+
+OLD_DAYS = 30             # open this many days and never reminded: offer to skip it
+QUICK_WIN_CHARS = 80      # a short action is a small one (a few minutes)
+NUDGE_ASK_AFTER = 3       # shown this many times and not done: ask "Keep or drop?"
+
+
+def action_age(action: dict, today: date | None = None) -> int | None:
+    """Days since the action's note was saved (the date in its file name), or None."""
+    try:
+        return ((today or date.today()) - date.fromisoformat(action["path"].name[:10])).days
+    except ValueError:
+        return None
+
+
+def quick_win(today: date | None = None, exclude: str = "") -> dict | None:
+    """One small action: short text, not a habit, no due date. One the AI can do comes
+    first, then the shortest. It changes day by day among the 5 best."""
+    wins = [a for a in open_actions() if a["kind"] != "habit" and not a["due"]
+            and len(a["action"]) <= QUICK_WIN_CHARS and action_id(a) != exclude]
+    wins.sort(key=lambda a: (a["kind"] != "ai", len(a["action"])))
+    return wins[(today or date.today()).toordinal() % len(wins[:5])] if wins else None
+
+
+def old_actions(limit: int, today: date | None = None) -> list[dict]:
+    """Up to `limit` actions open OLD_DAYS+ days, with no due date and never reminded,
+    oldest first. Only shown with a Skip button: nothing is skipped without a press."""
+    reminded = set(load_state().get("reminded", [])) | {r["action_id"] for r in load_reminders()}
+    old = [a for a in open_actions() if (action_age(a, today) or 0) >= OLD_DAYS and not a["due"]
+           and action_id(a) not in reminded and legacy_action_id(a) not in reminded]
+    return sorted(old, key=lambda a: -action_age(a, today))[:limit]
+
+
+@_locked(_write_lock)
+def count_nudge(aid: str) -> int:
+    """Count one time this action was SHOWN as the nudge; returns the count. A reminded
+    action is not counted. Done or skipped actions drop out of the counts."""
+    state = load_state()
+    if aid in state.get("reminded", []):
+        return 0
+    open_ids = {action_id(a) for a in open_actions()}
+    shown = {k: n for k, n in state.get("nudge_shown", {}).items() if k in open_ids}
+    shown[aid] = shown.get(aid, 0) + 1
+    state["nudge_shown"] = shown
+    save_state(state)
+    return shown[aid]
+
+
+@_locked(_write_lock)
+def keep_nudge(aid: str) -> None:
+    """'Keep' after ignored nudges: count from zero again."""
+    state = load_state()
+    if state.get("nudge_shown", {}).pop(aid, None) is not None:
+        save_state(state)
+
+
 # ---- /ask: answer questions from your notes --------------------------------
 
 STOPWORDS = set("""a an and are as at be but by can could do does for from had has have how
@@ -3396,6 +3452,12 @@ def add_reminder(action: dict, when: datetime) -> dict:
                 "when": when.isoformat()}
     reminders.append(reminder)
     save_reminders(sorted(reminders, key=lambda r: r["when"]))
+    # never "old" or "ignored" again: you planned it.
+    # shortcut: the list keeps every id ever reminded; prune it if it ever reaches thousands.
+    state = load_state()
+    state["reminded"] = sorted(set(state.get("reminded", [])) | {reminder["action_id"]})
+    state.get("nudge_shown", {}).pop(reminder["action_id"], None)
+    save_state(state)
     return reminder
 
 
