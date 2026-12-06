@@ -3149,7 +3149,8 @@ ASK_PROMPT = """Answer my question using ONLY the notes below. They are my own n
 from short videos I saved. Rules:
 - Use only facts written in these notes. Do not add outside knowledge.
 - For each note that helps answer the question, say in 1 or 2 short sentences what that
-  note says about it. Leave out notes that say nothing about it.
+  note says about it. Leave out notes that say nothing about it. Do not write "Note 1"
+  or the note title: the title is shown next to your answer.
 - If no note answers the question, return an empty list.
 - Plain, simple English. Copy tool names, commands and links exactly as they are written.
 Return ONLY a JSON object: {"notes": [{"note": <note number>, "says": "..."}]}
@@ -3204,6 +3205,8 @@ def answer_question(question: str, max_notes: int = ASK_MAX_NOTES) -> tuple[str,
         return "ai_off", []
     says = {}
     for item in reply.get("notes") or []:
+        if not isinstance(item, dict):
+            continue
         n, text = item.get("note"), strip_thinking(str(item.get("says", "")))
         if isinstance(n, int) and 1 <= n <= len(hits) and text and n not in says:
             says[n] = text

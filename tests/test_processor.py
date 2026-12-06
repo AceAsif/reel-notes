@@ -267,7 +267,7 @@ def test_ask_groups_answer_by_note_with_open_actions(notes, monkeypatch):
         def json(self):     # qwen3 thinking text before the JSON is stripped
             return {"response": '<think>hmm</think>{"notes": [{"note": 2, "says": "Strix tests apps."},'
                                 ' {"note": 1, "says": "Use claude-mem."}, {"note": 9, "says": "bad"},'
-                                ' {"note": 3, "says": ""}]}'}
+                                ' {"note": 3, "says": ""}, "odd"]}'}
     def post(url, json, timeout):
         seen.update(prompt=json["prompt"], timeout=timeout)
         return Resp()

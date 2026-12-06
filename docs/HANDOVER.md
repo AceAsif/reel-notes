@@ -260,7 +260,7 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
 - Speed: "listen" (Whisper on the CPU) is the biggest step, about 11 to 37 s of 30 to 61 s per reel.
   OCR is only 2 to 9 s. Test Whisper on the GPU (`WHISPER_DEVICE` with a fallback to CPU).
   It shares the graphics card with Ollama, so measure first. 🟡
-- After 2 weeks of `/usage`: hide the commands nobody uses. Candidates: `/ask` (chat does the same),
+- After 2 weeks of `/usage`: hide the commands nobody uses. Candidates: `/ask`,
   `/high` `/normal` `/low`, `/tags`, `/retag`, `/renametag`, `/file`, `/update`. Decide from the counts.
 - (Done) Skip junk resources that are file names (.xlsx).
 - Show `/health` in the weekly review. 🟢
