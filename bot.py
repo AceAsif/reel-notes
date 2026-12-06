@@ -1074,6 +1074,14 @@ async def add(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(ADD_USAGE)
 
 
+ASK_MESSAGES = {
+    "no_notes": "🔍 No matching notes found.\nTry /search with a single word, e.g. /search strix",
+    "not_found": "🔍 Your notes don't answer that.\nTry /search to see the closest notes.",
+    "ai_off": "⚠️ The local AI is off or too slow right now, so I can't write an answer.\n"
+              "Check that Ollama is running, then try again. /search still works.",
+}
+
+
 async def ask(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/ask which tools help Claude remember things?  → answer from your notes."""
     if not is_allowed(update):
@@ -1086,20 +1094,27 @@ async def ask(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     status = await update.message.reply_text("🤔 Looking through your notes...")
     try:
-        answer, sources = await asyncio.to_thread(processor.answer_question, question)
+        result, groups = await asyncio.to_thread(processor.answer_question, question)
     except Exception as exc:
         await status.edit_text(f"❌ Something went wrong: {exc}")
         return
-    if not sources:
-        await status.edit_text(f"🔍 {answer}\nTry /search with a single word, e.g. /search strix")
+    if result != "ok":
+        await status.edit_text(ASK_MESSAGES[result])
         return
-    context.user_data["last_results"] = [str(p) for p in sources]
-    lines = [f"💡 {answer}", "", "📚 Based on these notes (check them, AI can be wrong):"]
-    for n, path in enumerate(sources, start=1):
-        title = path.read_text(encoding="utf-8").splitlines()[0].lstrip("# ").strip()
-        lines.append(f"{n}. {title}  ({path.name[:10]})")
-    lines += ["", "Open one with /note 1"]
-    await status.edit_text("\n".join(lines)[:4000])
+    # Open N reuses the /search button, so it needs the same list
+    context.user_data["last_results"] = [str(g["path"]) for g in groups]
+    lines = ["💡 What your notes say (check them, AI can be wrong):"]
+    for n, g in enumerate(groups, start=1):
+        lines += ["", f"{n}. {g['title']}  ({g['date']})", g["says"]]
+        lines += ["   To do:"] + [f"   • {a}" for a in g["actions"]] if g["actions"] else []
+    buttons = InlineKeyboardMarkup([[InlineKeyboardButton(f"Open {n}", callback_data=f"srch:open:{n}")
+                                     for n in range(1, len(groups) + 1)]])
+    parts = processor.split_messages(lines)
+    await status.edit_text(parts[0], disable_web_page_preview=True,
+                           reply_markup=buttons if len(parts) == 1 else None)
+    for i, part in enumerate(parts[1:], start=2):
+        await update.message.reply_text(part, disable_web_page_preview=True,
+                                        reply_markup=buttons if i == len(parts) else None)
 
 
 # ---- chat mode ----------------------------------------------------------------

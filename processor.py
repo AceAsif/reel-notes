@@ -169,7 +169,8 @@ def strip_thinking(text: str) -> str:
     return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
 
 
-def ask_ollama_json(prompt: str, schema: dict | None = None, tries: int = 2) -> dict:
+def ask_ollama_json(prompt: str, schema: dict | None = None, tries: int = 2,
+                    timeout: int = 600) -> dict:
     """Send a prompt to the local Ollama model and get a JSON object back.
     `schema` (a JSON schema) makes Ollama force the right shape. An empty or broken
     answer is tried again; if it is still empty, {} is returned."""
@@ -190,7 +191,7 @@ def ask_ollama_json(prompt: str, schema: dict | None = None, tries: int = 2) -> 
                     "num_ctx": num_ctx,  # room for long transcripts + on-screen text
                 },
             },
-            timeout=600,
+            timeout=timeout,
         )
         resp.raise_for_status()
         try:
@@ -3147,18 +3148,23 @@ SHORT_TOPIC_WORDS = {"ai", "uv", "ml", "js", "ts", "c#", "ui", "ux", "db", "qa",
 ASK_PROMPT = """Answer my question using ONLY the notes below. They are my own notes
 from short videos I saved. Rules:
 - Use only facts written in these notes. Do not add outside knowledge.
-- If the notes don't answer the question, the answer must be exactly:
-  "I couldn't find that in your notes."
-- Keep it short (under 150 words) and in plain, simple English.
-- Copy tool names, commands and links exactly as they are written in the notes.
-Return ONLY a JSON object: {"answer": "...", "sources": [numbers of the notes you used]}
+- For each note that helps answer the question, say in 1 or 2 short sentences what that
+  note says about it. Leave out notes that say nothing about it.
+- If no note answers the question, return an empty list.
+- Plain, simple English. Copy tool names, commands and links exactly as they are written.
+Return ONLY a JSON object: {"notes": [{"note": <note number>, "says": "..."}]}
 
 QUESTION: <<QUESTION>>
 
 NOTES:
 <<NOTES>>
 """
-NOT_FOUND = "I couldn't find that in your notes."
+ASK_SCHEMA = {"type": "object", "required": ["notes"], "properties": {"notes": {
+    "type": "array", "items": {"type": "object", "required": ["note", "says"], "properties": {
+        "note": {"type": "integer"}, "says": {"type": "string"}}}}}}
+ASK_MAX_NOTES = 4         # top search matches the AI reads
+ASK_NOTE_CHARS = 1500     # per note, so the prompt stays small and fast
+ASK_TIMEOUT = 180         # seconds; a slow AI gets a clear message, not a 10-minute wait
 
 
 def question_words(question: str) -> list[str]:
@@ -3177,24 +3183,38 @@ def relevant_notes(text: str, max_notes: int = 5) -> list[dict]:
     return hits
 
 
-def answer_question(question: str, max_notes: int = 5) -> tuple[str, list[Path]]:
-    """Answer from your notes. Returns (answer, notes it was based on).
-    If no note matches, the AI isn't asked at all (so it can't make something up)."""
-    hits = relevant_notes(question, max_notes)
+def answer_question(question: str, max_notes: int = ASK_MAX_NOTES) -> tuple[str, list[dict]]:
+    """/ask: the /search matches, then the AI says what each note says about the question.
+    Returns (status, groups). status: "ok", "no_notes" (nothing passed the search cutoff, AI not
+    asked), "not_found" (the notes don't answer it) or "ai_off" (Ollama down or too slow).
+    A group: path, title, date, says, actions (that note's open to-dos)."""
+    hits, meaning = ranked_search(question, max_notes)
     if not hits:
-        return NOT_FOUND, []
-    blocks = [f"[Note {n}] {note_summary_text(h['path'])[:2500]}"
+        return "no_notes", []
+    if not meaning:                      # the embedding call failed, so Ollama is down
+        return "ai_off", []
+    blocks = [f"[Note {n}] {note_summary_text(h['path'])[:ASK_NOTE_CHARS]}"
               for n, h in enumerate(hits, start=1)]
     prompt = (ASK_PROMPT.replace("<<QUESTION>>", question.strip())
                         .replace("<<NOTES>>", "\n\n".join(blocks)))
-    reply = ask_ollama_json(prompt)
-    answer = str(reply.get("answer", "")).strip() or NOT_FOUND
-    if answer == NOT_FOUND:
-        return NOT_FOUND, []
-    numbers = [n for n in reply.get("sources", []) if isinstance(n, int) and 1 <= n <= len(hits)]
-    # If the AI didn't say which notes it used, show all the notes it was given
-    used = [hits[n - 1]["path"] for n in dict.fromkeys(numbers)] or [h["path"] for h in hits]
-    return answer, used
+    try:
+        reply = ask_ollama_json(prompt, ASK_SCHEMA, timeout=ASK_TIMEOUT)
+    except requests.RequestException as exc:
+        _log_notes(f"/ask: AI failed: {exc!r}")
+        return "ai_off", []
+    says = {}
+    for item in reply.get("notes") or []:
+        n, text = item.get("note"), strip_thinking(str(item.get("says", "")))
+        if isinstance(n, int) and 1 <= n <= len(hits) and text and n not in says:
+            says[n] = text
+    if not says:
+        return "not_found", []
+    todo = open_actions()
+    groups = [{"path": h["path"], "title": h["title"], "date": h["date"], "says": says[n],
+               "actions": [PRIORITY_ICON[a["priority"]] + a["action"] for a in todo
+                           if a["path"] == h["path"]]}
+              for n, h in enumerate(hits, start=1) if n in says]
+    return "ok", groups
 
 
 # ---- reminders ------------------------------------------------------------

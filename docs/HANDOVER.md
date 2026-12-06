@@ -126,7 +126,7 @@ reminders still work (`legacy_action_id`).
   `/low`, `/due` (dates), `/remind` (+ `/reminders`, `/unremind`; natural-language dates via
   `parse_when`), `/nudge`.
 - **Find:** `/search`, `/notes`, `/note`, `/file`, `/tags`, `/tag`, `/retag`, `/renametag`.
-- **Ask:** `/ask` (answers from notes only, lists sources), plain-text **chat mode** with
+- **Ask:** `/ask` (meaning search like /search, then a short answer per note with its open to-dos and an Open button; notes only), plain-text **chat mode** with
   follow-ups (`is_follow_up`, last 6 turns, `/newchat` resets).
 - **Reflect:** `/stats` (weekly), `/month`, `/remember` (spaced-repetition style resurfacing).
 - **Plans:** `/plan 2`, `/plan 1 3 5`, `/plan #tag` build an ART-format prompt for Claude
