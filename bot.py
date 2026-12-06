@@ -1,5 +1,6 @@
 """Telegram bot: send it a reel video, get back a note with action items."""
 import asyncio
+import contextlib
 import datetime
 import os
 import re
@@ -109,7 +110,7 @@ async def send_note_reply(status, data: dict, note_path: Path) -> None:
     if reply is None or not processor.notes_ready():
         return
     try:
-        action = processor.save_one_candidate(exclude=note_path)
+        action = await asyncio.to_thread(processor.save_one_candidate, exclude=note_path)
         if action:
             aid = processor.action_id(action)
             await reply(
@@ -140,6 +141,36 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+# ---- One video at a time -----------------------------------------------------
+# Messages are handled at the same time (concurrent updates), so /todo, /done and buttons
+# answer while a video is processing. Whisper and Ollama need the whole PC, so videos,
+# screenshots and /redo still run one at a time: the next one waits in line.
+_video_lock = asyncio.Lock()
+_video_waiting = 0
+
+
+@contextlib.asynccontextmanager
+async def video_turn(status, text: str):
+    """Wait for the jobs before this one. While it waits, the status message shows its
+    place in line; when its turn comes, the status shows `text` again."""
+    global _video_waiting
+    queued = _video_lock.locked() or _video_waiting > 0
+    _video_waiting += 1
+    try:
+        if queued:
+            await status.edit_text(f"Queued (position {_video_waiting}) ⏳ "
+                                   "I'll start when the one before it is done.")
+        await _video_lock.acquire()
+    finally:
+        _video_waiting -= 1
+    try:
+        if queued:
+            await status.edit_text(text)
+        yield
+    finally:
+        _video_lock.release()
+
+
 async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_allowed(update):
         return
@@ -154,15 +185,17 @@ async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if link and await already_saved(msg, link.group(0)):
         return
 
-    status = await msg.reply_text("Got it ⏳ Processing... this can take a minute or two.")
+    text = "Got it ⏳ Processing... this can take a minute or two."
+    status = await msg.reply_text(text)
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            video_path = Path(tmp) / "reel.mp4"
-            await download(media, video_path)
-            # Heavy work runs in a thread so the bot stays responsive
-            note_path, data = await asyncio.to_thread(
-                processor.process_videos, [video_path],
-                link.group(0) if link else "", msg.caption or "")
+        async with video_turn(status, text):
+            with tempfile.TemporaryDirectory() as tmp:
+                video_path = Path(tmp) / "reel.mp4"
+                await download(media, video_path)
+                # Heavy work runs in a thread so the bot stays responsive
+                note_path, data = await asyncio.to_thread(
+                    processor.process_videos, [video_path],
+                    link.group(0) if link else "", msg.caption or "")
     except Exception as exc:  # show the error so you can fix it
         await status.edit_text(f"❌ Something went wrong: {exc}")
         return
@@ -222,18 +255,20 @@ async def process_screenshots(msgs: list) -> None:
     if link and await already_saved(first, source):
         return
     count = f"{len(msgs)} screenshots" if len(msgs) > 1 else "screenshot"
-    status = await first.reply_text(f"Got the {count} 📸 Reading the text... this takes about a minute.")
+    text = f"Got the {count} 📸 Reading the text... this takes about a minute."
+    status = await first.reply_text(text)
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            paths = []
-            for i, m in enumerate(msgs, start=1):
-                media = m.photo[-1] if m.photo else m.document   # biggest photo size
-                ext = Path(getattr(media, "file_name", "") or "x.jpg").suffix or ".jpg"
-                path = Path(tmp) / f"shot{i}{ext.lower()}"
-                await download(media, path)
-                paths.append(path)
-            note_path, data = await asyncio.to_thread(
-                processor.process_videos, paths, source, caption, check_screenshots=True)
+        async with video_turn(status, text):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for i, m in enumerate(msgs, start=1):
+                    media = m.photo[-1] if m.photo else m.document   # biggest photo size
+                    ext = Path(getattr(media, "file_name", "") or "x.jpg").suffix or ".jpg"
+                    path = Path(tmp) / f"shot{i}{ext.lower()}"
+                    await download(media, path)
+                    paths.append(path)
+                note_path, data = await asyncio.to_thread(
+                    processor.process_videos, paths, source, caption, check_screenshots=True)
     except Exception as exc:
         await status.edit_text(f"❌ Something went wrong: {exc}")
         return
@@ -377,25 +412,26 @@ async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 async def note_from_link(status, url: str) -> Path | None:
     """Download + process a link, editing the status message as it goes."""
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            started = time.perf_counter()
-            videos, caption, creator = await asyncio.to_thread(
-                processor.download_media, url, Path(tmp))
-            download_seconds = time.perf_counter() - started
-            if len(videos) > 1:
-                photos = sum(v.suffix.lower() in processor.IMAGE_EXTS for v in videos)
-                kinds = processor.slide_summary(
-                    {"video_count": len(videos) - photos, "photo_count": photos})
-                await status.edit_text(
-                    f"Found {kinds} in this post ⏳ Processing all of them "
-                    f"(about {len(videos) - photos + 1} min)...")
-            else:
-                await status.edit_text("Downloaded ⏳ Processing...")
-            note_path, data = await asyncio.to_thread(
-                processor.process_videos, videos, url, caption, creator)
-            if data.get("timings") is not None:      # show the download time too
-                data["timings"] = {"download": download_seconds, **data["timings"]}
-                processor.log_timing(f"download only, {url}", {"download": download_seconds})
+        async with video_turn(status, "Your turn ⏳ Downloading..."):
+            with tempfile.TemporaryDirectory() as tmp:
+                started = time.perf_counter()
+                videos, caption, creator = await asyncio.to_thread(
+                    processor.download_media, url, Path(tmp))
+                download_seconds = time.perf_counter() - started
+                if len(videos) > 1:
+                    photos = sum(v.suffix.lower() in processor.IMAGE_EXTS for v in videos)
+                    kinds = processor.slide_summary(
+                        {"video_count": len(videos) - photos, "photo_count": photos})
+                    await status.edit_text(
+                        f"Found {kinds} in this post ⏳ Processing all of them "
+                        f"(about {len(videos) - photos + 1} min)...")
+                else:
+                    await status.edit_text("Downloaded ⏳ Processing...")
+                note_path, data = await asyncio.to_thread(
+                    processor.process_videos, videos, url, caption, creator)
+                if data.get("timings") is not None:      # show the download time too
+                    data["timings"] = {"download": download_seconds, **data["timings"]}
+                    processor.log_timing(f"download only, {url}", {"download": download_seconds})
     except (threads_link.ThreadsError, processor.VideoNotSaved) as exc:   # message is ready
         await status.edit_text(str(exc))
         return None
@@ -480,9 +516,11 @@ async def redo_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.edit_message_text("That note is gone. Run /redo again.")
         return
     if query.data == "redo:fast":
-        await query.edit_message_text("⚡ Making the note again from its saved text ⏳ (no download)")
+        text = "⚡ Making the note again from its saved text ⏳ (no download)"
+        await query.edit_message_text(text)
         try:
-            new_path, data = await asyncio.to_thread(processor.redo_from_saved, path)
+            async with video_turn(query.message, text):
+                new_path, data = await asyncio.to_thread(processor.redo_from_saved, path)
         except processor.RedoNotPossible as exc:
             await query.edit_message_text(str(exc))
             return
@@ -498,7 +536,7 @@ async def redo_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     new_note = await note_from_link(query.message, url)
     old.replace(path)                       # the old file back in its place
     if new_note:                            # same file name: the new text replaces the old
-        processor.replace_note(path, path.read_text(encoding="utf-8"), new_note)
+        await asyncio.to_thread(processor.replace_note, path, path.read_text(encoding="utf-8"), new_note)
 
 
 # ---- /health and yt-dlp updates ----------------------------------------------
@@ -782,7 +820,7 @@ async def change_priority(update: Update, context: ContextTypes.DEFAULT_TYPE,
         await update.message.reply_text(
             f"Usage: /{level} 3  or  /{level} 1 4  (numbers come from /todo)")
         return
-    changed = processor.set_priority(shown_numbers(context, numbers), level)
+    changed = await asyncio.to_thread(processor.set_priority, shown_numbers(context, numbers), level)
     if not changed:
         await update.message.reply_text("No matching numbers. Send /todo to see the list.")
         return
@@ -820,7 +858,7 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                                         "/due 3 in 5 days. Remove it: /due 3 off")
         return
     if when.lower() in ("off", "none", "clear", "remove"):
-        changed = processor.set_due(shown_numbers(context, numbers), None)
+        changed = await asyncio.to_thread(processor.set_due, shown_numbers(context, numbers), None)
         msg = "🗑 Removed the due date from:" if changed else "No action with that number."
     else:
         day = processor.parse_due(when)
@@ -829,7 +867,7 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 f"I don't understand “{when}” (or it's in the past). Try: friday, tomorrow, "
                 "next week, in 3 days, 20/11, 2026-11-20")
             return
-        changed = processor.set_due(shown_numbers(context, numbers), day)
+        changed = await asyncio.to_thread(processor.set_due, shown_numbers(context, numbers), day)
         msg = f"📅 Due {processor.due_label(day)[2:]}:" if changed else "No action with that number."
     lines = [msg] + [f"• {t}" for t in changed]
     if changed:
@@ -1448,7 +1486,7 @@ async def renametag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "Usage: /renametag old new   e.g. /renametag claudie claude\n"
             "If notes already use the new tag, the two are merged.")
         return
-    count = processor.rename_tag(args[0], args[1])
+    count = await asyncio.to_thread(processor.rename_tag, args[0], args[1])
     old, new = args[0].lstrip("#").lower(), args[1].lstrip("#").lower()
     if count == 0:
         await update.message.reply_text(f"🏷 No notes tagged #{old}. See all tags with /tags")
@@ -1635,7 +1673,7 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
         await send_action_prompt(query.message, action)
         return
     await asyncio.to_thread(processor.complete_actions, [number], "x" if what == "done" else "-")
-    processor.remove_reminder(aid)          # no reminder needed for a finished action
+    await asyncio.to_thread(processor.remove_reminder, aid)   # no reminder needed for a finished action
     left = len(processor.open_actions())
     verb = "✅ Done" if what == "done" else "⏭ Skipped"
     await query.edit_message_text(f"{verb}: {action['action']}\n\n{left} open items left. "
@@ -1670,7 +1708,7 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
     reminder = next((r for r in processor.load_reminders() if r["action_id"] == aid), None)
     if reminder is None:
         return                                  # cancelled with /unremind
-    processor.remove_reminder(aid)
+    await asyncio.to_thread(processor.remove_reminder, aid)
     found = processor.find_action(aid)
     if found is None:
         if processor.action_finished(reminder["text"]):
@@ -1717,7 +1755,7 @@ async def remind(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if when <= now:
         await update.message.reply_text("That time has already passed. Pick a future time.")
         return
-    reminder = processor.add_reminder(actions[n - 1], when)
+    reminder = await asyncio.to_thread(processor.add_reminder, actions[n - 1], when)
     for job in context.job_queue.get_jobs_by_name(f"remind:{reminder['action_id']}"):
         job.schedule_removal()                  # replace an older reminder for this action
     schedule_reminder(context.job_queue, reminder, update.effective_chat.id)
@@ -1756,7 +1794,7 @@ async def unremind(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("Usage: /unremind 1  (numbers come from /reminders)")
         return
     r = items[int(nums[0]) - 1]
-    processor.remove_reminder(r["action_id"])
+    await asyncio.to_thread(processor.remove_reminder, r["action_id"])
     for job in context.job_queue.get_jobs_by_name(f"remind:{r['action_id']}"):
         job.schedule_removal()
     await update.message.reply_text(f"🔕 Reminder cancelled: {r['text']}")
@@ -1775,7 +1813,7 @@ async def reminder_button_pressed(update: Update, context: ContextTypes.DEFAULT_
         return
     _, action = found
     when = processor.parse_when("tomorrow", datetime.datetime.now(TIMEZONE))
-    reminder = processor.add_reminder(action, when)
+    reminder = await asyncio.to_thread(processor.add_reminder, action, when)
     schedule_reminder(context.job_queue, reminder, query.message.chat_id)
     await query.edit_message_text(f"⏰ OK, I'll remind you again on {when_text(when)}:\n"
                                   f"{action['action']}")
@@ -2103,7 +2141,7 @@ async def count_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     the command is counted; the text of your messages is never saved."""
     try:
         if is_allowed(update) and update.message and update.message.text:
-            processor.count_usage(usage_name(update.message.text))
+            await asyncio.to_thread(processor.count_usage, usage_name(update.message.text))
     except Exception as err:                       # counting must never break a command
         print(f"usage count failed: {err!r}")
 
@@ -2142,6 +2180,7 @@ def build_app() -> Application:
     app = (Application.builder().token(TOKEN)
            .connect_timeout(20).read_timeout(60).write_timeout(60)
            .media_write_timeout(120).pool_timeout(20)
+           .concurrent_updates(True)   # light commands answer while a video is processing
            .build())
     app.add_error_handler(on_error)
     app.add_handler(TypeHandler(Update, setup_lock), group=-3)
