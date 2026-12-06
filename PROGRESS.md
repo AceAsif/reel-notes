@@ -1,5 +1,5 @@
 # Progress - light commands answer while a video is processing
-Branch: feature/concurrent-updates (from main, after #64). Status: in progress.
+Branch: feature/concurrent-updates (from main, after #64). Status: done, PR open, not merged.
 
 ## Done
 - bot: `concurrent_updates(True)` in build_app, so /todo, /done, /search, /ask, ticks and
@@ -27,5 +27,8 @@ Branch: feature/concurrent-updates (from main, after #64). Status: in progress.
 - Known, not fixed: a full /redo hides the note (.redo) while it waits in the queue too.
   A full search-index rebuild (after an embed model change) holds the write lock.
 
+- Chat simulator with the real local model: 24 PASS, 0 FAIL.
+
 ## Next step
-- Chat simulator, push, PR.
+- Owner: merge, then restart the bot from the tray.
+- Try it: send a reel link, then /todo straight away; send a second link and see "Queued".
