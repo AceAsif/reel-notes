@@ -44,6 +44,7 @@ def test_all_scenarios_pass_with_a_well_behaved_model(mocked_ai, capsys):
 
 
 def test_sandbox_never_touches_real_paths_and_puts_them_back(mocked_ai):
+    assert "SEARCH_INDEX_FILE" in chat_sim.STATE_FILES      # meaning search must not write the real index
     before = {n: getattr(p, n) for n in ("NOTES_DIR", "PENDING_DIR", *chat_sim.STATE_FILES)}
     r = chat_sim.run_scenario({"message": "I finished the Hallmark task", "intent": "done",
                                "expect": "Ticked", "press": "✅ Yes, tick it"})

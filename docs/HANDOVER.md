@@ -126,7 +126,7 @@ reminders still work (`legacy_action_id`).
   `/low`, `/due` (dates), `/remind` (+ `/reminders`, `/unremind`; natural-language dates via
   `parse_when`), `/nudge`.
 - **Find:** `/search`, `/notes`, `/note`, `/file`, `/tags`, `/tag`, `/retag`, `/renametag`.
-- **Ask:** `/ask` (answers from notes only, lists sources), plain-text **chat mode** with
+- **Ask:** `/ask` (meaning search like /search, then a short answer per note with its open to-dos and an Open button; notes only), plain-text **chat mode** with
   follow-ups (`is_follow_up`, last 6 turns, `/newchat` resets).
 - **Reflect:** `/stats` (weekly), `/month`, `/remember` (spaced-repetition style resurfacing).
 - **Plans:** `/plan 2`, `/plan 1 3 5`, `/plan #tag` build an ART-format prompt for Claude
@@ -260,7 +260,7 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
 - Speed: "listen" (Whisper on the CPU) is the biggest step, about 11 to 37 s of 30 to 61 s per reel.
   OCR is only 2 to 9 s. Test Whisper on the GPU (`WHISPER_DEVICE` with a fallback to CPU).
   It shares the graphics card with Ollama, so measure first. 🟡
-- After 2 weeks of `/usage`: hide the commands nobody uses. Candidates: `/ask` (chat does the same),
+- After 2 weeks of `/usage`: hide the commands nobody uses. Candidates: `/ask`,
   `/high` `/normal` `/low`, `/tags`, `/retag`, `/renametag`, `/file`, `/update`. Decide from the counts.
 - (Done) Skip junk resources that are file names (.xlsx).
 - Show `/health` in the weekly review. 🟢

@@ -244,40 +244,65 @@ def test_question_words_drop_filler():
         ["tools", "help", "claude", "remember", "things"]
 
 
+def hits(*paths):
+    return [{"path": x, "title": x.read_text(encoding="utf-8").splitlines()[0][2:],
+             "date": x.name[:10]} for x in paths]
+
+
 def test_ask_no_matching_notes_skips_ai(notes, monkeypatch):
     make_note(title="Strix Security")
-    monkeypatch.setattr(p, "ask_ollama_json", lambda pr: pytest.fail("AI should not be asked"))
-    assert p.answer_question("how do I bake bread?") == (p.NOT_FOUND, [])
+    monkeypatch.setattr(p, "ranked_search", lambda q, limit: ([], True))   # nothing passed the cutoff
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: pytest.fail("AI should not be asked"))
+    assert p.answer_question("how do I bake bread?") == ("no_notes", [])
 
 
-def test_ask_uses_matching_notes_and_sources(notes, monkeypatch):
-    a = make_note(title="Claude Memory Plugin", source="https://x/a")
-    make_note(title="Strix Security", source="https://x/b")
+def test_ask_groups_answer_by_note_with_open_actions(notes, monkeypatch):
+    a = make_note(title="Claude Memory Plugin", source="https://x/a", actions=["Install claude-mem"])
+    b = make_note(title="Strix Security", source="https://x/b", actions=["Run strix"])
+    c = make_note(title="Cooking", source="https://x/c")
+    monkeypatch.setattr(p, "ranked_search", lambda q, limit: (hits(a, b, c), True))
     seen = {}
-    def fake_ai(prompt, schema=None):
-        seen["prompt"] = prompt
-        return {"answer": "Use Claude mem.", "sources": [1, 99]}   # 99 is invalid
-    monkeypatch.setattr(p, "ask_ollama_json", fake_ai)
-    answer, sources = p.answer_question("Which plugin gives Claude memory?")
-    assert answer == "Use Claude mem." and sources == [a]
-    assert "Claude Memory Plugin" in seen["prompt"] and "## Transcript" not in seen["prompt"]
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self):     # qwen3 thinking text before the JSON is stripped
+            return {"response": '<think>hmm</think>{"notes": [{"note": 2, "says": "Strix tests apps."},'
+                                ' {"note": 1, "says": "Use claude-mem."}, {"note": 9, "says": "bad"},'
+                                ' {"note": 3, "says": ""}, "odd"]}'}
+    def post(url, json, timeout):
+        seen.update(prompt=json["prompt"], timeout=timeout)
+        return Resp()
+    monkeypatch.setattr(p.requests, "post", post)
+    status, groups = p.answer_question("Which tools help Claude?")
+    assert status == "ok" and [g["path"] for g in groups] == [a, b]     # search order, empty/bad dropped
+    assert groups[0]["says"] == "Use claude-mem." and groups[0]["title"] == "Claude Memory Plugin"
+    assert groups[0]["date"] == a.name[:10]
+    assert [x.endswith("Install claude-mem") for x in groups[0]["actions"]] == [True]
+    assert [x.endswith("Run strix") for x in groups[1]["actions"]] == [True]
+    assert "## Transcript" not in seen["prompt"] and seen["timeout"] == p.ASK_TIMEOUT
 
 
-def test_ask_ai_says_not_found(notes, monkeypatch):
-    make_note(title="Claude Memory Plugin")
-    monkeypatch.setattr(p, "ask_ollama_json", lambda pr: {"answer": p.NOT_FOUND, "sources": []})
-    assert p.answer_question("claude pricing?") == (p.NOT_FOUND, [])
-
-
-def test_ask_drops_weak_matches(notes, monkeypatch):
-    strong = make_note(title="Claude Memory Plugin Claude Memory", source="https://x/a")
-    make_note(title="Cooking", source="https://x/b", tags=["food"],
-              key_points=["memory of grandma's food"])
+def test_ask_keeps_note_text_short(notes, monkeypatch):
+    a = make_note(title="Long", summary="word " * 2000)
+    monkeypatch.setattr(p, "ranked_search", lambda q, limit: (hits(a), True))
     seen = {}
-    monkeypatch.setattr(p, "ask_ollama_json",
-                        lambda pr: seen.setdefault("p", pr) and {"answer": "x", "sources": []})
-    p.answer_question("claude memory plugin")
-    assert "Claude Memory Plugin" in seen["p"] and "Cooking" not in seen["p"]
+    monkeypatch.setattr(p, "ask_ollama_json", lambda pr, *a, **k: seen.setdefault("p", pr) and {"notes": []})
+    assert p.answer_question("long?") == ("not_found", [])            # notes don't answer it
+    assert len(seen["p"]) < len(p.ASK_PROMPT) + p.ASK_NOTE_CHARS + 100
+
+
+def test_ask_ai_down_or_slow(notes, monkeypatch):
+    a = make_note(title="Claude Memory Plugin")
+    monkeypatch.setattr(p, "ranked_search", lambda q, limit: (hits(a), True))
+    def slow(*a, **k): raise p.requests.Timeout("too slow")
+    monkeypatch.setattr(p, "ask_ollama_json", slow)
+    assert p.answer_question("claude memory?") == ("ai_off", [])
+
+
+def test_ask_ollama_off_skips_ai(notes, monkeypatch):
+    a = make_note(title="Claude Memory Plugin")
+    monkeypatch.setattr(p, "ranked_search", lambda q, limit: (hits(a), False))   # embedding failed
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: pytest.fail("AI should not be asked"))
+    assert p.answer_question("claude memory?") == ("ai_off", [])
 
 
 # ---- reminders ----------------------------------------------------------------

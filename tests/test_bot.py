@@ -1075,3 +1075,54 @@ def test_yes_delete_names_the_note_and_gone_only_when_gone(tmp_path, monkeypatch
     press({})
     assert edited == ["🗑️ Deleted: My Tip. /undelete brings it back.",
                       "That note is gone already. Run /notes again.", "Please send /delete again."]
+
+
+# ---- /ask: grouped answer, Open buttons, split -------------------------------------------
+
+def run_ask(monkeypatch, result):
+    monkeypatch.setattr(bot.processor, "answer_question", lambda q: result)
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    sent = []
+    async def edit_text(t, **kw): sent.append((t, kw.get("reply_markup")))
+    async def reply_text(t, **kw):
+        if t.startswith("🤔"):
+            return types.SimpleNamespace(edit_text=edit_text)
+        sent.append((t, kw.get("reply_markup")))
+    upd = types.SimpleNamespace(message=types.SimpleNamespace(reply_text=reply_text),
+                                effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    ctx = types.SimpleNamespace(args=["which", "tools?"], user_data={})
+    asyncio.run(bot.ask(upd, ctx))
+    return sent, ctx
+
+
+def group(path, says="It says this.", actions=("Install it",)):
+    return {"path": path, "title": "Claude Memory", "date": "2026-11-13", "says": says,
+            "actions": list(actions)}
+
+
+def test_ask_shows_groups_actions_and_open_buttons(tmp_path, monkeypatch):
+    a, b = tmp_path / "a.md", tmp_path / "b.md"
+    sent, ctx = run_ask(monkeypatch, ("ok", [group(a), group(b, actions=())]))
+    assert len(sent) == 1
+    text, buttons = sent[0]
+    assert "1. Claude Memory  (2026-11-13)\nIt says this.\n   To do:\n   • Install it" in text
+    assert "2. Claude Memory" in text and text.count("To do:") == 1
+    assert [x.callback_data for x in buttons.inline_keyboard[0]] == ["srch:open:1", "srch:open:2"]
+    assert ctx.user_data["last_results"] == [str(a), str(b)]    # what the Open buttons read
+
+
+@pytest.mark.parametrize("status", ["no_notes", "not_found", "ai_off"])
+def test_ask_no_answer_messages(monkeypatch, status):
+    sent, ctx = run_ask(monkeypatch, (status, []))
+    assert sent == [(bot.ASK_MESSAGES[status], None)] and "last_results" not in ctx.user_data
+    assert "No matching notes found" in bot.ASK_MESSAGES["no_notes"]
+    assert "Ollama" in bot.ASK_MESSAGES["ai_off"]
+
+
+def test_ask_long_reply_is_split_and_buttons_go_last(tmp_path, monkeypatch):
+    groups = [group(tmp_path / f"{n}.md", says="x" * 1500) for n in range(4)]
+    sent, _ = run_ask(monkeypatch, ("ok", groups))
+    assert len(sent) > 1 and all(len(t) <= 4000 for t, _ in sent)
+    assert [m is not None for _, m in sent] == [False] * (len(sent) - 1) + [True]
+    assert sum(t.count("x" * 1500) for t, _ in sent) == 4                    # nothing lost
