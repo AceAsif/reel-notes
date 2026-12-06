@@ -1660,13 +1660,14 @@ def old_actions_part(old: list[dict]) -> tuple[list[str], list[list]]:
 def brief_extra(exclude: str) -> tuple[str, InlineKeyboardMarkup | None]:
     """The rest of the daily brief: one quick win and up to 3 old actions to skip."""
     lines, rows = [], []
-    win = processor.quick_win(exclude=exclude)
+    old = processor.old_actions(3)
+    win = processor.quick_win(exclude={exclude, *map(processor.action_id, old)})
     if win:
         lines += ["⚡ Quick win (a few minutes):", f"{processor.kind_icon(win['kind'])}{win['action']}"]
         if win["kind"] == "ai":
             rows.append([InlineKeyboardButton("🤖 Get prompt",
                                               callback_data=f"nudge:prompt:{processor.action_id(win)}")])
-    old_lines, old_rows = old_actions_part(processor.old_actions(3))
+    old_lines, old_rows = old_actions_part(old)
     return "\n".join(lines + old_lines).strip(), InlineKeyboardMarkup(rows + old_rows) if rows + old_rows else None
 
 
@@ -2106,10 +2107,11 @@ def done_week_text() -> str:
     return "\n".join(["", "", "🏆 Done this week:", *[f"• {d}" for d in done[:5]], *more])
 
 
-def focus_actions(actions: list[dict]) -> list[dict]:
+def focus_actions(actions: list[dict], old: list[dict] = ()) -> list[dict]:
     """Up to 3 actions for next week: 🔥 high first (at most 2), then a quick win,
-    then the next ones in /todo order."""
-    win = processor.quick_win()
+    then the next ones in /todo order. Not the old ones the review offers to skip."""
+    actions = [a for a in actions if a not in old]
+    win = processor.quick_win(exclude={processor.action_id(a) for a in old})
     picked = [a for a in actions if a["priority"] == "high"][:2]
     if win and win not in picked:
         picked.append(win)
@@ -2117,10 +2119,10 @@ def focus_actions(actions: list[dict]) -> list[dict]:
     return picked[:3]
 
 
-def focus_text() -> str:
+def focus_text(old: list[dict]) -> str:
     """The 3 actions to focus on, with their /todo numbers ('' if none are open)."""
     actions = processor.open_actions()
-    focus = focus_actions(actions)
+    focus = focus_actions(actions, old)
     if not focus:
         return ""
     lines = ["", "", "🎯 Focus next week:"]
@@ -2130,14 +2132,14 @@ def focus_text() -> str:
 
 
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
-    buttons = None
-    old_lines = []
+    old = []
     if processor.notes_ready():       # the review shows /todo numbers: remember them
         remember_todo(context.application.user_data[context.job.chat_id])
-        old_lines, rows = old_actions_part(processor.old_actions(5))
-        buttons = InlineKeyboardMarkup(rows) if rows else None
-    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text()
-              + "\n".join(old_lines) + cleanup_hint())
+        old = processor.old_actions(5)
+    old_lines, rows = old_actions_part(old)
+    buttons = InlineKeyboardMarkup(rows) if rows else None
+    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text(old)
+              + "\n".join(["", *old_lines]) + cleanup_hint())
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
     await context.bot.send_message(chat_id=context.job.chat_id, text=review[:4000], reply_markup=buttons)
 

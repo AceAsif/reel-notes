@@ -3200,13 +3200,13 @@ def action_age(action: dict, today: date | None = None) -> int | None:
         return None
 
 
-def quick_win(today: date | None = None, exclude: str = "") -> dict | None:
-    """One small action: short text, not a habit, no due date. One the AI can do comes
-    first, then the shortest. It changes day by day among the 5 best."""
+def quick_win(today: date | None = None, exclude=()) -> dict | None:
+    """One small action: short text, not a habit, no due date. One the AI can do if there
+    is one. It changes day by day among the 5 shortest."""
     wins = [a for a in open_actions() if a["kind"] != "habit" and not a["due"]
-            and len(a["action"]) <= QUICK_WIN_CHARS and action_id(a) != exclude]
-    wins.sort(key=lambda a: (a["kind"] != "ai", len(a["action"])))
-    return wins[(today or date.today()).toordinal() % len(wins[:5])] if wins else None
+            and len(a["action"]) <= QUICK_WIN_CHARS and action_id(a) not in exclude]
+    wins = sorted([a for a in wins if a["kind"] == "ai"] or wins, key=lambda a: len(a["action"]))[:5]
+    return wins[(today or date.today()).toordinal() % len(wins)] if wins else None
 
 
 def old_actions(limit: int, today: date | None = None) -> list[dict]:
