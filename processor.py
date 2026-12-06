@@ -2149,7 +2149,6 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
     for path in note_paths(NOTES_DIR):
         if read_tags(path):
             continue
-        lines = path.read_text(encoding="utf-8").splitlines()
         existing = [t for t, _ in all_tags()][:30]
         hint = ("Reuse these existing tags where they fit: " + ", ".join(existing)) if existing else ""
         prompt = (RETAG_PROMPT.replace("<<EXISTING>>", hint)
@@ -2157,15 +2156,17 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
         tags = clean_tags(ask_ollama_json(prompt).get("tags", []))
         if not tags:
             continue
-        existing_line = next((i for i, ln in enumerate(lines[:12]) if ln.startswith("- Tags:")), None)
-        if existing_line is not None:           # an empty '- Tags:' line: fill it in
-            lines[existing_line] = tags_line(tags)
-        else:                                   # after the other '- Key: value' header lines
-            i = 2
-            while i < len(lines) and lines[i].startswith("- "):
-                i += 1
-            lines.insert(i, tags_line(tags))
-        write_text_atomic(path, "\n".join(lines) + "\n")
+        with _write_lock:                       # read after the AI: a tick made meanwhile is kept
+            lines = path.read_text(encoding="utf-8").splitlines()
+            existing_line = next((i for i, ln in enumerate(lines[:12]) if ln.startswith("- Tags:")), None)
+            if existing_line is not None:       # an empty '- Tags:' line: fill it in
+                lines[existing_line] = tags_line(tags)
+            else:                               # after the other '- Key: value' header lines
+                i = 2
+                while i < len(lines) and lines[i].startswith("- "):
+                    i += 1
+                lines.insert(i, tags_line(tags))
+            write_text_atomic(path, "\n".join(lines) + "\n")
         title = lines[0].lstrip("# ").strip()
         done.append((title, tags))
     return done
@@ -4142,8 +4143,11 @@ def relink_note(path: Path) -> tuple[str, int, int]:
     dropped = end - start - len(kept)
     if found or dropped:
         new = [r["line"] if "line" in r else f"- {resource_line(r)}" for r in kept]   # a blank line stays blank
-        write_text_atomic(path, "\n".join(lines[:start] + new + lines[end:]) + "\n")
-        after_notes_change()                     # INDEX.md, DONE.md and the search index
+        with _write_lock:
+            if path.read_text(encoding="utf-8") != text:   # ticked while we looked up links: again
+                return relink_note(path)
+            write_text_atomic(path, "\n".join(lines[:start] + new + lines[end:]) + "\n")
+            after_notes_change()                 # INDEX.md, DONE.md and the search index
     return title, found, dropped
 
 

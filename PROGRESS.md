@@ -21,5 +21,11 @@ Branch: feature/concurrent-updates (from main, after #64). Status: in progress.
   is queued (never two at once), two threads counting at once lose nothing (without the lock
   it lost 23 of 40), a busy state file is read again and not moved aside. 833 passed.
 
+- Review fixes: /retag reads the note again under the lock after the AI call, so a tick made
+  meanwhile is kept (test added). /relink checks under the lock that the note did not change
+  during the link lookup; if it did, it runs again. 834 passed.
+- Known, not fixed: a full /redo hides the note (.redo) while it waits in the queue too.
+  A full search-index rebuild (after an embed model change) holds the write lock.
+
 ## Next step
-- Chat simulator, ponytail review, push, PR.
+- Chat simulator, push, PR.

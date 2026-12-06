@@ -86,6 +86,21 @@ def test_second_video_is_queued_not_run_at_the_same_time(monkeypatch):
     assert not bot._video_lock.locked() and bot._video_waiting == 0
 
 
+def test_retag_keeps_a_tick_made_while_the_ai_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(processor, "NOTES_DIR", tmp_path)
+    note = tmp_path / "2026-11-14_1200_x.md"
+    note.write_text("# X\n\n- Date: 2026-11-14 12:00\n\n## Action items\n- [ ] [open] Try it\n",
+                    encoding="utf-8")
+    def ai_while_done_ticks(prompt, **k):        # /done runs while the AI is thinking
+        note.write_text(note.read_text(encoding="utf-8").replace("[ ] [open]", "[x] [done]"),
+                        encoding="utf-8")
+        return {"tags": ["python"]}
+    monkeypatch.setattr(processor, "ask_ollama_json", ai_while_done_ticks)
+    processor.tag_untagged_notes()
+    text = note.read_text(encoding="utf-8")
+    assert "- Tags: #python" in text and "- [x] [done] Try it" in text
+
+
 def test_busy_state_file_is_read_again_not_moved_aside(monkeypatch):
     processor.save_state({"usage": {"todo": 3}})
     real_read, calls = Path.read_text, []
