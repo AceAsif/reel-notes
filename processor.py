@@ -7,6 +7,7 @@ Pipeline (all free, all local):
         -> markdown file in NOTES_DIR
 """
 import difflib
+import functools
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -1425,12 +1427,29 @@ def tidy_headings(text: str) -> str:
     return "\n".join(out) + tail
 
 
+# The bot answers several messages at the same time, so two threads can change the same
+# note or state file at once. Each change below reads, edits and writes under one lock,
+# so no change is lost. The search index has its own lock: a slow embed blocks only searches.
+_write_lock = threading.RLock()
+_index_lock = threading.Lock()
+
+
+def _locked(lock):
+    def wrap(fn):
+        @functools.wraps(fn)
+        def run(*args, **kwargs):
+            with lock:
+                return fn(*args, **kwargs)
+        return run
+    return wrap
+
+
 def write_text_atomic(path: Path, text: str) -> None:
     """Write to a temp file in the same folder, then swap it in, so a crash never leaves half a file."""
     guard_write(path)
     if path.suffix == ".md":
         text = tidy_headings(text)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")   # two threads never share one
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
@@ -1639,6 +1658,7 @@ def due_label(due: date | None, today: date | None = None) -> str:
     return f"📅 {due:%a %d %b}"
 
 
+@_locked(_write_lock)
 def set_due(numbers: list[int], due: date | None) -> list[str]:
     """Set (or clear, with due=None) the due date of actions by their /todo number."""
     actions = open_actions()
@@ -1672,6 +1692,7 @@ def dated_actions(today: date | None = None) -> tuple[list, list]:
     return overdue, coming
 
 
+@_locked(_write_lock)
 def set_priority(numbers: list[int], level: str) -> list[str]:
     """Change the priority of actions by their /todo number."""
     actions = open_actions()
@@ -1687,6 +1708,7 @@ def tags_line(tags: list[str]) -> str:
     return "- Tags: " + " ".join(f"#{t}" for t in tags)
 
 
+@_locked(_write_lock)
 def rename_tag(old: str, new: str) -> int:
     """Rename a tag in every note (e.g. 'claudie' -> 'claude').
     If a note already has the new tag, the two are merged. Returns notes changed."""
@@ -1747,6 +1769,7 @@ def _free_name(folder: Path, name: str) -> Path:
     return path
 
 
+@_locked(_write_lock)
 def write_note_file(name: str, text: str, keep_existing: bool = True) -> Path:
     """Write a note into the notes folder. If that folder can't be used, write it into
     the pending folder on this PC instead (and say so in bot.log). Returns the file.
@@ -1775,6 +1798,7 @@ def is_pending(path: Path) -> bool:
     return Path(path).parent.resolve() == PENDING_DIR.resolve()
 
 
+@_locked(_write_lock)
 def sync_pending() -> int:
     """Move the pending notes into the notes folder, once that folder is back.
     Returns how many were moved. A note is copied, checked, and only then deleted from the
@@ -2003,6 +2027,7 @@ def fix_names(text: str, fixes: list[dict] | None = None) -> str:
     return text
 
 
+@_locked(_write_lock)
 def add_name_fix(wrong: str, right: str) -> None:
     """/fixname: keep the pair in name_fixes.local.json (a newer pair for the same word wins)."""
     try:
@@ -2013,6 +2038,7 @@ def add_name_fix(wrong: str, right: str) -> None:
     write_json_atomic(NAME_FIXES_LOCAL_FILE, {"fixes": fixes + [{"wrong": wrong, "right": right}]})
 
 
+@_locked(_write_lock)
 def apply_name_fix(path: Path, wrong: str, right: str) -> int:
     """Swap a wrong name for the right one everywhere in one note. Returns how many were swapped."""
     text = path.read_text(encoding="utf-8")
@@ -2210,6 +2236,7 @@ def embed(texts: list[str], prefix: str) -> list[list[float]]:
     return r.json()["embeddings"]
 
 
+@_locked(_index_lock)
 def sync_search_index() -> dict:
     """Load the index, embed new or changed notes, drop deleted ones. Saves only if it changed.
     A note is read again only when its modified time or size changed."""
@@ -2341,6 +2368,7 @@ def note_summary_text(path: Path) -> str:
     return hide_status(text.split("\n## Transcript")[0].strip())
 
 
+@_locked(_write_lock)
 def complete_actions(numbers: list[int], mark: str = "x") -> list[str]:
     """Tick off actions by their /todo number. Returns the texts that were ticked.
 
@@ -2388,6 +2416,7 @@ def manual_note(title: str, text: str = "", actions: list[str] = ()) -> Path:
     return save_note(data, "", "", "")
 
 
+@_locked(_write_lock)
 def add_task(text: str) -> Path:
     """/add task: one more open to-do in the 'My to-dos' note (made the first time)."""
     found = [p for p in note_paths(NOTES_DIR) if p.stem.endswith("_" + TASKS_NOTE_SLUG)] \
@@ -2418,6 +2447,7 @@ def other_ideas(path: Path) -> list[str]:
     return ideas
 
 
+@_locked(_write_lock)
 def idea_to_action(note_key: str, idea_key: str) -> tuple[str, str] | None:
     """Move one '## Other ideas' line into '## Action items' as an open to-do.
     Returns (note title, idea), or None if the note or the idea is not there (already moved)."""
@@ -2479,6 +2509,7 @@ def find_note_file(name: str) -> Path | None:
     return None
 
 
+@_locked(_write_lock)
 def add_learning(note_name: str, action_text: str, learning: str) -> bool:
     """Save one line under the done action. A second answer replaces the first.
     Returns False if there is nothing to save or the done action is not in the note."""
@@ -2655,6 +2686,7 @@ def tidy_outside_note(text: str, path: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+@_locked(_write_lock)
 def adopt_outside_notes() -> tuple[list[Path], dict[str, str]]:
     """Notes put in the notes folder by someone else: fix their format, give them the bot's
     file name (date first, so /notes sorts them), then rebuild INDEX.md and the search index.
@@ -2701,6 +2733,7 @@ def adopt_outside_notes() -> tuple[list[Path], dict[str, str]]:
     return changed, moved
 
 
+@_locked(_write_lock)
 def move_saved_ids(moved: dict[str, str], renamed: dict[str, str]) -> None:
     """After notes were renamed: reminders follow the new to-do ids, and the last /cleanup
     undo follows the new file names. Done/skipped and priority are in the note itself."""
@@ -2718,6 +2751,7 @@ def move_saved_ids(moved: dict[str, str], renamed: dict[str, str]) -> None:
         pass                                     # no /cleanup to undo
 
 
+@_locked(_write_lock)
 def delete_note(path: Path) -> Path:
     """Move the note into deleted/ next to it and remember it for /undelete."""
     folder = path.parent / DELETED_SUBDIR
@@ -2732,6 +2766,7 @@ def delete_note(path: Path) -> Path:
     return target
 
 
+@_locked(_write_lock)
 def undelete_note() -> Path | None:
     """Put the last deleted note back. None if there is nothing to put back."""
     state = load_state()
@@ -2954,6 +2989,7 @@ def skip_actions_by_id(ids: list[str]) -> list[str]:
 STATE_FILE = Path(os.getenv("BOT_STATE_FILE", "bot_state.json"))
 
 
+@_locked(_write_lock)
 def count_usage(name: str) -> None:
     """Count one use of a command ('todo', '(chat)', '(link)') in the private state file."""
     state = load_state()
@@ -3025,6 +3061,7 @@ def action_details(action: dict) -> dict:
     return {"link": link, "is_reel": is_reel and bool(link), "points": points}
 
 
+@_locked(_write_lock)
 def save_one_candidate(exclude: Path | None = None, today: date | None = None) -> dict | None:
     """'Save one, do one': when a new reel is saved and you ticked nothing in the last
     7 days, return ONE older action to ask about (top of /todo, not from the new note).
@@ -3049,6 +3086,7 @@ CLEANUP_UNDO_FILE = Path(os.getenv("CLEANUP_UNDO_FILE", "cleanup_undo.json"))
 STAMP_RE = re.compile(r" ❌ \d{4}-\d{2}-\d{2}$")
 
 
+@_locked(_write_lock)
 def skip_with_undo(ids: list[str]) -> list[str]:
     """Skip these actions like skip_actions_by_id, and remember their exact lines,
     so undo_cleanup() can put them back. Only the LAST clean-up can be undone."""
@@ -3073,6 +3111,7 @@ def can_undo_cleanup() -> int:
         return 0
 
 
+@_locked(_write_lock)
 def undo_cleanup() -> int:
     """Put back the actions skipped by the last /cleanup. Returns how many came back.
     An action you ticked or changed since then is left alone."""
@@ -3334,6 +3373,7 @@ def save_reminders(reminders: list[dict]) -> None:
     write_json_atomic(REMINDERS_FILE, reminders)
 
 
+@_locked(_write_lock)
 def add_reminder(action: dict, when: datetime) -> dict:
     """Remember to remind about an action. Stored by action_id, so it still
     points to the right action after /todo numbers change."""
@@ -3346,6 +3386,7 @@ def add_reminder(action: dict, when: datetime) -> dict:
     return reminder
 
 
+@_locked(_write_lock)
 def remove_reminder(aid: str) -> bool:
     reminders = load_reminders()
     kept = [r for r in reminders if r["action_id"] != aid]
@@ -3866,6 +3907,7 @@ def find_note_for_redo(query: str = "") -> Path | None:
     return None
 
 
+@_locked(_write_lock)
 def replace_note(old: Path, old_text: str, new: Path) -> Path:
     """/redo: put the new note's text into the old note's file (same name, same place, so
     there is never a second copy) and keep the old done/skipped to-dos. The just-saved new
