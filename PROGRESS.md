@@ -14,8 +14,12 @@ Branch: feature/concurrent-updates (from main, after #64). Status: in progress.
   note or a state file (notes, INDEX.md, DONE.md, reminders, cleanup undo, state, name fixes).
   The search index sync has its own lock. Atomic writes stay; the temp file name now has
   the thread id, so two threads never share a temp file.
-- 828 passed.
+- Windows: a file another thread is reading or swapping in is busy for a moment
+  (PermissionError). The atomic write and the state-file read now try again a few times.
+  Before, a busy state file was moved aside as "broken" and read as empty.
+- Tests (tests/test_concurrency.py): /todo answers while a slow video runs, a second video
+  is queued (never two at once), two threads counting at once lose nothing (without the lock
+  it lost 23 of 40), a busy state file is read again and not moved aside. 833 passed.
 
 ## Next step
-- Tests for: /todo answers during a slow video, a second video is queued, two writes at once.
 - Chat simulator, ponytail review, push, PR.

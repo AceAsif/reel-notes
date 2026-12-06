@@ -1444,6 +1444,18 @@ def _locked(lock):
     return wrap
 
 
+def _when_free(fn, *args):
+    """Windows: a file another thread is reading or swapping in is busy for a moment
+    (PermissionError). Try again a few times before giving up."""
+    for attempt in range(5):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
+
+
 def write_text_atomic(path: Path, text: str) -> None:
     """Write to a temp file in the same folder, then swap it in, so a crash never leaves half a file."""
     guard_write(path)
@@ -1451,7 +1463,7 @@ def write_text_atomic(path: Path, text: str) -> None:
         text = tidy_headings(text)
     tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")   # two threads never share one
     tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    _when_free(os.replace, tmp, path)
 
 
 def write_json_atomic(path: Path, data) -> None:
@@ -3016,7 +3028,7 @@ def load_json_backed_up(path: Path, empty):
     we carry on with `empty`, so the next save never wipes what was in it without a trace.
     Moved, not copied: a copy would make a new backup on every read until the next save."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(_when_free(path.read_text, "utf-8"))   # busy is not broken
         if isinstance(data, type(empty)):
             return data
         problem = f"not a {type(empty).__name__}"
