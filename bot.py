@@ -1697,7 +1697,7 @@ async def list_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     if found is None:
         reply = "This action is already done or skipped."
     else:
-        await asyncio.to_thread(processor.skip_with_undo, [aid])
+        await asyncio.to_thread(processor.skip_with_undo, [aid], True)   # keep earlier undo
         reply = f"⏭ Skipped: {found[1]['action']}\nWrong? Send /undocleanup to put it back."
     keyboard = query.message.reply_markup
     rows = [] if what == "drop" or keyboard is None else [

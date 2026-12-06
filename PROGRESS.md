@@ -21,6 +21,9 @@ Branch: feature/brief-long-todo (from main, after #65). Status: in progress.
 - Skip and Drop use `skip_with_undo`, so /undocleanup puts the last one back. The pressed
   Skip button goes away; the others stay.
 - Tests: tests/test_long_todo.py. 847 passed.
+- Review fix: a Skip or Drop button adds to the saved undo list (`skip_with_undo(add=True)`),
+  so it no longer wipes the undo of an earlier /cleanup. A new /cleanup still starts fresh.
+  848 passed.
 
 ## Next step
-- Chat simulator, ponytail review, push, PR.
+- Chat simulator, push, PR.

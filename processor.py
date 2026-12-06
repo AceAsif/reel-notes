@@ -3100,11 +3100,17 @@ STAMP_RE = re.compile(r" ❌ \d{4}-\d{2}-\d{2}$")
 
 
 @_locked(_write_lock)
-def skip_with_undo(ids: list[str]) -> list[str]:
+def skip_with_undo(ids: list[str], add: bool = False) -> list[str]:
     """Skip these actions like skip_actions_by_id, and remember their exact lines,
-    so undo_cleanup() can put them back. Only the LAST clean-up can be undone."""
+    so undo_cleanup() can put them back. Only the LAST clean-up can be undone.
+    add=True (one Skip or Drop button) adds to what is saved instead of replacing it."""
     wanted = set(ids)
     saved = []
+    if add:
+        try:
+            saved = json.loads(CLEANUP_UNDO_FILE.read_text(encoding="utf-8"))["items"]
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            saved = []
     for a in open_actions():
         if action_id(a) in wanted:
             line = a["path"].read_text(encoding="utf-8").splitlines()[a["line"]]

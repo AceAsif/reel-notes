@@ -145,6 +145,14 @@ def test_drop_skips_and_undo_puts_it_back(monkeypatch):
     assert len(processor.open_actions()) == 2
 
 
+def test_a_skip_button_keeps_the_earlier_cleanup_undo(monkeypatch):
+    note(1, "🔗 Cleaned 1", "🔗 Cleaned 2", "🔗 Dropped", "🔗 Stays")
+    processor.skip_with_undo(ids_of(["Cleaned 1", "Cleaned 2"]))     # like /cleanup
+    press(f"drop:{ids_of(['Dropped'])[0]}", monkeypatch)
+    assert processor.undo_cleanup() == 3                             # all three come back
+    assert len(processor.open_actions()) == 4
+
+
 def test_old_skip_button_skips_one_and_removes_only_its_button(monkeypatch):
     note(40, "🔗 Old 0", "🔗 Old 1")
     _, rows = bot.old_actions_part(processor.old_actions(5))
