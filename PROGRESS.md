@@ -1,5 +1,5 @@
 # Progress - daily brief and weekly review for a long to-do list
-Branch: feature/brief-long-todo (from main, after #65). Status: in progress.
+Branch: feature/brief-long-todo (from main, after #65). Status: done, PR open, not merged.
 
 ## Done
 - processor: `quick_win` (short action, max 80 characters, not a habit, no due date; one the
@@ -25,5 +25,9 @@ Branch: feature/brief-long-todo (from main, after #65). Status: in progress.
   so it no longer wipes the undo of an earlier /cleanup. A new /cleanup still starts fresh.
   848 passed.
 
+- Chat simulator with the real local model: 24 PASS, 0 FAIL.
+
 ## Next step
-- Chat simulator, push, PR.
+- Owner: merge, then restart the bot from the tray.
+- Watch the next brief and Sunday review: is the quick win small enough, and are the
+  old actions right to skip? OLD_DAYS and QUICK_WIN_CHARS in processor.py tune it.
