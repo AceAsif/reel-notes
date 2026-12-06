@@ -3,17 +3,30 @@
 A personal Telegram bot. It turns reels and screenshots into Markdown notes with action
 items, and helps the user DO the actions. Read `docs/HANDOVER.md` first, then `README.md`.
 
+## Standing rules
+
+Follow these on every task. The owner does not repeat them in prompts.
+
+1. Sync `main` first. Read `CLAUDE.md`, `PROGRESS.md` and `docs/HANDOVER.md`.
+2. Use graphify on this repo folder only, code only. `graphify-out/` stays git-ignored.
+3. Run `.venv\Scripts\python -m pytest -q` after each step.
+4. The sandbox guard stays on. Never touch the real notes folder or the real search index. Use fixtures.
+5. Local AI only. Never send note text to outside services.
+6. At the end, run the chat simulator. Before pushing, run `/ponytail:ponytail-review`.
+7. Finish with `gh pr create`. The task is not done until the PR exists.
+8. Never restart the bot. The owner does that from the tray.
+9. End with a short summary and a suggested merge title.
+
 ## How to work
 
 - Work on a feature branch. Make small commits. Push the branch.
 - Do not merge into `main`. The maintainer squash-merges the pull request.
-- Open a pull request only when asked, with `gh pr create`. If a hook blocks it, use
+- Open the pull request with `gh pr create` at the end of each task. If a hook blocks it, use
   `gh api repos/<owner>/<repo>/pulls` instead.
 - Commit messages are plain: one short line. Do not add `Co-Authored-By` or
   `Claude-Session` lines, in commits or anywhere else.
 - Update `PROGRESS.md` after each step.
-- Run `python -m pytest -q` after each step and before each commit. All tests must pass.
-  The tests need no network.
+- Run the tests before each commit too. All tests must pass. The tests need no network.
 - After changing chat or intent code, run the chat simulator with the real local model:
   `python tools/chat_sim.py --file tests/chat_scenarios.txt`. It uses sample notes and temp files.
 - A hook (`.claude/hooks/pre_commit_check.py`) blocks `git commit` when a test fails, a
