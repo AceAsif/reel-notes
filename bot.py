@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 import datetime
+import functools
 import os
 import re
 import tempfile
@@ -669,12 +670,6 @@ def due_text() -> str:
         lines += ["", f"📅 Due this week ({len(coming)}):"]
         lines += [f"{n}. {a['action']}  {processor.due_label(a['due'])}" for n, a in coming]
     return "\n".join(lines)
-
-
-def actions_text() -> str:
-    """First page of /todo as plain text (used by the weekly review)."""
-    text, keyboard = todo_page(1)
-    return text + ("\n\nMore pages: send /todo" if keyboard else "")
 
 
 async def todo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1622,22 +1617,94 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     await send_action_prompt(update.message, actions[now[0] - 1])
 
 
-async def send_nudge(bot, chat_id: int, intro: str) -> None:
+async def send_nudge(bot, chat_id: int, intro: str) -> dict | None:
+    """Send the one action; returns it (None if nothing was sent)."""
     if not processor.notes_ready():
         await bot.send_message(chat_id, processor.notes_missing_text())
-        return
+        return None
     action = processor.pick_nudge()
     if action is None:
         await bot.send_message(chat_id, "🎉 No open actions. Send me a reel to get new ideas!")
-        return
+        return None
     text, buttons = nudge_message(action, intro)
     await bot.send_message(chat_id, text, reply_markup=buttons)
+    await count_shown(functools.partial(bot.send_message, chat_id), action)
+    return action
+
+
+async def count_shown(send, action: dict) -> None:
+    """After a nudge was really shown: count it. Shown 3 times and still open: Keep or drop?"""
+    aid = processor.action_id(action)
+    shown = await asyncio.to_thread(processor.count_nudge, aid)
+    if shown >= processor.NUDGE_ASK_AFTER:
+        await send(f"👀 I have shown you this {shown} times and it is still open:\n"
+                   f"{action['action']}\n\nKeep it or drop it?",
+                   reply_markup=InlineKeyboardMarkup([[
+                       InlineKeyboardButton("👍 Keep", callback_data=f"keep:{aid}"),
+                       InlineKeyboardButton("🗑 Drop", callback_data=f"drop:{aid}")]]))
+
+
+def old_actions_part(old: list[dict]) -> tuple[list[str], list[list]]:
+    """Text lines and one Skip button per old action (for the brief and the weekly review)."""
+    if not old:
+        return [], []
+    lines = ["", f"🕸 Old actions to skip? (open {processor.OLD_DAYS}+ days)"]
+    rows = []
+    for i, a in enumerate(old, start=1):
+        lines.append(f"{i}. {a['action'][:90]} ({processor.action_age(a)} days)")
+        rows.append([InlineKeyboardButton(f"⏭ Skip {i}",
+                                          callback_data=f"oldskip:{processor.action_id(a)}")])
+    return lines, rows
+
+
+def brief_extra(exclude: str) -> tuple[str, InlineKeyboardMarkup | None]:
+    """The rest of the daily brief: one quick win and up to 3 old actions to skip."""
+    lines, rows = [], []
+    old = processor.old_actions(3)
+    win = processor.quick_win(exclude={exclude, *map(processor.action_id, old)})
+    if win:
+        lines += ["⚡ Quick win (a few minutes):", f"{processor.kind_icon(win['kind'])}{win['action']}"]
+        if win["kind"] == "ai":
+            rows.append([InlineKeyboardButton("🤖 Get prompt",
+                                              callback_data=f"nudge:prompt:{processor.action_id(win)}")])
+    old_lines, old_rows = old_actions_part(old)
+    return "\n".join(lines + old_lines).strip(), InlineKeyboardMarkup(rows + old_rows) if rows + old_rows else None
 
 
 async def daily_nudge(context: ContextTypes.DEFAULT_TYPE) -> None:
     late = datetime.datetime.now(TIMEZONE).hour >= 12      # sent late: the PC was off
-    await send_nudge(context.bot, context.job.chat_id,
-                     "🎯 Today's one action:" if late else "☀️ Good morning! Today's one action:")
+    action = await send_nudge(context.bot, context.job.chat_id,
+                              "🎯 Today's one action:" if late else "☀️ Good morning! Today's one action:")
+    if action:
+        text, buttons = brief_extra(processor.action_id(action))
+        if text:
+            await context.bot.send_message(context.job.chat_id, text, reply_markup=buttons)
+
+
+async def list_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Keep / Drop after ignored nudges, and Skip under old actions. Only a press skips;
+    a skip can be put back with /undocleanup."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    what, aid = query.data.split(":", 1)
+    if what == "keep":
+        await asyncio.to_thread(processor.keep_nudge, aid)
+        await query.edit_message_text("👍 Kept. I'll count from zero again.")
+        return
+    found = processor.find_action(aid)
+    if found is None:
+        reply = "This action is already done or skipped."
+    else:
+        await asyncio.to_thread(processor.skip_with_undo, [aid], True)   # keep earlier undo
+        reply = f"⏭ Skipped: {found[1]['action']}\nWrong? Send /undocleanup to put it back."
+    keyboard = query.message.reply_markup
+    rows = [] if what == "drop" or keyboard is None else [
+        [b for b in row if b.callback_data != query.data] for row in keyboard.inline_keyboard]
+    with contextlib.suppress(Exception):           # the pressed button goes away
+        await query.edit_message_reply_markup(InlineKeyboardMarkup([r for r in rows if r]))
+    await query.message.reply_text(reply)
 
 
 async def nudge(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1660,6 +1727,7 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
             return
         text, buttons = nudge_message(action, "🔁 How about this one?")
         await query.edit_message_text(text, reply_markup=buttons)
+        await count_shown(query.message.reply_text, action)
         return
     found = processor.find_action(aid)
     if found is None:
@@ -2030,13 +2098,50 @@ def cleanup_hint() -> str:
     return ""
 
 
+def done_week_text() -> str:
+    """What you finished in the last 7 days (the same ✅ lines DONE.md lists)."""
+    done = processor.weekly_stats()["done_items"]
+    if not done:
+        return ""
+    more = [f"...and {len(done) - 5} more (see DONE.md)"] if len(done) > 5 else []
+    return "\n".join(["", "", "🏆 Done this week:", *[f"• {d}" for d in done[:5]], *more])
+
+
+def focus_actions(actions: list[dict], old: list[dict] = ()) -> list[dict]:
+    """Up to 3 actions for next week: 🔥 high first (at most 2), then a quick win,
+    then the next ones in /todo order. Not the old ones the review offers to skip."""
+    actions = [a for a in actions if a not in old]
+    win = processor.quick_win(exclude={processor.action_id(a) for a in old})
+    picked = [a for a in actions if a["priority"] == "high"][:2]
+    if win and win not in picked:
+        picked.append(win)
+    picked += [a for a in actions if a not in picked]
+    return picked[:3]
+
+
+def focus_text(old: list[dict]) -> str:
+    """The 3 actions to focus on, with their /todo numbers ('' if none are open)."""
+    actions = processor.open_actions()
+    focus = focus_actions(actions, old)
+    if not focus:
+        return ""
+    lines = ["", "", "🎯 Focus next week:"]
+    lines += [f"{actions.index(a) + 1}. {processor.PRIORITY_ICON[a['priority']]}"
+              f"{processor.kind_icon(a['kind'])}{a['action']}" for a in focus]
+    return "\n".join(lines + ["Tick one off: /done 3 (its number). All: /todo"])
+
+
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
+    old = []
     if processor.notes_ready():       # the review shows /todo numbers: remember them
         remember_todo(context.application.user_data[context.job.chat_id])
-    review = ("📅 Weekly review\n\n" + stats_text() + due_text() + "\n\n" + actions_text()
-              + cleanup_hint())
+        old = processor.old_actions(5)
+    old_lines, rows = old_actions_part(old)
+    buttons = InlineKeyboardMarkup(rows) if rows else None
+    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text(old)
+              + "\n".join(["", *old_lines]) + cleanup_hint())
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
-    await context.bot.send_message(chat_id=context.job.chat_id, text=review[:4000])
+    await context.bot.send_message(chat_id=context.job.chat_id, text=review[:4000], reply_markup=buttons)
 
 
 # ---- scheduled messages, with catch-up ------------------------------------------
@@ -2214,6 +2319,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("tag", tag))
     app.add_handler(CallbackQueryHandler(tag_button_pressed, pattern=r"^tag:"))
     app.add_handler(CallbackQueryHandler(nudge_button_pressed, pattern=r"^nudge:"))
+    app.add_handler(CallbackQueryHandler(list_button_pressed, pattern=r"^(keep|drop|oldskip):"))
     app.add_handler(CallbackQueryHandler(todo_button_pressed, pattern=r"^todo:"))
     app.add_handler(CallbackQueryHandler(done_list_pressed, pattern=r"^donelist:\d+:[01]$"))
     app.add_handler(CommandHandler("nudge", nudge))

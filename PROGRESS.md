@@ -1,34 +1,33 @@
-# Progress - light commands answer while a video is processing
-Branch: feature/concurrent-updates (from main, after #64). Status: done, PR open, not merged.
+# Progress - daily brief and weekly review for a long to-do list
+Branch: feature/brief-long-todo (from main, after #65). Status: done, PR open, not merged.
 
 ## Done
-- bot: `concurrent_updates(True)` in build_app, so /todo, /done, /search, /ask, ticks and
-  buttons answer while a video is processing.
-- bot: one video at a time. `video_turn` (an asyncio lock) wraps links, video files,
-  screenshots and /redo. A job that must wait shows "Queued (position N)"; when its turn
-  comes, the status shows its "Processing..." text again.
-- The heavy work was already in `asyncio.to_thread`. Writers that ran on the event loop
-  (/high, /due, /renametag, reminders, the usage count, the "save one" check, /redo's
-  replace) now run in a thread too, so the loop never waits on a file lock.
-- processor: one `threading.RLock` around every function that reads, changes and writes a
-  note or a state file (notes, INDEX.md, DONE.md, reminders, cleanup undo, state, name fixes).
-  The search index sync has its own lock. Atomic writes stay; the temp file name now has
-  the thread id, so two threads never share a temp file.
-- Windows: a file another thread is reading or swapping in is busy for a moment
-  (PermissionError). The atomic write and the state-file read now try again a few times.
-  Before, a busy state file was moved aside as "broken" and read as empty.
-- Tests (tests/test_concurrency.py): /todo answers while a slow video runs, a second video
-  is queued (never two at once), two threads counting at once lose nothing (without the lock
-  it lost 23 of 40), a busy state file is read again and not moved aside. 833 passed.
-
-- Review fixes: /retag reads the note again under the lock after the AI call, so a tick made
-  meanwhile is kept (test added). /relink checks under the lock that the note did not change
-  during the link lookup; if it did, it runs again. 834 passed.
-- Known, not fixed: a full /redo hides the note (.redo) while it waits in the queue too.
-  A full search-index rebuild (after an embed model change) holds the write lock.
+- processor: `quick_win` (short action, max 80 characters, not a habit, no due date; one the
+  AI can do if there is one; changes day by day among the 5 shortest).
+- processor: `old_actions` (open 30+ days by the note's file date, no due date, never
+  reminded; oldest first). "Reminded" = has a reminder now, or ever had one: `add_reminder`
+  now records the id in the state file.
+- processor: `count_nudge` / `keep_nudge`. Nudge counts live in the state file
+  (`nudge_shown`), saved under the write lock with the atomic write. Done or skipped actions
+  drop out of the counts. A reminded action is not counted.
+- bot: a nudge is counted only after it was sent (/nudge, the daily brief, "Another one").
+  The 3rd time: "Keep it or drop it?" with 👍 Keep and 🗑 Drop.
+- bot: the daily brief sends a second short message: one quick win (🤖 Get prompt for an AI
+  action) and up to 3 old actions, each with a Skip button.
+- bot: the weekly review shows what was done this week (the ✅ lines DONE.md lists), 3 actions
+  to focus on (high first, max 2, then a quick win, then /todo order), and up to 5 old actions
+  with Skip buttons. It no longer lists the first /todo page. The focus never repeats an
+  old action shown for skipping.
+- Skip and Drop use `skip_with_undo`, so /undocleanup puts the last one back. The pressed
+  Skip button goes away; the others stay.
+- Tests: tests/test_long_todo.py. 847 passed.
+- Review fix: a Skip or Drop button adds to the saved undo list (`skip_with_undo(add=True)`),
+  so it no longer wipes the undo of an earlier /cleanup. A new /cleanup still starts fresh.
+  848 passed.
 
 - Chat simulator with the real local model: 24 PASS, 0 FAIL.
 
 ## Next step
 - Owner: merge, then restart the bot from the tray.
-- Try it: send a reel link, then /todo straight away; send a second link and see "Queued".
+- Watch the next brief and Sunday review: is the quick win small enough, and are the
+  old actions right to skip? OLD_DAYS and QUICK_WIN_CHARS in processor.py tune it.

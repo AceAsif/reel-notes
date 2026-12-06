@@ -974,7 +974,7 @@ def test_weekly_review_writes_weekly_md(tmp_path, monkeypatch):
                                                    encoding="utf-8")
     sent = []
 
-    async def send_message(chat_id, text):
+    async def send_message(chat_id, text, reply_markup=None):
         sent.append(text)
 
     ctx = types.SimpleNamespace(job=types.SimpleNamespace(chat_id=1),
