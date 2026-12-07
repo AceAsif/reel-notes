@@ -51,7 +51,7 @@ def test_add_note_uses_the_bot_note_format(folder):
     assert ctx.user_data["last_results"] == [str(note)]
     lines = note.read_text(encoding="utf-8").split("\n")
     assert lines[0] == "# Zebra facts"
-    assert [ln.split(":")[0] for ln in lines[2:4]] == ["- Date", "- Category"]
+    assert [ln.split(":")[0] for ln in lines[2:4]] == ["- Date", "- Type"]
     assert "\n\n## Summary\nStripes help them hide.\n" in "\n".join(lines)
     assert [r["title"] for r in p.search_notes("stripes")] == ["Zebra facts"]
     assert "Zebra facts" in (folder / "INDEX.md").read_text(encoding="utf-8")

@@ -35,7 +35,7 @@ def read(f, name):
 def test_new_note_starts_with_the_header_block(folder):
     lines = sample().read_text(encoding="utf-8").splitlines()
     assert lines[0] == "# Sample Tip"
-    assert [ln.split(":")[0] for ln in lines[2:6]] == ["- Date", "- Category", "- Tags", "- Source"]
+    assert [ln.split(":")[0] for ln in lines[2:6]] == ["- Date", "- Type", "- Tags", "- Source"]
     assert lines[5] == "- Source: https://example.com/a"
 
 
