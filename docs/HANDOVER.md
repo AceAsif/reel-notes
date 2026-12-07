@@ -91,12 +91,15 @@ timeouts and 3 retries.
 
 ```
 # Title
-- Date: ...        - Category: tech|programming|motivation|other
+- Date: ...        - Type: tech|motivation|communication|funny|other
+                   (older notes: - Category: tech|programming|motivation|other; read the same way)
 - Source: <url or "screenshot">     - Creator: Name (@handle) url
 - Language: ...    - Slides: ...    - Tags: #a #b
 ## Summary / Key quote / Main lesson / Habit to try   (motivation only)
 ## Claims to check      ## From the creator (offers: "comment X", "link in bio")
 ## Key points           ## Resources
+   (communication: ## Phrases to use, ## Techniques, then Claims, max 2 Practice actions)
+   (funny: ## Summary (one line) then ## Transcript, no Action items)
 ## Action items         ## Transcript   ## On-screen text (fenced)   ## Post caption
 ```
 
