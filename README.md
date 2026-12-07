@@ -1,10 +1,10 @@
 # Reel Notes 📝
 
-A personal Telegram bot that turns Instagram, Facebook, YouTube Shorts, TikTok, Threads and X videos (motivation, tech, programming) into notes with action items, so the useful stuff from reels doesn't get lost.
+A personal Telegram bot that turns Instagram, Facebook, YouTube Shorts, TikTok, Threads and X videos (tech, motivation, communication, funny) into notes with action items, so the useful stuff from reels doesn't get lost.
 
 Send the bot a **reel link** or a **reel video**, and about a minute later you get back:
 
-- a title, category and short summary
+- a title, video type and short summary. The local AI picks one type: `tech` (tools, software, Claude skills), `motivation`, `communication`, `funny` or `other` (when it is not sure). The type is in the note header (`Type`) and is also a tag (`#funny`, `#communication`...). Tech, motivation and other notes look as before. A communication note has Phrases to use (exact wording), Techniques, Claims to check and up to 2 "Practice" actions. A funny note has a one-line summary and the full transcript (one line per pause), and no actions
 - key points
 - resources: only named software, apps, AI models and repos, cleaned with `tool_catalog.json` (one name per tool, official links, no generic terms). A link is kept only if the video showed it; otherwise "No link found". Misheard names are fixed first with `name_fixes.json` (e.g. "cloud code" -> "Claude Code"; "IQ" -> "Haiku" only next to "Claude", "Opus", "Sonnet" or "model"), and a resource name one or two letters off a `tool_catalog.json` name gets the catalog name (only when exactly one name is that close)
 - action items you can tick off
@@ -270,11 +270,11 @@ Edit notes on your phone carefully. Ticking a box (`- [ ]` → `- [x]`) is fine,
 
 ## For an AI reader (for example via Google Drive)
 
-Every note starts with a short header: title, `Date`, `Category`, `Tags`, `Source`. Every action line also says its status in plain words: `[open]`, `[done]` or `[skipped]`. The bot keeps it in sync when you tick, skip or undo.
+Every note starts with a short header: title, `Date`, `Type` (older notes: `Category`), `Tags`, `Source`. Every action line also says its status in plain words: `[open]`, `[done]` or `[skipped]`. The bot keeps it in sync when you tick, skip or undo.
 
 The bot also keeps three files in the notes folder (or in the pending folder while the notes folder is missing). They never hold transcripts, and the bot never treats them as notes:
 
-- `INDEX.md`: one line per note, newest first: date, title, category, open/done counts.
+- `INDEX.md`: one line per note, newest first: date, title, type, open/done counts.
 - `DONE.md`: the same list as `/done`: date, action, note title, learning.
 - `WEEKLY.md`: the last weekly review.
 
