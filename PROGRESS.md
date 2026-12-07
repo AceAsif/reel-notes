@@ -15,7 +15,7 @@ Branch: feature/video-type (from main, after #67). Status: done, PR open, not me
   If a Whisper loop is cut out, it stays one line as before.
 - bot: the reply shows `[Type: X]`, and Phrases to use / Techniques for communication.
 - Tests: tests/test_video_type.py (each type, fallback, old notes, funny transcript).
-  860 passed.
+  861 passed. Review fix: a name-fix hint word still counts across a pause line.
 
 ## Next step
 - Owner: merge, then restart the bot from the tray.

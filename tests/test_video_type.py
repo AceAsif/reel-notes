@@ -125,3 +125,10 @@ def test_transcript_keeps_one_line_per_speech_segment(monkeypatch, tmp_path):
     monkeypatch.setattr(p, "get_whisper", lambda: model)
     assert p.transcribe(tmp_path / "v.mp4") == (
         "Why did the cat sit on the laptop?\nTo keep an eye on the mouse.", "en")
+
+
+def test_name_fix_hint_works_across_a_pause_line():
+    fixes = [{"wrong": "IQ", "right": "Haiku", "near": ["claude"]}]
+    assert p.fix_names("the new Claude model is called\nIQ 4.5", fixes) == \
+        "the new Claude model is called\nHaiku 4.5"
+    assert p.fix_names("[Slide 1] Claude\n\n[Slide 2] IQ test", fixes).endswith("IQ test")

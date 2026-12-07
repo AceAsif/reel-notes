@@ -2059,8 +2059,9 @@ def fix_names(text: str, fixes: list[dict] | None = None) -> str:
 
         def swap(m, fix=fix, near=near):
             if near:
-                before = re.split(r"[.!?\n]", m.string[:m.start()])[-1]    # same sentence only
-                after = re.split(r"[.!?\n]", m.string[m.end():])[0]
+                # same sentence only; one newline is a Whisper pause, a blank line a new slide
+                before = re.split(r"[.!?]|\n\n", m.string[:m.start()])[-1]
+                after = re.split(r"[.!?]|\n\n", m.string[m.end():])[0]
                 around = re.findall(r"\w+", before)[-NEAR_WORDS:] + re.findall(r"\w+", after)[:NEAR_WORDS]
                 if not near & {w.lower() for w in around}:
                     return m.group(0)            # 'IQ test' stays 'IQ test'
