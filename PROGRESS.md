@@ -16,6 +16,7 @@ Branch: feature/video-type (from main, after #67). Status: done, PR open, not me
 - bot: the reply shows `[Type: X]`, and Phrases to use / Techniques for communication.
 - Tests: tests/test_video_type.py (each type, fallback, old notes, funny transcript).
   861 passed. Review fix: a name-fix hint word still counts across a pause line.
+- Chat simulator with the real local model: 24 PASS, 0 FAIL.
 
 ## Next step
 - Owner: merge, then restart the bot from the tray.
