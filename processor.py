@@ -64,7 +64,11 @@ def transcribe(video: Path) -> tuple[str, str]:
     language = info.language or "en"
     if language != "en":
         segments, _ = model.transcribe(str(video), vad_filter=True, task="translate")
-    return collapse_repeats(" ".join(seg.text.strip() for seg in segments)), language
+    lines = [s for s in (seg.text.strip() for seg in segments) if s]
+    flat = " ".join(lines)
+    text = collapse_repeats(flat)
+    # One line per speech segment (a pause), unless a Whisper loop had to be cut out
+    return ("\n".join(lines) if text == flat else text), language
 
 
 def has_audio(video: Path) -> bool:
@@ -90,7 +94,7 @@ def screen_text(video: Path, workdir: Path) -> str:
     return ocr_lines(sorted(frames.glob("*.png")))
 
 
-PROMPT = """You turn short social media videos (motivation, tech, programming) into useful notes.
+PROMPT = """You turn short social media videos (tech, motivation, communication, funny) into useful notes.
 Below is the spoken transcript, the text that appeared on screen (from OCR, so it may have
 typos), and the post's caption written by the creator (often has links and extra details).
 A post can have several videos, marked [Video 1], [Video 2], ...: make ONE note that
@@ -103,18 +107,26 @@ links exactly as they are.
 
 Return ONLY a JSON object with these keys:
 - "title": short title (max 8 words)
-- "category": one of "motivation", "tech", "programming", "other"
+- "category": the video type, exactly one of:
+  "tech" = tools, software, apps, AI, coding, Claude skills;
+  "motivation" = mindset, habits, discipline, self-improvement;
+  "communication" = how to talk, write, persuade, negotiate, present or make small talk;
+  "funny" = comedy, a skit, a joke or a meme made to make people laugh;
+  "other" = anything else.
 - "tags": list of 3-6 short topic tags, lowercase, words joined with "-", no "#".
   Prefer common, reusable tags so notes group well, e.g. "python", "ai-tools",
   "github", "claude", "productivity", "communication", "career", "security".
   <<EXISTING_TAGS>>
-- "summary": 2-3 sentences
+- "summary": 2-3 sentences (ONE short sentence when category is "funny")
 - "key_points": list of 3-7 specific, self-contained points. Someone who never watched
   the video must be able to USE them. Keep the actual details: exact questions,
   steps, commands, numbers, research findings, names, and WHY it works.
   If the video is a list, a roadmap or a step-by-step guide, keep EVERY step, in the
   same order, one point per step (up to 15). Do not merge steps and do not drop any.
   Bad: "Ask about favorite memories". Good: "Ask: 'What is your favourite memory?'"
+  When category is "communication", these are the techniques: what to do and why it works.
+- "phrases": ONLY when category is "communication" (use [] otherwise): 1-8 sentences I can
+  say, copied WORD FOR WORD from the transcript or on-screen text (do not reword them).
 - "resources": list of objects {"name": "...", "link": "..."}. List only named software, apps,
   AI models and repos. Do not list techniques, companies, courses, generic topics or programming
   languages. Use the product's own name (e.g. "Claude Code", not "Claude's coding tool").
@@ -133,6 +145,9 @@ Return ONLY a JSON object with these keys:
   Type: "ai" = an AI tool (Claude, ChatGPT...) can do it or help with it, e.g. "Ask Claude to
   rewrite my CV"; "habit" = something I practise myself, e.g. "Every morning, write 3 goals";
   "lookup" = open a site, read a page, install or set up a tool.
+  When category is "communication": give 1-2 practice actions, each starting with "Practice",
+  type "habit", e.g. "Practice saying 'Tell me more about that' in your next chat".
+  When category is "funny": use [] (no actions).
 - "claims": list of objects {"claim": "...", "why": "..."} for things I should NOT take
   at face value: big numbers or results ("7 billion free tokens", "10x faster"),
   "free"/"official"/"secret"/guaranteed claims, research or statistics with no source,
@@ -274,7 +289,7 @@ MAX_ACTIONS = 1          # one main action per reel: a short list gets done, a l
 PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
 
 
-def split_actions(actions: list[dict]) -> tuple[list[dict], list[dict], list[str]]:
+def split_actions(actions: list[dict], keep: int = MAX_ACTIONS) -> tuple[list[dict], list[dict], list[str]]:
     """(the action(s) to keep, other ideas, creator offers).
 
     Creator offers ("comment X", "link in bio") are not actions: they go to the
@@ -283,7 +298,7 @@ def split_actions(actions: list[dict]) -> tuple[list[dict], list[dict], list[str
     offers = [a["text"] for a in actions if LOW_PRIORITY_RE.search(a["text"])]
     real = [a for a in actions if not LOW_PRIORITY_RE.search(a["text"])]
     ranked = sorted(real, key=lambda a: PRIORITY_RANK[a["priority"]])      # stable
-    return ranked[:MAX_ACTIONS], ranked[MAX_ACTIONS:], offers
+    return ranked[:keep], ranked[keep:], offers
 
 
 def limit_actions(actions: list[dict]) -> list[dict]:
@@ -422,7 +437,9 @@ def clean_tags(tags) -> list[str]:
     return result[:6]
 
 
-NOTE_CATEGORIES = ("motivation", "tech", "programming", "other")
+# The video type. Saved as "- Type:" (older notes have "- Category:", read the same way).
+NOTE_CATEGORIES = ("tech", "motivation", "communication", "funny", "other")
+MAX_PRACTICE = 2        # a communication note keeps up to two "Practice" actions
 
 
 def text_of(value) -> str:
@@ -477,6 +494,7 @@ NOTE_SCHEMA = _obj({
         "type": {"type": "string", "enum": list(KIND_ICON)}})},
     "claims": {"type": "array", "items": _obj({"claim": _STR, "why": _STR})},
     "quote": _STR, "lesson": _STR, "habit": _STR,
+    "phrases": {"type": "array", "items": _STR},
 }, required=["title", "category", "tags", "summary", "key_points", "resources",
              "action_items", "claims"])
 
@@ -561,13 +579,25 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     if not data:
         raise RuntimeError("The AI gave no usable answer. Send the link again or try /redo.")
     clean_note_fields(data)       # wrong types can't crash the note any more
+    kind = data["category"]       # the video type
     data["action_items"], extras, data["creator_offers"] = split_actions(
-        clean_actions(data.get("action_items", [])))
+        clean_actions(data.get("action_items", [])),
+        MAX_PRACTICE if kind == "communication" else MAX_ACTIONS)
     data["other_ideas"] = [a["text"] for a in extras]
     data["claims"] = clean_claims(data.get("claims", []))
+    data["phrases"] = text_list(data.get("phrases")) if kind == "communication" else []
+    if kind == "communication":
+        for a in data["action_items"]:
+            if not a["text"].lower().startswith("practi"):
+                a["text"] = "Practice: " + a["text"]
     clean_motivation_fields(data, transcript + "\n" + caption)
     merge_habit_and_actions(data)             # one idea = one to-do
-    data["tags"] = clean_tags(data.get("tags", []))
+    if kind == "funny":           # one-line summary and the transcript, nothing to do
+        data["summary"] = " ".join(data["summary"].split())
+        for key in ("action_items", "other_ideas", "claims", "creator_offers", "key_points",
+                    "resources"):
+            data[key] = []
+    data["tags"] = clean_tags([kind, *clean_tags(data.get("tags", []))])
     data["resources"] = drop_invented_links(data["resources"], transcript + "\n" + screen)
     data["resources"] = drop_link_borrowers(data["resources"], said)
     data["resources"] = mark_unverified_names(data["resources"], transcript + "\n" + screen)
@@ -597,8 +627,8 @@ DEFAULT_ACTION_NOTICE = "⚠️ No action found, added a default"
 def ensure_action(data: dict) -> None:
     """Every new note gets a to-do. No action left (the AI gave none, or only "comment X")?
     Ask once more; still none: "Try <main resource>: <link>", or "Review this note"."""
-    if data.get("action_items") or data.get("habit"):    # a habit is the note's to-do
-        return
+    if data.get("action_items") or data.get("habit") or data.get("category") == "funny":
+        return                    # a habit is the note's to-do; a funny video has none
     main = next((r for r in data.get("resources", []) if isinstance(r, dict) and r.get("name")
                  and not r.get("unverified")), None)
     prompt = (ACTION_RETRY_PROMPT.replace("<<TITLE>>", data.get("title", ""))
@@ -998,7 +1028,7 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
         f"# {data['title']}",
         "",
         f"- Date: {now:%Y-%m-%d %H:%M}",
-        f"- Category: {data['category']}",
+        f"- Type: {data['category']}",
         tags_line(data.get("tags", [])),
         f"- Source: {source or '-'}",
         *([f"- Creator: {data['creator']}"] if data.get("creator") else []),
@@ -1009,20 +1039,20 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
         data["summary"],
         "",
         *motivation_lines(data),
-        *claims_lines(data),
-        *creator_offer_lines(data),
-        "## Key points",
-        *[f"- {p}" for p in data["key_points"]],
-        "",
-        "## Resources",
     ]
-    lines += [f"- {resource_line(r, data['category'])}" for r in data["resources"]]
+    kind = data["category"]
+    if kind == "communication":
+        lines += ["## Phrases to use", *[f"- {p}" for p in data.get("phrases", [])], "",
+                  "## Techniques", *[f"- {p}" for p in data["key_points"]], "",
+                  *claims_lines(data), *creator_offer_lines(data)]
+    elif kind != "funny":          # a funny note is the summary and the transcript only
+        lines += [*claims_lines(data), *creator_offer_lines(data),
+                  "## Key points", *[f"- {p}" for p in data["key_points"]], "",
+                  "## Resources", *[f"- {resource_line(r, kind)}" for r in data["resources"]], ""]
+    if kind != "funny":
+        lines += ["## Action items", *[action_line(a) for a in data["action_items"]], "",
+                  *other_ideas_lines(data)]
     lines += [
-        "",
-        "## Action items",
-        *[action_line(a) for a in data["action_items"]],
-        "",
-        *other_ideas_lines(data),
         "## Transcript",
         transcript or "(no speech)",
         "",
@@ -1534,7 +1564,7 @@ def find_note_by_source(url: str) -> Path | None:
     return next((p for p in paths if p.is_file()), None)
 
 
-SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Resources", "Action items")
+SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Phrases to use", "Techniques", "Resources", "Action items")
 
 
 def short_note(text: str) -> str:
@@ -1601,8 +1631,8 @@ def open_actions() -> list[dict]:
     for note in note_paths(NOTES_DIR):
         lines = note.read_text(encoding="utf-8").splitlines()
         title = lines[0].lstrip("# ").strip() if lines else note.stem
-        category = next((ln[len("- Category: "):].strip() for ln in lines[:8]
-                         if ln.startswith("- Category: ")), "")
+        category = next((ln.split(": ", 1)[1].strip() for ln in lines[:8]
+                         if ln.startswith(("- Type: ", "- Category: "))), "")
         section = ""
         for i, line in enumerate(lines):
             if line.startswith("## "):
@@ -2029,8 +2059,9 @@ def fix_names(text: str, fixes: list[dict] | None = None) -> str:
 
         def swap(m, fix=fix, near=near):
             if near:
-                before = re.split(r"[.!?\n]", m.string[:m.start()])[-1]    # same sentence only
-                after = re.split(r"[.!?\n]", m.string[m.end():])[0]
+                # same sentence only; one newline is a Whisper pause, a blank line a new slide
+                before = re.split(r"[.!?]|\n\n", m.string[:m.start()])[-1]
+                after = re.split(r"[.!?]|\n\n", m.string[m.end():])[0]
                 around = re.findall(r"\w+", before)[-NEAR_WORDS:] + re.findall(r"\w+", after)[:NEAR_WORDS]
                 if not near & {w.lower() for w in around}:
                     return m.group(0)            # 'IQ test' stays 'IQ test'
@@ -2172,7 +2203,7 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
     return done
 
 
-SECTION_WEIGHT = {"title": 5, "Key points": 3, "Resources": 3, "Summary": 2,
+SECTION_WEIGHT = {"title": 5, "Key points": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
                   "Key quote": 3, "Main lesson": 3, "Habit to try": 2, "Claims to check": 2,
                   "Action items": 2, "Post caption": 1, "Transcript": 1, "On-screen text": 1}
 
@@ -2226,7 +2257,7 @@ def search_notes(query: str, limit: int = 15, match_all: bool = True) -> list[di
 
 SEARCH_INDEX_FILE = Path(os.getenv("SEARCH_INDEX_FILE", "search_index.json"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
-EMBED_SECTIONS = ("Summary", "Key points", "Resources")
+EMBED_SECTIONS = ("Summary", "Key points", "Phrases to use", "Techniques", "Resources")
 MEANING_WEIGHT = 0.7                     # the rest (0.3) is the exact-word score
 # A note with no exact or near-exact title match needs at least this raw meaning score (cosine 0-1).
 # 0.6 from real notes: unrelated queries top out near 0.55, real matches start near 0.62.
@@ -2624,7 +2655,7 @@ def index_text() -> str:
         rows.append((f"{saved:%Y-%m-%d %H:%M}" if saved else "-", path.name,
                      f"- {saved:%Y-%m-%d}" if saved else "- -",
                      lines[0].lstrip("# ").strip() if lines else path.stem,
-                     _header_value(lines, "Category") or "other", c))
+                     _header_value(lines, "Type") or _header_value(lines, "Category") or "other", c))
     rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
     return "\n".join(["# Notes index", "", "Newest first. Date | title | category | actions.", ""]
                      + [f"{d} | {t} | {cat} | open {c['open']}, done {c['done']}"
@@ -2678,7 +2709,7 @@ def tidy_outside_note(text: str, path: Path) -> str:
     saved = _note_date(path, lines) or datetime.fromtimestamp(path.stat().st_mtime)
     missing = [f"- {k}: {v}" for k, v in (("Date", f"{saved:%Y-%m-%d %H:%M}"),
                                           ("Category", "other"), ("Source", "-"))
-               if not _header_value(lines, k)]
+               if not _header_value(lines, k) and not (k == "Category" and _header_value(lines, "Type"))]
     if missing:
         i = 1
         while i < len(lines) and not lines[i].strip():
@@ -2808,7 +2839,9 @@ def backfill_text(path: Path, text: str) -> str:
         return text
     end = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), len(lines))
     head = lines[1:end]
-    found = {k: next((ln for ln in head if ln.startswith(f"- {k}:")), None) for k in HEADER_ORDER}
+    found = {k: next((ln for ln in head if ln.startswith(f"- {k}:")
+                      or (k == "Category" and ln.startswith("- Type:"))), None)   # Type = new Category
+             for k in HEADER_ORDER}
     rest = [ln for ln in head if ln not in found.values()]
     saved = _note_date(path, lines)
     found["Date"] = found["Date"] or (f"- Date: {saved:%Y-%m-%d %H:%M}" if saved else None)
@@ -2867,7 +2900,7 @@ def stats_between(start: date, end: date) -> dict:
             text = path.read_text(encoding="utf-8")
             if created and start <= created <= end:
                 stats["saved"] += 1
-                m = re.search(r"^- Category: (\w+)", text, re.M)
+                m = re.search(r"^- (?:Type|Category): (\w+)", text, re.M)
                 cat = m.group(1) if m else "other"
                 stats["categories"][cat] = stats["categories"].get(cat, 0) + 1
                 for t in read_tags(path):
@@ -3757,9 +3790,10 @@ def note_sections(path: Path) -> dict:
             current = line[3:].strip()
             sections[current] = []
         elif current is None:
-            m = re.match(r"- (Category|Source|Creator): (.*)", line)
+            m = re.match(r"- (Type|Category|Source|Creator): (.*)", line)
             if m:
-                sections[m.group(1).lower()] = m.group(2).strip()
+                key = "category" if m.group(1) == "Type" else m.group(1).lower()
+                sections[key] = m.group(2).strip()
         elif line.strip():
             sections[current].append(line.strip())
     return sections
@@ -3769,6 +3803,7 @@ ACT_AS = {
     "programming": "an experienced software engineer and AI-tools expert",
     "tech": "an experienced tech expert who explains AI tools clearly",
     "motivation": "a supportive personal coach who turns ideas into small habits",
+    "communication": "a friendly communication coach who helps me practise real conversations",
 }
 
 
@@ -3780,7 +3815,7 @@ def plan_parts(path: Path) -> dict:
                             if line.startswith("- [ ] ")])
     # "Comment X / DM me / link in bio" are ways to reach the creator: Claude can't do
     # them, so they go into a separate "backup" part instead of the actions.
-    all_points = [line.lstrip("- ") for line in s.get("Key points", [])]
+    all_points = [line.lstrip("- ") for line in s.get("Key points", []) + s.get("Techniques", [])]
     offers = list(dict.fromkeys(
         [line[len("- Offer: "):] for line in s.get("From the creator", [])
          if line.startswith("- Offer: ")]

@@ -64,7 +64,7 @@ def format_reply(data: dict, note_path: Path) -> str:
     lang_tag = f"  🌐 {lang}→en" if lang != "en" else ""
     if processor.slide_total(data) > 1:
         lang_tag += f"  🎞 {processor.slide_summary(data)}"
-    parts = [f"📝 {data['title']}  [{data['category']}]{lang_tag}"]
+    parts = [f"📝 {data['title']}  [Type: {data['category']}]{lang_tag}"]
     if data.get("tags"):
         parts.append("🏷 " + " ".join(f"#{t}" for t in data["tags"]))
     parts += ["", data["summary"]]
@@ -75,8 +75,11 @@ def format_reply(data: dict, note_path: Path) -> str:
         parts += ["", f"💡 Lesson: {data['lesson']}"]
     if data.get("habit"):
         parts += ["", f"🔁 Habit to try: {processor.habit_prefix(data)}{data['habit']}"]
+    if data.get("phrases"):
+        parts += ["", "🗣 Phrases to use:", *[f"• “{p}”" for p in data["phrases"]]]
     if data["key_points"]:
-        parts += ["", "Key points:", *[f"• {p}" for p in data["key_points"]]]
+        label = "Techniques:" if data["category"] == "communication" else "Key points:"
+        parts += ["", label, *[f"• {p}" for p in data["key_points"]]]
     if data["resources"]:
         parts += ["", "Resources:"]
         parts += [f"• {processor.resource_line(r, data['category'])}" for r in data["resources"]]
