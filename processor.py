@@ -132,6 +132,9 @@ Return ONLY a JSON object with these keys:
   languages. Use the product's own name (e.g. "Claude Code", not "Claude's coding tool").
   Fix obvious OCR typos. Only use a URL that was actually shown or said; never invent one.
   Use "" for link otherwise (never "N/A").
+  A video the reel tells me to watch (a YouTube video, talk or podcast episode) is a resource
+  too: "name" = its exact title, "creator" = the channel or person who made it ("" if not said).
+  Then add an action "Watch <title> by <creator>".
 - "action_items": list of 1-2 objects {"text": "...", "priority": "high" | "normal" | "low",
   "type": "ai" | "habit" | "lookup"}.
   Fewer is better: I have little time, so give only the one or two actions that are really
@@ -488,7 +491,8 @@ NOTE_SCHEMA = _obj({
     "tags": {"type": "array", "items": _STR},
     "summary": _STR,
     "key_points": {"type": "array", "items": _STR},
-    "resources": {"type": "array", "items": _obj({"name": _STR, "link": _STR})},
+    "resources": {"type": "array", "items": _obj({"name": _STR, "link": _STR, "creator": _STR},
+                                                 ["name", "link"])},
     "action_items": {"type": "array", "items": _obj({
         "text": _STR, "priority": {"type": "string", "enum": ["high", "normal", "low"]},
         "type": {"type": "string", "enum": list(KIND_ICON)}})},
@@ -607,6 +611,9 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     data["resources"] = fill_known_links(data["resources"])     # links from past notes and the catalog
     data["resources"] = enrich_with_github(data["resources"], data["category"],
                                            transcript + "\n" + screen)
+    data["resources"] = find_youtube_links(data["resources"], [a["text"] for a in data["action_items"]])
+    for a in data["action_items"]:
+        a["text"] = add_watch_link(a["text"], data["resources"])
     data["resources"] = drop_linkless_repeats(data["resources"])
     ensure_action(data)
     return data
@@ -921,6 +928,95 @@ def enrich_with_github(resources: list, category: str, source_text: str) -> list
     return resources
 
 
+# ---- YouTube links for videos a reel mentions ------------------------------------------------
+# A video is a resource that a "Watch ..." action names. Only its title and creator go to
+# YouTube search, never note text.
+
+YOUTUBE_MAX_SEARCHES = 6      # per note
+YOUTUBE_RESULTS = 5           # results looked at per search
+YOUTUBE_MATCH = 0.85          # title (and channel) likeness needed; below it: "No link found"
+NET_TIMEOUT = 10              # seconds, the same as the GitHub lookups
+WATCH_RE = re.compile(r"\bwatch\b", re.I)
+
+
+def youtube_search(query: str) -> list[dict]:
+    """yt-dlp search, nothing downloaded: [{'id', 'title', 'channel', 'duration', ...}]."""
+    import yt_dlp
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True,
+            "extract_flat": True, "socket_timeout": NET_TIMEOUT}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"ytsearch{YOUTUBE_RESULTS}:{query}", download=False) or {}
+    return [e for e in info.get("entries") or [] if e]
+
+
+def _alike(a: str, b: str) -> bool:
+    norm = lambda s: " ".join(re.sub(r"[^a-z0-9]+", " ", s.lower()).split())   # noqa: E731
+    return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() >= YOUTUBE_MATCH
+
+
+def youtube_match(title: str, creator: str = "") -> dict | None:
+    """The YouTube video with this title (and channel, when known), or None. Never a guess:
+    a failed or slow search is None too, so the note keeps "No link found"."""
+    try:
+        results = youtube_search(f"{title} {creator}".strip())
+    except Exception as exc:                     # timeout, offline, yt-dlp error
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube: search skipped: {exc!r}"[:300], flush=True)
+        return None
+    for e in results:
+        channel = str(e.get("channel") or e.get("uploader") or "").strip()
+        same_channel = (not creator or _alike(creator, channel)
+                        or (len(squash(creator)) >= 3 and squash(creator) in squash(channel)))
+        # 'Rick Astley - Song (Official Video) | Hits': also try without brackets and channel name
+        full = str(e.get("title", ""))
+        bare = re.sub(r"[(\[].*?[)\]]", " ", full)
+        bare = bare.replace(channel, " ") if channel else bare
+        if e.get("id") and same_channel and any(_alike(title, t) for t in (full, bare, *bare.split("|"))):
+            return {"link": f"https://www.youtube.com/watch?v={e['id']}", "channel": channel,
+                    "duration": int(e.get("duration") or 0)}
+    return None
+
+
+def find_youtube_links(resources: list, actions: list[str]) -> list:
+    """Videos with no link (a "Watch ..." action names them) get a YouTube link when a search
+    finds a close title match. At most YOUTUBE_MAX_SEARCHES searches per note."""
+    watch = [fix_names(a) for a in actions if WATCH_RE.search(a)]
+    searches = 0
+    for r in resources:
+        if not isinstance(r, dict) or str(r.get("link", "")).strip() or r.get("unverified"):
+            continue
+        title = fix_names(str(r.get("name", ""))).strip()
+        action = next((a for a in watch if len(squash(title)) >= 3 and squash(title) in squash(a)), None)
+        if action is None:
+            continue
+        if searches >= YOUTUBE_MAX_SEARCHES:
+            break
+        searches += 1
+        creator = fix_names(str(r.get("creator") or "")).strip()
+        at = action.lower().find(title.lower())
+        by = re.match(r"\W*by\s+([^:—📅]+)", action[at + len(title):]) if at >= 0 and not creator else None
+        creator = creator or (by.group(1).strip(" .'\"") if by else "")
+        hit = youtube_match(title, creator)
+        if hit:
+            r.update(name=title, **hit)
+    return resources
+
+
+def add_watch_link(text: str, resources: list) -> str:
+    """'Watch X by Y' -> 'Watch X by Y: <YouTube link>' for a video found on YouTube."""
+    if not WATCH_RE.search(text):
+        return text
+    for r in resources:
+        if isinstance(r, dict) and "channel" in r and r.get("link") and r["link"] not in text \
+                and squash(str(r.get("name", ""))) in squash(text):
+            return f"{text.rstrip()}: {r['link']}"
+    return text
+
+
+def format_length(seconds: int) -> str:
+    h, m, s = seconds // 3600, seconds % 3600 // 60, seconds % 60
+    return f"{h}:{m:02}:{s:02}" if h else f"{m}:{s:02}"
+
+
 STALE_DAYS = 365
 
 
@@ -992,6 +1088,8 @@ def resource_line(r, category: str = "") -> str:
     if r.get("unverified"):
         name += " (unverified)"
     line = f"{name} {link}".strip()
+    if r.get("channel"):                          # a YouTube video (see find_youtube_links)
+        line += f" · {r['channel']}" + (f" · {format_length(int(r['duration']))}" if r.get("duration") else "")
     if r.get("also"):                             # links inside the same repo (see fold_repo_links)
         line += " · also: " + ", ".join(r["also"])
     if "stars" in r:
@@ -4240,16 +4338,24 @@ def relink_note(path: Path) -> tuple[str, int, int]:
     for r in missing:
         if not r["link"] and not r["unverified"]:
             r.update(find_repo(r["name"], text) or {})
+    todos = [ln for ln in lines if ln.startswith("- [ ] ")]
+    find_youtube_links(missing, todos)
     missing = drop_linkless_repeats(missing)     # two empty lines for one tool, now both linked
     found = fixed + sum(1 for r in missing if r["link"])
     kept = [r for r in rows if "line" in r or any(r is m for m in missing)]
     dropped = end - start - len(kept)
     if found or dropped:
         new = [r["line"] if "line" in r else f"- {resource_line(r)}" for r in kept]   # a blank line stays blank
+        out = lines[:start] + new + lines[end:]
+        for i, ln in enumerate(out):             # the YouTube link goes on its "Watch ..." to-do too
+            if ln.startswith("- [ ] "):
+                due = DUE_RE.search(ln)
+                cut = due.start() if due else len(ln)
+                out[i] = add_watch_link(ln[:cut], missing) + ln[cut:]
         with _write_lock:
             if path.read_text(encoding="utf-8") != text:   # ticked while we looked up links: again
                 return relink_note(path)
-            write_text_atomic(path, "\n".join(lines[:start] + new + lines[end:]) + "\n")
+            write_text_atomic(path, "\n".join(out) + "\n")
             after_notes_change()                 # INDEX.md, DONE.md and the search index
     return title, found, dropped
 

@@ -37,4 +37,5 @@ def private_files_in_tmp(tmp_path, monkeypatch):
     def no_network(*a, **k):
         raise processor.requests.exceptions.ConnectionError("no network in tests")
     monkeypatch.setattr(processor.requests, "post", no_network)
+    monkeypatch.setattr(processor, "youtube_search", no_network)   # a test that needs it fakes it
     (tmp_path / "private").mkdir()
