@@ -1,5 +1,5 @@
 # Progress - YouTube links for videos a reel mentions
-Branch: feature/youtube-links (from main, after #70). Status: in progress.
+Branch: feature/youtube-links (from main, after #70). Status: done, PR open, not merged.
 
 ## Done
 - processor: the prompt lists a video the reel tells you to watch as a resource (exact title,
@@ -20,5 +20,7 @@ Branch: feature/youtube-links (from main, after #70). Status: in progress.
   names go to GitHub and YouTube search, never note text). CLAUDE.md edit was blocked for the
   agent: the owner must change rule 5 by hand.
 
+- Chat simulator with the real local model: 24 PASS, 0 FAIL.
+
 ## Next step
-- Chat simulator, review, push, PR.
+- Owner: merge, then restart the bot from the tray.
