@@ -1,46 +1,22 @@
-# Progress - video type detection
-Branch: feature/video-type (from main, after #67). Status: done, PR open, not merged.
+# Progress - YouTube links for videos a reel mentions
+Branch: feature/youtube-links (from main, after #70). Status: in progress.
 
 ## Done
-- processor: the note prompt asks for one type: tech, motivation, communication, funny or
-  other. Same single AI call as before (the old category field). Anything else -> other.
-- processor: new notes save `- Type: X` in place of `- Category: X`, and the type as the
-  first tag. Old notes are not changed. Every reader takes both `Type` and `Category`:
-  open_actions, INDEX.md, stats, backfill, outside-note tidy, note_sections and /plan.
-- processor: communication notes: Summary, Phrases to use, Techniques, Claims to check,
-  up to 2 actions that start with "Practice". Search and /plan read the new sections.
-- processor: funny notes: one-line Summary, then Transcript. No actions, claims, key points
-  or resources. No default action is added.
-- processor: the transcript keeps one line per Whisper segment (a pause), for every new note.
-  If a Whisper loop is cut out, it stays one line as before.
-- bot: the reply shows `[Type: X]`, and Phrases to use / Techniques for communication.
-- Tests: tests/test_video_type.py (each type, fallback, old notes, funny transcript).
-  861 passed. Review fix: a name-fix hint word still counts across a pause line.
-- Chat simulator with the real local model: 24 PASS, 0 FAIL.
+- processor: the prompt lists a video the reel tells you to watch as a resource (exact title,
+  optional "creator"), with a "Watch <title> by <creator>" action.
+- processor: `find_youtube_links` runs after `fill_known_links` and `enrich_with_github`. A video
+  is a linkless resource named in a "Watch ..." action. yt-dlp `ytsearch5`, flat, no download,
+  10 s socket timeout, max 6 searches per note. Title + creator only (name fixes first).
+  Accepted only with title likeness >= 0.85 (also tried without brackets and channel name) and,
+  when a creator is known, the same channel. Any error: skipped, "No link found" stays.
+- `resource_line` shows `Title <link> · Channel · 12:34`. The link is added to the "Watch ..." to-do.
+- `/relink` runs the same finder and adds the link to the open "Watch ..." to-do (before a due date).
+- Tests: tests/test_youtube_links.py (good match, weak match, channel mismatch, no results,
+  timeout, 6-search cap, name fixes, new note, /relink). conftest blocks real YouTube search.
+  871 passed.
+- Docs: README and HANDOVER give the privacy rule (only tool names, video titles and creator
+  names go to GitHub and YouTube search, never note text). CLAUDE.md edit was blocked for the
+  agent: the owner must change rule 5 by hand.
 
 ## Next step
-- Owner: merge, then restart the bot from the tray.
-- Watch the next brief and Sunday review: is the quick win small enough, and are the
-  old actions right to skip? OLD_DAYS and QUICK_WIN_CHARS in processor.py tune it.
-# Progress - video type detection
-Branch: feature/video-type (from main, after #67). Status: done, PR open, not merged.
-
-## Done
-- processor: the note prompt asks for one type: tech, motivation, communication, funny or
-  other. Same single AI call as before (the old category field). Anything else -> other.
-- processor: new notes save `- Type: X` in place of `- Category: X`, and the type as the
-  first tag. Old notes are not changed. Every reader takes both `Type` and `Category`:
-  open_actions, INDEX.md, stats, backfill, outside-note tidy, note_sections and /plan.
-- processor: communication notes: Summary, Phrases to use, Techniques, Claims to check,
-  up to 2 actions that start with "Practice". Search and /plan read the new sections.
-- processor: funny notes: one-line Summary, then Transcript. No actions, claims, key points
-  or resources. No default action is added.
-- processor: the transcript keeps one line per Whisper segment (a pause), for every new note.
-  If a Whisper loop is cut out, it stays one line as before.
-- bot: the reply shows `[Type: X]`, and Phrases to use / Techniques for communication.
-- Tests: tests/test_video_type.py (each type, fallback, old notes, funny transcript).
-  861 passed. Review fix: a name-fix hint word still counts across a pause line.
-
-## Next step
-- Owner: merge, then restart the bot from the tray.
-- Send a few reels of each type and check the type the AI picks.
+- Chat simulator, review, push, PR.
