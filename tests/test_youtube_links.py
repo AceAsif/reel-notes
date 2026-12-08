@@ -127,7 +127,24 @@ def test_relink_runs_the_youtube_finder(monkeypatch):
     text = path.read_text(encoding="utf-8")
     assert sent == ["How I Learn Anything Fast Ali Abdaal"]
     assert "- How I Learn Anything Fast https://www.youtube.com/watch?v=abc123def45 · Ali Abdaal · 12:34" in text
-    assert ("- [ ] Watch How I Learn Anything Fast by Ali Abdaal: "
-            "https://www.youtube.com/watch?v=abc123def45 📅 2026-12-20") in text
-    assert "- [x] Watch How I Learn Anything Fast again\n" in text      # done items are not touched
+    assert "- [x] Watch How I Learn Anything Fast again\n" in text
     assert "- Some Tool — No link found" in text
+
+
+def test_relink_leaves_todo_lines_so_reminders_still_match(monkeypatch):
+    p.NOTES_DIR.mkdir(parents=True)
+    path = p.NOTES_DIR / "2026-12-08_learn.md"
+    path.write_text(NOTE, encoding="utf-8")
+    monkeypatch.setattr(p, "github_request", lambda path, params=None: (404, None))
+    monkeypatch.setattr(p, "after_notes_change", lambda: None)
+    monkeypatch.setattr(p, "youtube_search", fake_search([HIT]))
+    before = [a["id"] for a in p.open_actions()]
+    p.relink_note(path)
+    assert "- [ ] Watch How I Learn Anything Fast by Ali Abdaal 📅 2026-12-20\n" in path.read_text(encoding="utf-8")
+    assert [a["id"] for a in p.open_actions()] == before
+
+
+def test_youtube_video_is_not_a_tool():
+    assert p.tool_type("How I Learn Anything Fast", "https://www.youtube.com/watch?v=abc123def45") == "video"
+    assert "video" not in p.TOOL_TYPES_SHOWN
+    assert p.tool_type("Claude Code", "https://github.com/anthropics/claude-code") == "repo"

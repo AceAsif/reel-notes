@@ -2033,6 +2033,8 @@ def tool_type(name: str, link: str) -> str:
         return "channel"
     if COURSE_NAME_RE.search(name):
         return "course"
+    if YOUTUBE_ID_RE.search(link):               # a video the reel named, not a tool
+        return "video"
     return "repo" if GITHUB_REPO_RE.search(link) else "tool"
 
 
@@ -4346,12 +4348,8 @@ def relink_note(path: Path) -> tuple[str, int, int]:
     dropped = end - start - len(kept)
     if found or dropped:
         new = [r["line"] if "line" in r else f"- {resource_line(r)}" for r in kept]   # a blank line stays blank
+        # to-do lines stay as they are: a reminder finds its to-do by a hash of the text
         out = lines[:start] + new + lines[end:]
-        for i, ln in enumerate(out):             # the YouTube link goes on its "Watch ..." to-do too
-            if ln.startswith("- [ ] "):
-                due = DUE_RE.search(ln)
-                cut = due.start() if due else len(ln)
-                out[i] = add_watch_link(ln[:cut], missing) + ln[cut:]
         with _write_lock:
             if path.read_text(encoding="utf-8") != text:   # ticked while we looked up links: again
                 return relink_note(path)
