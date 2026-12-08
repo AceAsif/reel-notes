@@ -19,6 +19,8 @@ act on them. The goal is not only to store notes but to turn them into actions.
 - 100% **free and local**. No paid APIs. AI runs on local Ollama (`qwen3:8b`).
 - **Private**. Notes live in a synced folder outside the repo (`NOTES_DIR` in `.env`). Never read or
   commit the private files listed in `CLAUDE.md` (all in `.gitignore`).
+- **Privacy**: only tool names, video titles and creator names go to outside lookups (GitHub and
+  YouTube search), never note text.
 - Only the allowed user can use it (`ALLOWED_USER_ID`).
 - Bot messages must stay short and in simple English.
 
@@ -45,6 +47,7 @@ processor.py ── all logic (no Telegram code)
    ├─ ffmpeg+Tesseract .. on-screen text (a frame every 2 s) and photo/screenshot OCR
    ├─ Ollama (HTTP) ..... /api/generate JSON (notes, /ask), /api/chat (chat mode)
    ├─ GitHub REST API ... repo lookup, stars, last update, archived, licence
+   ├─ yt-dlp search ..... YouTube link for a video the reel names (title + creator only)
    └─ Markdown files .... the ONLY database (one .md per note in NOTES_DIR)
 ```
 
@@ -80,7 +83,9 @@ per command and has no index.
    `clean_actions`, `clean_claims`, `clean_tags`, `clean_motivation_fields`,
    `drop_invented_links` (links kept only if seen in the video/OCR/caption),
    `enrich_with_github` (adds real repo info; GitHub search only when the video talks
-   about code, and never for course/doc-like names), `repo_warnings`.
+   about code, and never for course/doc-like names), `repo_warnings`,
+   `find_youtube_links` (a video named in a "Watch ..." action: yt-dlp `ytsearch`, flat, max 6
+   searches per note, strict title and channel match, else "No link found"; `/relink` runs it too).
 7. `save_note` writes `YYYY-MM-DD_HHMM_title.md`; bot replies with a formatted summary.
 
 **Screenshots:** a photo (or album, grouped by `media_group_id`, max 10) goes through the
