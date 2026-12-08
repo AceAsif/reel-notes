@@ -1,9 +1,11 @@
-"""YouTube links for videos a reel mentions: a fake yt-dlp search, no network."""
+"""YouTube links for videos a reel mentions: a fake AI step and a fake yt-dlp search, no network."""
 from datetime import datetime
 
 import processor as p
 
 HIT = {"id": "abc123def45", "title": "How I Learn Anything Fast", "channel": "Ali Abdaal", "duration": 754}
+LINK = "https://www.youtube.com/watch?v=abc123def45"
+SAID = "Go watch the YouTube video How I Learn Anything Fast by Ali Abdaal."
 
 
 def fake_search(results, sent=None):
@@ -14,42 +16,57 @@ def fake_search(results, sent=None):
     return search
 
 
+def fake_ai(videos, note=None, prompts=None):
+    """The video step gets `videos`; the note prompt gets `note`."""
+    def ask(prompt, schema=None, **k):
+        if prompts is not None:
+            prompts.append(prompt)
+        if prompt.startswith("List the YouTube videos"):
+            return {"videos": videos}
+        return dict(note or {})
+    return ask
+
+
 def video(name="How I Learn Anything Fast", **extra):
     return {"name": name, "link": "", **extra}
+
+
+def ali(title="How I Learn Anything Fast", creator="Ali Abdaal"):
+    return {"title": title, "creator": creator}
 
 
 def test_good_match_gets_link_channel_and_length(monkeypatch):
     sent = []
     monkeypatch.setattr(p, "youtube_search", fake_search([HIT], sent))
-    res = p.find_youtube_links([video()], ["Watch How I Learn Anything Fast by Ali Abdaal"])
-    assert res[0]["link"] == "https://www.youtube.com/watch?v=abc123def45"
+    res = [video()]
+    assert p.find_youtube_links(res, [ali()]) == (1, 1)
+    assert res[0]["link"] == LINK
     assert sent == ["How I Learn Anything Fast Ali Abdaal"]     # only title and creator are sent
-    line = p.resource_line(res[0])
-    assert line == "How I Learn Anything Fast https://www.youtube.com/watch?v=abc123def45 · Ali Abdaal · 12:34"
-    assert p.add_watch_link("Watch How I Learn Anything Fast by Ali Abdaal", res) == \
-        "Watch How I Learn Anything Fast by Ali Abdaal: https://www.youtube.com/watch?v=abc123def45"
-
-
-def test_weak_title_or_other_channel_is_rejected(monkeypatch):
-    weak = {**HIT, "title": "Learn Anything in 20 Hours"}
-    monkeypatch.setattr(p, "youtube_search", fake_search([weak]))
-    res = p.find_youtube_links([video()], ["Watch How I Learn Anything Fast"])
-    assert res[0]["link"] == "" and "No link found" in p.resource_line(res[0])
-    monkeypatch.setattr(p, "youtube_search", fake_search([{**HIT, "channel": "Copy Cat Clips"}]))
-    res = p.find_youtube_links([video(creator="Ali Abdaal")], ["Watch How I Learn Anything Fast"])
-    assert res[0]["link"] == ""
+    assert p.resource_line(res[0]) == f"How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34"
 
 
 def test_title_with_channel_and_brackets_still_matches(monkeypatch):
     dressed = {**HIT, "title": "Ali Abdaal - How I Learn Anything Fast (Full Video) | Study Tips"}
     monkeypatch.setattr(p, "youtube_search", fake_search([dressed]))
-    res = p.find_youtube_links([video(creator="Ali Abdaal")], ["Watch How I Learn Anything Fast"])
-    assert res[0]["link"].endswith("abc123def45")
+    res = [video()]
+    p.find_youtube_links(res, [ali()])
+    assert res[0]["link"] == LINK
+
+
+def test_weak_title_or_other_channel_is_rejected(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([{**HIT, "title": "Learn Anything in 20 Hours"}]))
+    res = [video()]
+    assert p.find_youtube_links(res, [ali(creator="")]) == (1, 0)
+    assert "No link found" in p.resource_line(res[0])
+    monkeypatch.setattr(p, "youtube_search", fake_search([{**HIT, "channel": "Copy Cat Clips"}]))
+    p.find_youtube_links(res, [ali()])
+    assert res[0]["link"] == ""
 
 
 def test_no_results_keeps_no_link(monkeypatch):
     monkeypatch.setattr(p, "youtube_search", fake_search([]))
-    res = p.find_youtube_links([video()], ["Watch How I Learn Anything Fast"])
+    res = [video()]
+    p.find_youtube_links(res, [ali()])
     assert res[0]["link"] == ""
 
 
@@ -57,50 +74,88 @@ def test_timeout_is_skipped(monkeypatch):
     def slow(query):
         raise TimeoutError("read timed out")
     monkeypatch.setattr(p, "youtube_search", slow)
-    res = p.find_youtube_links([video()], ["Watch How I Learn Anything Fast"])
+    res = [video()]
+    assert p.find_youtube_links(res, [ali()]) == (1, 0)
     assert res[0]["link"] == ""
 
 
-def test_only_videos_named_in_a_watch_action_are_searched(monkeypatch):
+def test_a_video_with_no_resource_line_is_not_searched(monkeypatch):
     sent = []
-    monkeypatch.setattr(p, "youtube_search", fake_search([], sent))
-    p.find_youtube_links([{"name": "Claude Code", "link": ""}, video(unverified=True)],
-                         ["Try Claude Code", "Watch How I Learn Anything Fast"])
-    assert sent == []                                     # a tool, and a title the reel never said
+    monkeypatch.setattr(p, "youtube_search", fake_search([HIT], sent))
+    res = [{"name": "Claude Code", "link": ""}]
+    assert p.find_youtube_links(res, [ali()]) == (0, 0) and sent == []
 
 
 def test_at_most_six_searches_per_note(monkeypatch):
     sent = []
     monkeypatch.setattr(p, "youtube_search", fake_search([], sent))
     names = [f"Great Talk Number {n}" for n in range(8)]
-    p.find_youtube_links([video(n) for n in names], [f"Watch {n}" for n in names])
+    p.find_youtube_links([video(n) for n in names], [{"title": n, "creator": ""} for n in names])
     assert len(sent) == p.YOUTUBE_MAX_SEARCHES == 6
 
 
 def test_name_fixes_run_before_the_search(monkeypatch):
     sent = []
     monkeypatch.setattr(p, "youtube_search", fake_search([], sent))
-    p.find_youtube_links([video("cloud code in 10 minutes")], ["Watch cloud code in 10 minutes"])
+    p.find_youtube_links([video("Claude Code in 10 minutes")], [{"title": "cloud code in 10 minutes"}])
     assert sent == ["Claude Code in 10 minutes"]
 
 
-def test_new_note_links_the_video_and_its_watch_action(monkeypatch, tmp_path):
+def test_ai_step_finds_videos_with_no_watch_todo_and_logs(monkeypatch, capsys):
+    prompts = []
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([ali()], prompts=prompts))
+    monkeypatch.setattr(p, "youtube_search", fake_search([HIT]))
+    res = p.link_youtube_videos([video(), {"name": "Some Tool", "link": ""}], SAID)
+    assert res[0]["link"] == LINK and res[1]["link"] == ""
+    assert "youtube: extracted 1, searched 1, linked 1" in capsys.readouterr().out
+    assert SAID in prompts[0]                                    # the text only goes to the local AI
+
+
+def test_no_video_words_skip_the_ai_step(monkeypatch, capsys):
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+    p.link_youtube_videos([video()], "Install this tool and try it today.")
+    assert "youtube: skipped: the text names no video" in capsys.readouterr().out
+
+
+def test_empty_list_from_the_ai_links_nothing(monkeypatch, capsys):
+    sent = []
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([]))
+    monkeypatch.setattr(p, "youtube_search", fake_search([HIT], sent))
+    res = p.link_youtube_videos([video()], SAID)
+    assert res[0]["link"] == "" and sent == []
+    assert "youtube: extracted 0, searched 0, linked 0" in capsys.readouterr().out
+
+
+def test_ai_step_failing_is_skipped(monkeypatch, capsys):
+    p.link_youtube_videos([video()], SAID)                     # conftest: requests.post fails
+    assert "youtube: skipped: the AI step failed" in capsys.readouterr().out
+
+
+def test_new_note_links_the_video_without_a_watch_todo(monkeypatch, tmp_path):
     monkeypatch.setattr(p, "NOTES_DIR", tmp_path / "drive")
     monkeypatch.setattr(p, "enrich_with_github", lambda r, c, t: r)
     monkeypatch.setattr(p, "all_tags", lambda: [])
     monkeypatch.setattr(p, "youtube_search", fake_search([HIT]))
-    reply = {"title": "Learn faster", "category": "motivation", "tags": ["learning"], "summary": "S.",
-             "key_points": ["P"], "claims": [],
-             "resources": [{"name": "How I Learn Anything Fast", "link": "", "creator": "Ali Abdaal"}],
-             "action_items": [{"text": "Watch How I Learn Anything Fast by Ali Abdaal",
-                               "priority": "normal", "type": "lookup"}]}
-    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, **k: dict(reply))
-    said = "watch How I Learn Anything Fast by Ali Abdaal"
-    data = p.summarise(said, "", "")
-    text = p.save_note(data, said, "", "https://example.com/r",
+    note = {"title": "Learn faster", "category": "motivation", "tags": ["learning"], "summary": "S.",
+            "key_points": ["P"],
+            "claims": [{"claim": "The video is free on YouTube", "why": "Check it"},
+                       {"claim": "10x faster learning", "why": "No source"}],
+            "resources": [{"name": "How I Learn Anything Fast", "link": ""}],
+            "action_items": [{"text": "Try one study trick tonight", "priority": "normal", "type": "habit"}]}
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([ali()], note))
+    data = p.summarise(SAID, "", "")
+    text = p.save_note(data, SAID, "", "https://example.com/r",
                        saved_at=datetime(2026, 12, 8, 10, 0)).read_text(encoding="utf-8")
-    assert "- How I Learn Anything Fast https://www.youtube.com/watch?v=abc123def45 · Ali Abdaal · 12:34" in text
-    assert "Watch How I Learn Anything Fast by Ali Abdaal: https://www.youtube.com/watch?v=abc123def45" in text
+    assert f"- How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34" in text
+    assert "Watch" not in "\n".join(ln for ln in text.splitlines() if ln.startswith("- [ ]"))
+    assert [c["claim"] for c in data["claims"]] == ["10x faster learning"]
+
+
+def test_free_or_public_video_claims_are_dropped():
+    claims = [{"claim": "This YouTube video is free to watch", "why": "x"},
+              "The talk is publicly available", {"claim": "Free API for everyone", "why": "y"}]
+    assert [c["claim"] for c in p.clean_claims(claims)] == ["Free API for everyone"]
+    assert "free, public or available" in p.PROMPT
 
 
 NOTE = """# Learn faster
@@ -110,41 +165,34 @@ NOTE = """# Learn faster
 - Some Tool — No link found
 
 ## Action items
-- [ ] Watch How I Learn Anything Fast by Ali Abdaal 📅 2026-12-20
-- [x] Watch How I Learn Anything Fast again
+- [ ] Try one study trick tonight 📅 2026-12-20
+
+## Transcript
+Go watch the YouTube video How I Learn Anything Fast by Ali Abdaal.
 """
 
 
-def test_relink_runs_the_youtube_finder(monkeypatch):
+def test_relink_runs_the_ai_step_and_search(monkeypatch, capsys):
     p.NOTES_DIR.mkdir(parents=True)
     path = p.NOTES_DIR / "2026-12-08_learn.md"
     path.write_text(NOTE, encoding="utf-8")
     monkeypatch.setattr(p, "github_request", lambda path, params=None: (404, None))
     monkeypatch.setattr(p, "after_notes_change", lambda: None)
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([ali()]))
     sent = []
     monkeypatch.setattr(p, "youtube_search", fake_search([HIT], sent))
+    before = [a["id"] for a in p.open_actions()]
     assert p.relink_note(path) == ("Learn faster", 1, 0)
     text = path.read_text(encoding="utf-8")
     assert sent == ["How I Learn Anything Fast Ali Abdaal"]
-    assert "- How I Learn Anything Fast https://www.youtube.com/watch?v=abc123def45 · Ali Abdaal · 12:34" in text
-    assert "- [x] Watch How I Learn Anything Fast again\n" in text
-    assert "- Some Tool — No link found" in text
-
-
-def test_relink_leaves_todo_lines_so_reminders_still_match(monkeypatch):
-    p.NOTES_DIR.mkdir(parents=True)
-    path = p.NOTES_DIR / "2026-12-08_learn.md"
-    path.write_text(NOTE, encoding="utf-8")
-    monkeypatch.setattr(p, "github_request", lambda path, params=None: (404, None))
-    monkeypatch.setattr(p, "after_notes_change", lambda: None)
-    monkeypatch.setattr(p, "youtube_search", fake_search([HIT]))
-    before = [a["id"] for a in p.open_actions()]
-    p.relink_note(path)
-    assert "- [ ] Watch How I Learn Anything Fast by Ali Abdaal 📅 2026-12-20\n" in path.read_text(encoding="utf-8")
+    assert f"- How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34" in text
+    assert "- [ ] Try one study trick tonight 📅 2026-12-20\n" in text   # to-dos untouched
     assert [a["id"] for a in p.open_actions()] == before
+    assert "- Some Tool — No link found" in text
+    assert "youtube: extracted 1, searched 1, linked 1" in capsys.readouterr().out
 
 
 def test_youtube_video_is_not_a_tool():
-    assert p.tool_type("How I Learn Anything Fast", "https://www.youtube.com/watch?v=abc123def45") == "video"
+    assert p.tool_type("How I Learn Anything Fast", LINK) == "video"
     assert "video" not in p.TOOL_TYPES_SHOWN
     assert p.tool_type("Claude Code", "https://github.com/anthropics/claude-code") == "repo"
