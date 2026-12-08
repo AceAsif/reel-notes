@@ -1,26 +1,24 @@
-# Progress - YouTube links for videos a reel mentions
-Branch: feature/youtube-links (from main, after #70). Status: done, PR open, not merged.
+# Progress - YouTube videos found by their own AI step
+Branch: feature/youtube-extract (from main, after #71). Status: in progress.
+
+## Why
+A reel that listed YouTube videos got "No link found" for all of them: the finder only
+searched videos named in a "Watch ..." to-do, and qwen3:8b wrote none.
 
 ## Done
-- processor: the prompt lists a video the reel tells you to watch as a resource (exact title,
-  optional "creator"), with a "Watch <title> by <creator>" action.
-- processor: `find_youtube_links` runs after `fill_known_links` and `enrich_with_github`. A video
-  is a linkless resource named in a "Watch ..." action. yt-dlp `ytsearch5`, flat, no download,
-  10 s socket timeout, max 6 searches per note. Title + creator only (name fixes first).
-  Accepted only with title likeness >= 0.85 (also tried without brackets and channel name) and,
-  when a creator is known, the same channel. Any error: skipped, "No link found" stays.
-- `resource_line` shows `Title <link> · Channel · 12:34`. The link is added to the "Watch ..." to-do.
-- `/relink` runs the same finder. It puts the link only on the resource line: to-do lines stay
-  the same, so reminder ids (a hash of the to-do text) keep working. (Review fix 1.)
-- `tool_type`: a YouTube link is type "video", so videos stay out of `/tools`. (Review fix 2.)
-- Tests: tests/test_youtube_links.py (good match, weak match, channel mismatch, no results,
-  timeout, 6-search cap, name fixes, new note, /relink). conftest blocks real YouTube search.
-  873 passed.
-- Docs: README and HANDOVER give the privacy rule (only tool names, video titles and creator
-  names go to GitHub and YouTube search, never note text). CLAUDE.md edit was blocked for the
-  agent: the owner must change rule 5 by hand.
-
-- Chat simulator with the real local model: 24 PASS, 0 FAIL.
+- processor: `link_youtube_videos` runs a small local AI step (`VIDEO_PROMPT`, `VIDEO_SCHEMA`)
+  that lists {title, creator} from the spoken and on-screen text. It runs only when a resource
+  has no link and the text mentions YouTube, a video, watch, TED, a talk, a podcast or similar.
+- processor: `find_youtube_links` takes that list (no "Watch ..." to-do needed). Same strict
+  rules: title likeness >= 0.85, channel must match when a creator is known, max 6 searches.
+  The link goes on the matching resource line. No new to-dos; the note prompt no longer asks
+  for a "Watch ..." action.
+- One `youtube:` line in bot.log per run: extracted / searched / linked, or why it was skipped.
+- `/relink` runs the same step on the note text.
+- Claims: the prompt says never to list a claim about a YouTube video being free, public or
+  available, and `clean_claims` drops such claims (`FREE_VIDEO_CLAIM_RE`).
+- Tests: tests/test_youtube_links.py rewritten (fake AI and fake search). 877 passed.
+- Docs: README and HANDOVER.
 
 ## Next step
-- Owner: merge, then restart the bot from the tray.
+- Chat simulator, review, push, PR.
