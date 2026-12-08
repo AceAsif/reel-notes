@@ -326,8 +326,11 @@ LOW_PRIORITY_RE = re.compile(
 
 
 # "This YouTube video is free to watch": not worth checking, the link shows it
+# ('a free tool in this video' is still a claim to check)
 FREE_VIDEO_CLAIM_RE = re.compile(
-    r"(?=.*\b(?:youtube|videos?|talks?)\b)(?=.*\b(?:free|public|publicly|available|unlisted|private)\b)", re.I)
+    r".*(?:\b(?:youtube|videos?|talks?)\b(?: \w+){0,3} (?:is|are|was|were)\s+(?:free|public|publicly"
+    r"|available|unlisted|private)\b|\bon youtube for free\b|\bfree (?:youtube )?(?:videos?|talks?) "
+    r"(?:is|are|was|were) (?:on|available))", re.I)
 
 
 def clean_claims(items) -> list[dict]:

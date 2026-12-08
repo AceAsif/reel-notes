@@ -155,8 +155,12 @@ def test_new_note_links_the_video_without_a_watch_todo(monkeypatch, tmp_path):
 
 def test_free_or_public_video_claims_are_dropped():
     claims = [{"claim": "This YouTube video is free to watch", "why": "x"},
-              "The talk is publicly available", {"claim": "Free API for everyone", "why": "y"}]
-    assert [c["claim"] for c in p.clean_claims(claims)] == ["Free API for everyone"]
+              "The talk is publicly available", "The full talk is on YouTube for free",
+              {"claim": "Free API for everyone", "why": "y"},
+              "Free Claude Code course in this video", "This video shows a free tool that beats GPT"]
+    assert [c["claim"] for c in p.clean_claims(claims)] == [
+        "Free API for everyone", "Free Claude Code course in this video",
+        "This video shows a free tool that beats GPT"]
     assert "free, public or available" in p.PROMPT
 
 

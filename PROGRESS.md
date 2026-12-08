@@ -1,5 +1,5 @@
 # Progress - YouTube videos found by their own AI step
-Branch: feature/youtube-extract (from main, after #71). Status: in progress.
+Branch: feature/youtube-extract (from main, after #71). Status: done, PR open, not merged.
 
 ## Why
 A reel that listed YouTube videos got "No link found" for all of them: the finder only
@@ -20,5 +20,11 @@ searched videos named in a "Watch ..." to-do, and qwen3:8b wrote none.
 - Tests: tests/test_youtube_links.py rewritten (fake AI and fake search). 877 passed.
 - Docs: README and HANDOVER.
 
+- Review fixes: a video matches a resource line only by close title (a tool line "Claude Code"
+  no longer takes a "Claude Code in 10 minutes" video); the free-video claim filter keeps
+  "a free tool in this video" claims.
+- Chat simulator with the real local model: 24 PASS, 0 FAIL. Real qwen3:8b extracted 3 of 3
+  titles from a sample text.
+
 ## Next step
-- Chat simulator, review, push, PR.
+- Owner: merge, then restart the bot from the tray. Send a reel that lists YouTube videos and check the `youtube:` line in bot.log.
