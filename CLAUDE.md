@@ -11,7 +11,7 @@ Follow these on every task. The owner does not repeat them in prompts.
 2. Use graphify on this repo folder only, code only. `graphify-out/` stays git-ignored.
 3. Run `.venv\Scripts\python -m pytest -q` after each step.
 4. The sandbox guard stays on. Never touch the real notes folder or the real search index. Use fixtures.
-5. Local AI only. Never send note text to outside services.
+5. Local AI only. Privacy: only tool names, video titles and creator names go to outside lookups (GitHub and YouTube search), never note text.
 6. At the end, run the chat simulator. Before pushing, run `/ponytail:ponytail-review`.
 7. Finish with `gh pr create`. The task is not done until the PR exists.
 8. Never restart the bot. The owner does that from the tray.
