@@ -84,6 +84,8 @@ def test_a_video_with_no_resource_line_is_not_searched(monkeypatch):
     monkeypatch.setattr(p, "youtube_search", fake_search([HIT], sent))
     res = [{"name": "Claude Code", "link": ""}]
     assert p.find_youtube_links(res, [ali()]) == (0, 0) and sent == []
+    assert p.find_youtube_links(res, [{"title": "Claude Code in 10 minutes"}]) == (0, 0)   # a tool line
+    assert sent == [] and res[0]["link"] == ""
 
 
 def test_at_most_six_searches_per_note(monkeypatch):

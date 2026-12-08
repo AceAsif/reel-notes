@@ -983,11 +983,6 @@ def youtube_match(title: str, creator: str = "") -> dict | None:
     return None
 
 
-def _same_video(title: str, name: str) -> bool:
-    a, b = squash(title), squash(fix_names(name))
-    return _alike(title, name) or (min(len(a), len(b)) >= 5 and (a in b or b in a))
-
-
 def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
     """Each video {title, creator} fills the resource line with the same title that has no link,
     when a YouTube search finds a close title match. Returns (searched, linked).
@@ -996,7 +991,8 @@ def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
     for v in videos:
         title = fix_names(str(v.get("title", ""))).strip()
         r = next((r for r in resources if isinstance(r, dict) and not str(r.get("link", "")).strip()
-                  and _same_video(title, str(r.get("name", "")))), None)
+                  and _alike(title, fix_names(str(r.get("name", ""))))), None)   # 'Claude Code' is not
+                                                                          # 'Claude Code in 10 minutes'
         if r is None:
             continue
         if searched >= YOUTUBE_MAX_SEARCHES:
