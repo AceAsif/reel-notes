@@ -134,7 +134,6 @@ Return ONLY a JSON object with these keys:
   Use "" for link otherwise (never "N/A").
   A video the reel tells me to watch (a YouTube video, talk or podcast episode) is a resource
   too: "name" = its exact title, "creator" = the channel or person who made it ("" if not said).
-  Then add an action "Watch <title> by <creator>".
 - "action_items": list of 1-2 objects {"text": "...", "priority": "high" | "normal" | "low",
   "type": "ai" | "habit" | "lookup"}.
   Fewer is better: I have little time, so give only the one or two actions that are really
@@ -159,6 +158,7 @@ Return ONLY a JSON object with these keys:
   and "comment X and I'll DM you" / "link in bio" / "check my channel" offers
   (why: engagement bait; get the tool from its real source instead).
   "claim" = what was said (short), "why" = why to check it (one short sentence).
+  Never list a claim about whether a YouTube video is free, public or available.
   Use [] if nothing needs checking. Never more than 4.
 - "quote", "lesson", "habit": ONLY when category is "motivation" (use "" otherwise):
   - "quote": the single most powerful sentence from the video, copied WORD FOR WORD
@@ -325,9 +325,19 @@ LOW_PRIORITY_RE = re.compile(
     re.I)
 
 
+# "This YouTube video is free to watch": not worth checking, the link shows it
+# ('a free tool in this video' is still a claim to check)
+FREE_VIDEO_CLAIM_RE = re.compile(
+    r".*(?:\b(?:youtube|videos?|talks?)\b(?: \w+){0,3} (?:is|are|was|were)\s+(?:free|public|publicly"
+    r"|available|unlisted|private)\b|\bon youtube for free\b|\bfree (?:youtube )?(?:videos?|talks?) "
+    r"(?:is|are|was|were) (?:on|available))", re.I)
+
+
 def clean_claims(items) -> list[dict]:
     result = []
     for item in items or []:
+        if FREE_VIDEO_CLAIM_RE.match(str(item.get("claim", "") if isinstance(item, dict) else item)):
+            continue
         if isinstance(item, dict) and str(item.get("claim", "")).strip():
             result.append({"claim": str(item["claim"]).strip().strip("\"'“”"),
                            "why": str(item.get("why", "")).strip()})
@@ -611,7 +621,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     data["resources"] = fill_known_links(data["resources"])     # links from past notes and the catalog
     data["resources"] = enrich_with_github(data["resources"], data["category"],
                                            transcript + "\n" + screen)
-    data["resources"] = find_youtube_links(data["resources"], [a["text"] for a in data["action_items"]])
+    data["resources"] = link_youtube_videos(data["resources"], transcript + "\n" + screen)
     for a in data["action_items"]:
         a["text"] = add_watch_link(a["text"], data["resources"])
     data["resources"] = drop_linkless_repeats(data["resources"])
@@ -929,7 +939,7 @@ def enrich_with_github(resources: list, category: str, source_text: str) -> list
 
 
 # ---- YouTube links for videos a reel mentions ------------------------------------------------
-# A video is a resource that a "Watch ..." action names. Only its title and creator go to
+# A small local AI step lists the videos a reel names. Only their titles and creators go to
 # YouTube search, never note text.
 
 YOUTUBE_MAX_SEARCHES = 6      # per note
@@ -976,28 +986,61 @@ def youtube_match(title: str, creator: str = "") -> dict | None:
     return None
 
 
-def find_youtube_links(resources: list, actions: list[str]) -> list:
-    """Videos with no link (a "Watch ..." action names them) get a YouTube link when a search
-    finds a close title match. At most YOUTUBE_MAX_SEARCHES searches per note."""
-    watch = [fix_names(a) for a in actions if WATCH_RE.search(a)]
-    searches = 0
-    for r in resources:
-        if not isinstance(r, dict) or str(r.get("link", "")).strip() or r.get("unverified"):
+def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
+    """Each video {title, creator} fills the resource line with the same title that has no link,
+    when a YouTube search finds a close title match. Returns (searched, linked).
+    At most YOUTUBE_MAX_SEARCHES searches per note."""
+    searched = linked = 0
+    for v in videos:
+        title = fix_names(str(v.get("title", ""))).strip()
+        r = next((r for r in resources if isinstance(r, dict) and not str(r.get("link", "")).strip()
+                  and _alike(title, fix_names(str(r.get("name", ""))))), None)   # 'Claude Code' is not
+                                                                          # 'Claude Code in 10 minutes'
+        if r is None:
             continue
-        title = fix_names(str(r.get("name", ""))).strip()
-        action = next((a for a in watch if len(squash(title)) >= 3 and squash(title) in squash(a)), None)
-        if action is None:
-            continue
-        if searches >= YOUTUBE_MAX_SEARCHES:
+        if searched >= YOUTUBE_MAX_SEARCHES:
             break
-        searches += 1
-        creator = fix_names(str(r.get("creator") or "")).strip()
-        at = action.lower().find(title.lower())
-        by = re.match(r"\W*by\s+([^:—📅]+)", action[at + len(title):]) if at >= 0 and not creator else None
-        creator = creator or (by.group(1).strip(" .'\"") if by else "")
+        searched += 1
+        creator = fix_names(str(v.get("creator") or r.get("creator") or "")).strip()
         hit = youtube_match(title, creator)
         if hit:
-            r.update(name=title, **hit)
+            r.update(hit)
+            linked += 1
+    return searched, linked
+
+
+VIDEO_HINT_RE = re.compile(
+    r"youtube|youtu\.be|\bvideos?\b|\bwatch(?:ed|ing)?\b|\bted\b|\btalks?\b|\bpodcasts?\b|\bdocumentar", re.I)
+VIDEO_PROMPT = """List the YouTube videos or talks that the text below names by title, so I can find them.
+"title" = the title, copied as it is written or said. "creator" = the channel or person who made it,
+or "" if the text does not say. Only videos the text really names. If you are not sure, use [].
+Return ONLY JSON: {"videos": [{"title": "...", "creator": "..."}]}
+
+TEXT:
+<<TEXT>>
+"""
+VIDEO_SCHEMA = _obj({"videos": {"type": "array", "items": _obj({"title": _STR, "creator": _STR})}})
+
+
+def link_youtube_videos(resources: list, text: str) -> list:
+    """A small local AI step lists the videos the text names, then find_youtube_links searches
+    them. Writes one bot.log line: what was found, or why it was skipped."""
+    stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
+    if not any(isinstance(r, dict) and not str(r.get("link", "")).strip() for r in resources):
+        print(f"{stamp} skipped: no resource without a link", flush=True)
+        return resources
+    if not VIDEO_HINT_RE.search(text or ""):
+        print(f"{stamp} skipped: the text names no video", flush=True)
+        return resources
+    try:
+        data = ask_ollama_json(VIDEO_PROMPT.replace("<<TEXT>>", text), VIDEO_SCHEMA, timeout=ASK_TIMEOUT)
+    except requests.RequestException as exc:
+        print(f"{stamp} skipped: the AI step failed ({exc.__class__.__name__})", flush=True)
+        return resources
+    found = data.get("videos") if isinstance(data.get("videos"), list) else []
+    videos = [v for v in found if isinstance(v, dict) and str(v.get("title", "")).strip()]
+    searched, linked = find_youtube_links(resources, videos)
+    print(f"{stamp} extracted {len(videos)}, searched {searched}, linked {linked}", flush=True)
     return resources
 
 
@@ -4340,8 +4383,7 @@ def relink_note(path: Path) -> tuple[str, int, int]:
     for r in missing:
         if not r["link"] and not r["unverified"]:
             r.update(find_repo(r["name"], text) or {})
-    todos = [ln for ln in lines if ln.startswith("- [ ] ")]
-    find_youtube_links(missing, todos)
+    link_youtube_videos(missing, text)
     missing = drop_linkless_repeats(missing)     # two empty lines for one tool, now both linked
     found = fixed + sum(1 for r in missing if r["link"])
     kept = [r for r in rows if "line" in r or any(r is m for m in missing)]

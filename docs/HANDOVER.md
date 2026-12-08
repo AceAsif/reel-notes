@@ -84,8 +84,11 @@ per command and has no index.
    `drop_invented_links` (links kept only if seen in the video/OCR/caption),
    `enrich_with_github` (adds real repo info; GitHub search only when the video talks
    about code, and never for course/doc-like names), `repo_warnings`,
-   `find_youtube_links` (a video named in a "Watch ..." action: yt-dlp `ytsearch`, flat, max 6
-   searches per note, strict title and channel match, else "No link found"; `/relink` runs it too).
+   `link_youtube_videos` (only when the text mentions a video: a second small local AI call
+   `VIDEO_PROMPT` lists {title, creator}; then `find_youtube_links` fills the matching linkless
+   resource line: yt-dlp `ytsearch`, flat, max 6 searches per note, strict title and channel
+   match, else "No link found"; one `youtube:` line in bot.log; `/relink` runs it on the note text).
+   `clean_claims` drops claims about a YouTube video being free, public or available.
 7. `save_note` writes `YYYY-MM-DD_HHMM_title.md`; bot replies with a formatted summary.
 
 **Screenshots:** a photo (or album, grouped by `media_group_id`, max 10) goes through the

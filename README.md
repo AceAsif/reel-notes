@@ -72,7 +72,7 @@ Reel video ───────────────────────
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
-| `/relink 1` | Looks again for links in note 1 (from your last `/notes`): every "No link found" line gets a link from past notes or `tool_catalog.json` if one is known, else a clear GitHub match by name (only the tool name is sent). A video named in a "Watch ..." to-do gets a close YouTube match (only its title and creator are sent). A weak match keeps "(unverified)". An empty line for a tool that is already linked is removed. INDEX.md and the search index are updated |
+| `/relink 1` | Looks again for links in note 1 (from your last `/notes`): every "No link found" line gets a link from past notes or `tool_catalog.json` if one is known, else a clear GitHub match by name (only the tool name is sent). A video the note's text names gets a close YouTube match (a local AI step lists the videos; only their titles and creators are sent). A weak match keeps "(unverified)". An empty line for a tool that is already linked is removed. INDEX.md and the search index are updated |
 | `/fixname cloud code -> Claude Code` | Fixes a name that speech-to-text mishears. The pair is saved in `name_fixes.local.json` (not in git) and fixed in the transcript of every new note before the AI reads it. The newest note is fixed now too |
 
 **Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, 🔥 high priority first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Below it come one **⚡ quick win** (a short action, one the AI can do first) and up to 3 **old actions to skip?** (open 30+ days, no due date, never reminded), each with a ⏭ Skip button. Every Sunday at 9:00 a **weekly review** sends your stats, what you finished this week, 3 actions to focus on next week (🔥 high first, plus a quick win) and up to 5 old actions to skip. Nothing is skipped without a button press, and `/undocleanup` puts the last skip back. When the nudge has shown you the same action 3 times and it is still open, the bot asks **Keep or drop?** (Keep counts from zero again; Drop skips it). Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
@@ -97,13 +97,13 @@ Reel video ───────────────────────
 
 If there is no confident match, the note says "No link found" (no search link).
 
-**YouTube links for videos a reel mentions.** When a reel tells you to watch a video, the note lists it and adds a "Watch ..." to-do. The bot searches YouTube with yt-dlp (no download, at most 6 searches per note) and only accepts a close title match from the right channel:
+**YouTube links for videos a reel mentions.** When a reel names a video, a small local AI step lists the videos (title and creator) from the spoken and on-screen text. It runs only when the text mentions YouTube, a video, watch, a talk or similar. The bot then searches YouTube with yt-dlp (no download, at most 6 searches per note) and only accepts a close title match from the right channel:
 
 ```
 - How I Learn Anything Fast https://www.youtube.com/watch?v=... · Ali Abdaal · 12:34
 ```
 
-The link is added to the "Watch ..." to-do too. A weak match, no result or a slow search keeps "No link found".
+The link goes on the video's resource line; no to-do is added. A weak match, no result or a slow search keeps "No link found". Each run writes one `youtube:` line in bot.log (how many videos were extracted, searched and linked, or why it was skipped). Claims about whether a YouTube video is free, public or available are never listed.
 
 **Privacy:** only tool names, video titles and creator names go to outside lookups (GitHub and YouTube search), never note text. This uses the free GitHub API without a login. Optionally set `GITHUB_TOKEN` in `.env` for higher rate limits.
 
