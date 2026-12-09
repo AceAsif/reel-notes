@@ -1361,7 +1361,7 @@ def clean_ytdlp_error(text: str, limit: int = YTDLP_ERROR_LIMIT) -> str:
 AUTH_ERROR_RE = re.compile(
     r"age[- ]?restrict|login required|log ?in to|requires? authentication|sign in to confirm", re.I)
 # yt-dlp could not read the browser's cookies (browser open, wrong profile, missing file).
-COOKIE_READ_RE = re.compile(r"cookie|database is locked|profile", re.I)
+COOKIE_READ_RE = re.compile(r"cookie|database is locked|profile.*not found|no profile", re.I)
 MSG_LOGIN_ONLY = "🔒 I could not download this video: it needs a login (age-restricted or private)."
 MSG_LOGIN_TRY = "Save the video and send me the file, or ask Muse to make the note."
 MSG_LOGIN_COOKIES = ("Or set YTDLP_COOKIES_BROWSER=firefox (or YTDLP_COOKIES_FILE) in .env, "
