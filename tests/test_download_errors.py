@@ -121,7 +121,8 @@ def test_download_shows_the_last_yt_dlp_error(tmp_path, monkeypatch, capsys):
     text = str(err.value)
     assert "Reason: [Instagram] ABC123: Requested content is not available" in text
     assert "Nothing could be downloaded" not in text                 # the old, often wrong reason
-    for secret in ("private-looking-token", "cookies", "http", str(tmp_path), "ERROR", "\x1b"):
+    assert text.startswith(processor.MSG_LOGIN_ONLY) and len(calls) == 1   # no cookie setting: no retry
+    for secret in ("private-looking-token", "cookies-file", "http", str(tmp_path), "ERROR", "\x1b"):
         assert secret not in text
     assert isinstance(calls[0]["logger"], processor.YtdlpErrors)       # every site gets the logger
     assert calls[0]["socket_timeout"] == 30                            # a stalled site can't hang it
@@ -174,3 +175,97 @@ def test_threads_reply_is_not_changed(monkeypatch):
     assert asyncio.run(bot.note_from_link(status, "https://www.threads.net/@ann/post/ABC")) is None
     assert status.texts == ["I could not get this Threads video. Save the video and send me the file, "
                             "or ask Muse to make the note."]
+
+
+# ---- login-only videos and the cookie retry -----------------------------------------------
+
+FB_REEL = "https://www.facebook.com/reel/123"
+FB_AGE = "ERROR: [facebook] 123: This video is age-restricted and requires authentication"
+
+
+def test_login_error_without_cookies_gives_the_friendly_message(tmp_path, monkeypatch):
+    calls = fake_ytdlp(monkeypatch, logs_then_returns_nothing(FB_AGE))
+    with pytest.raises(processor.VideoNotSaved) as err:
+        processor.download_media(FB_REEL, tmp_path)
+    text = str(err.value)
+    assert text.startswith(processor.MSG_LOGIN_ONLY)
+    assert processor.MSG_LOGIN_TRY in text and "Muse" in text
+    assert "YTDLP_COOKIES_BROWSER" in text                     # tells how to turn cookies on
+    assert len(calls) == 1 and "cookiesfrombrowser" not in calls[0]
+
+
+@pytest.mark.parametrize("raw", ["Sign in to confirm your age", "login required", "Log in to watch",
+                                 "This video requires authentication"])
+def test_login_error_words(raw):
+    assert processor.AUTH_ERROR_RE.search(raw)
+
+
+def test_login_error_with_cookies_retries_once_with_them(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("YTDLP_COOKIES_BROWSER", "Firefox")
+
+    def behave(opts):
+        if "cookiesfrombrowser" not in opts:
+            opts["logger"].error(FB_AGE)
+            return None
+        (Path(opts["outtmpl"]).parent / "item_NA.mp4").write_bytes(b"video")
+        return {"description": "cap"}
+    calls = fake_ytdlp(monkeypatch, behave)
+    slides, caption, _ = processor.download_media(FB_REEL, tmp_path)
+    assert [s.name for s in slides] == ["item_NA.mp4"] and caption == "cap"
+    assert len(calls) == 2
+    assert "cookiesfrombrowser" not in calls[0]                  # anonymous first
+    assert calls[1]["cookiesfrombrowser"] == ("firefox",)
+    assert "trying once with cookies (cookiesfrombrowser)" in capsys.readouterr().out
+
+
+def test_cookies_file_setting_is_used_for_the_retry(tmp_path, monkeypatch):
+    jar = str(tmp_path / "jar.txt")
+    monkeypatch.setenv("YTDLP_COOKIES_FILE", jar)
+    monkeypatch.delenv("COOKIES_FILE", raising=False)          # the old always-on setting
+    calls = fake_ytdlp(monkeypatch, logs_then_returns_nothing(FB_AGE))
+    with pytest.raises(processor.VideoNotSaved) as err:
+        processor.download_media(FB_REEL, tmp_path)
+    assert len(calls) == 2 and calls[1]["cookiefile"] == jar and "cookiefile" not in calls[0]
+    text = str(err.value)
+    assert text.startswith(processor.MSG_LOGIN_ONLY) and "YTDLP_COOKIES_BROWSER" not in text
+
+
+def test_a_normal_download_never_uses_cookies(tmp_path, monkeypatch):
+    monkeypatch.setenv("YTDLP_COOKIES_BROWSER", "firefox")
+
+    def good(opts):
+        (Path(opts["outtmpl"]).parent / "item_NA.mp4").write_bytes(b"video")
+        return {"description": "cap"}
+    calls = fake_ytdlp(monkeypatch, good)
+    processor.download_media(FB_REEL, tmp_path)
+    assert len(calls) == 1 and "cookiesfrombrowser" not in calls[0]
+
+
+@pytest.mark.parametrize("url", [FB_REEL, "https://x.com/a/status/1"])
+def test_other_errors_and_x_links_get_no_retry(tmp_path, monkeypatch, url):
+    monkeypatch.setenv("YTDLP_COOKIES_BROWSER", "firefox")
+    error = FB_AGE if "x.com" in url else "ERROR: [facebook] 123: HTTP Error 500"
+    calls = fake_ytdlp(monkeypatch, logs_then_returns_nothing(error))
+    with pytest.raises(processor.VideoNotSaved) as err:
+        processor.download_media(url, tmp_path)
+    assert len(calls) == 1 and "cookiesfrombrowser" not in calls[0]
+    assert processor.MSG_LOGIN_ONLY not in str(err.value)
+
+
+@pytest.mark.parametrize("cookie_error", [
+    "ERROR: could not find firefox cookies database in C:\\path\\to\\profile",
+    "sqlite3.OperationalError: database is locked",
+])
+def test_cookie_read_error_on_the_retry_says_so(tmp_path, monkeypatch, cookie_error):
+    monkeypatch.setenv("YTDLP_COOKIES_BROWSER", "firefox")
+
+    def behave(opts):
+        if "cookiesfrombrowser" in opts:
+            raise RuntimeError(cookie_error)
+        opts["logger"].error(FB_AGE)
+        return None
+    fake_ytdlp(monkeypatch, behave)
+    with pytest.raises(processor.VideoNotSaved) as err:
+        processor.download_media(FB_REEL, tmp_path)
+    assert str(err.value) == processor.MSG_COOKIES_UNREADABLE
+    assert "age-restricted" not in str(err.value) and "path" not in str(err.value)

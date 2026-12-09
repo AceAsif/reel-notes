@@ -1357,8 +1357,41 @@ def clean_ytdlp_error(text: str, limit: int = YTDLP_ERROR_LIMIT) -> str:
     return text or "unknown error"
 
 
-def download_failed_text(reason: str, x_link: bool = False) -> str:
+# A video that only a logged-in user may watch (age-restricted, private, login wall).
+AUTH_ERROR_RE = re.compile(
+    r"age[- ]?restrict|login required|log ?in to|requires? authentication|sign in to confirm", re.I)
+# yt-dlp could not read the browser's cookies (browser open, wrong profile, missing file).
+COOKIE_READ_RE = re.compile(r"cookie|database is locked|profile", re.I)
+MSG_LOGIN_ONLY = "🔒 I could not download this video: it needs a login (age-restricted or private)."
+MSG_LOGIN_TRY = "Save the video and send me the file, or ask Muse to make the note."
+MSG_LOGIN_COOKIES = ("Or set YTDLP_COOKIES_BROWSER=firefox (or YTDLP_COOKIES_FILE) in .env, "
+                     "and I will try once more with your browser's cookies.")
+MSG_COOKIES_UNREADABLE = (
+    "🍪 This video needs a login, and I could not read your browser's cookies to try again. "
+    "Close the browser (it locks its cookies while open) or check YTDLP_COOKIES_BROWSER / "
+    "YTDLP_COOKIES_FILE in .env. Or send me the video file.")
+
+
+def cookie_opts() -> dict:
+    """yt-dlp cookie options from YTDLP_COOKIES_BROWSER / YTDLP_COOKIES_FILE ({} if unset).
+    Only for the one retry after a login error. Cookies stay on this PC."""
+    opts = {}
+    browser = os.getenv("YTDLP_COOKIES_BROWSER", "").strip().lower()
+    file = os.getenv("YTDLP_COOKIES_FILE", "").strip()
+    if browser:
+        opts["cookiesfrombrowser"] = (browser,)
+    if file:
+        opts["cookiefile"] = file
+    return opts
+
+
+def download_failed_text(reason: str, x_link: bool = False, cookies_tried: bool = False) -> str:
     """The chat message when yt-dlp could not get a video, with yt-dlp's own reason."""
+    if not x_link and AUTH_ERROR_RE.search(reason or ""):
+        tail = "" if cookies_tried or cookie_opts() else "\n" + MSG_LOGIN_COOKIES
+        return f"{MSG_LOGIN_ONLY}\nReason: {clean_ytdlp_error(reason)}\n\n{MSG_LOGIN_TRY}{tail}"
+    if cookies_tried and COOKIE_READ_RE.search(reason or ""):
+        return MSG_COOKIES_UNREADABLE       # no reason line: it may name a profile path
     head = MSG_X_NO_VIDEO if x_link else MSG_DOWNLOAD_FAILED
     tail = "" if x_link else "\n\n" + MSG_DOWNLOAD_TRY
     return f"{head}\nReason: {clean_ytdlp_error(reason)}{tail}"
@@ -1385,7 +1418,25 @@ def download_media(url: str, workdir: Path) -> tuple[list[Path], str, dict]:
     """
     if threads_link.is_threads_url(url):        # yt-dlp has no Threads support
         return threads_link.download(url, workdir)
+    x_link = is_x_url(url)
+    try:
+        return _ytdlp_download(url, workdir, x_link)
+    except VideoNotSaved as first:
+        # Only a login error, with cookies set, gets ONE retry with them. X never gets cookies.
+        retry = {} if x_link or not AUTH_ERROR_RE.search(first.reason) else cookie_opts()
+        if not retry:
+            raise VideoNotSaved(download_failed_text(first.reason, x_link)) from first
+    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] download: login needed, trying once with "
+          f"cookies ({', '.join(sorted(retry))}) | {url.split('?')[0]}", flush=True)
+    try:
+        return _ytdlp_download(url, workdir, x_link, retry)
+    except VideoNotSaved as second:
+        raise VideoNotSaved(download_failed_text(second.reason, x_link, cookies_tried=True)) from second
 
+
+def _ytdlp_download(url: str, workdir: Path, x_link: bool,
+                    cookies: dict | None = None) -> tuple[list[Path], str, dict]:
+    """One yt-dlp run. On failure raises VideoNotSaved with .reason = yt-dlp's own words."""
     import yt_dlp
 
     opts = {
@@ -1408,13 +1459,13 @@ def download_media(url: str, workdir: Path) -> tuple[list[Path], str, dict]:
         "match_filter": yt_dlp.utils.match_filter_func(
             f"duration <=? {MAX_MINUTES * 60}"),
     }
-    x_link = is_x_url(url)
     seen = YtdlpErrors()
     opts["logger"] = seen               # keep yt-dlp's real error for the chat and bot.log
     # Instagram often needs you logged in: export cookies to a cookies.txt file.
     # X links never get cookies (no login for X).
     if os.getenv("COOKIES_FILE") and not x_link:
         opts["cookiefile"] = os.getenv("COOKIES_FILE")
+    opts.update(cookies or {})          # the login retry only
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True) or {}
@@ -1430,8 +1481,9 @@ def download_media(url: str, workdir: Path) -> tuple[list[Path], str, dict]:
         logged = " | ".join(seen.errors[-2:]) or repr(exc)       # yt-dlp's own words first
         print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {'x' if x_link else 'download'}: "
               f"yt-dlp failed: {logged[:400]} | {url.split('?')[0]}", flush=True)
-        reason = seen.errors[-1] if seen.errors else (str(exc) or repr(exc))
-        raise VideoNotSaved(download_failed_text(reason, x_link)) from exc
+        failed = VideoNotSaved(MSG_DOWNLOAD_FAILED)
+        failed.reason = seen.errors[-1] if seen.errors else (str(exc) or repr(exc))
+        raise failed from exc
 
 
 def creator_from_info(info: dict) -> dict:
