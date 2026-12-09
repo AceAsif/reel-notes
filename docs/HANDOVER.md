@@ -86,7 +86,9 @@ per command and has no index.
    about code, and never for course/doc-like names), `repo_warnings`,
    `link_youtube_videos` (only when the text mentions a video: a second small local AI call
    `VIDEO_PROMPT` lists {title, creator}; then `find_youtube_links` fills the matching linkless
-   resource line: yt-dlp `ytsearch`, flat, max 6 searches per note, strict title and channel
+   resource line: yt-dlp `ytsearch` ("creator title"), flat, max 6 searches per note;
+   `youtube_match`: creator known -> loose channel match (`_same_channel`) and title >= 0.6 or
+   all words of the shorter title inside, own channel then closest title wins; no creator -> strict title and channel
    match, else "No link found"; one `youtube:` line in bot.log; `/relink` runs it on the note text).
    `clean_claims` drops claims about a YouTube video being free, public or available.
 7. `save_note` writes `YYYY-MM-DD_HHMM_title.md`; bot replies with a formatted summary.

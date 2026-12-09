@@ -41,7 +41,7 @@ def test_good_match_gets_link_channel_and_length(monkeypatch):
     res = [video()]
     assert p.find_youtube_links(res, [ali()]) == (1, 1)
     assert res[0]["link"] == LINK
-    assert sent == ["How I Learn Anything Fast Ali Abdaal"]     # only title and creator are sent
+    assert sent == ["Ali Abdaal How I Learn Anything Fast"]     # only title and creator are sent
     assert p.resource_line(res[0]) == f"How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34"
 
 
@@ -86,6 +86,47 @@ def test_a_video_with_no_resource_line_is_not_searched(monkeypatch):
     assert p.find_youtube_links(res, [ali()]) == (0, 0) and sent == []
     assert p.find_youtube_links(res, [{"title": "Claude Code in 10 minutes"}]) == (0, 0)   # a tool line
     assert sent == [] and res[0]["link"] == ""
+
+
+NAVAL = {"id": "naval000001", "title": "How to Get Rich: Every Episode", "channel": "Naval", "duration": 12937}
+
+
+def test_short_title_with_the_right_creator_is_accepted(monkeypatch):
+    sent = []
+    monkeypatch.setattr(p, "youtube_search", fake_search([NAVAL], sent))
+    hit = p.youtube_match("How to Get Rich", "Naval Ravikant")
+    assert hit["link"].endswith("naval000001") and hit["channel"] == "Naval"
+    assert sent == ["Naval Ravikant How to Get Rich"]           # creator + title, nothing else
+
+
+def test_same_title_on_the_wrong_channel_is_rejected(monkeypatch, capsys):
+    monkeypatch.setattr(p, "youtube_search", fake_search([{**NAVAL, "channel": "Picking Nuggets"}]))
+    assert p.youtube_match("How to Get Rich", "Naval Ravikant") is None
+    out = capsys.readouterr().out                               # one line: title, creator, best, channel, score
+    assert 'youtube: not found: "How to Get Rich" by "Naval Ravikant"; best "How to Get Rich: Every Episode" ' \
+           '(Picking Nuggets), score' in out and out.count("\n") == 1
+
+
+def test_no_creator_and_a_loose_match_is_rejected(monkeypatch, capsys):
+    monkeypatch.setattr(p, "youtube_search", fake_search([NAVAL]))
+    assert p.youtube_match("How to Get Rich", "") is None
+    assert "not found" in capsys.readouterr().out
+
+
+def test_several_passing_results_pick_the_creators_own_channel(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([
+        {"id": "reupload001", "title": "Happiness", "channel": "Steve Cutts Fans", "duration": 250},
+        {"id": "otherfilm01", "title": "The illusion of happiness", "channel": "Steve Cutts", "duration": 144},
+        {"id": "original001", "title": "Happiness", "channel": "", "uploader_id": "@steve_cutts",
+         "duration": 257}]))
+    hit = p.youtube_match("Happiness", "Steve Cutts")
+    assert hit["link"].endswith("original001")                  # own channel first, then closest title
+
+
+def test_one_word_title_needs_a_close_score_not_just_shared_words(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search(
+        [{"id": "otherfilm01", "title": "The illusion of happiness", "channel": "Steve Cutts"}]))
+    assert p.youtube_match("Happiness", "Steve Cutts") is None
 
 
 def test_at_most_six_searches_per_note(monkeypatch):
@@ -190,7 +231,7 @@ def test_relink_runs_the_ai_step_and_search(monkeypatch, capsys):
     before = [a["id"] for a in p.open_actions()]
     assert p.relink_note(path) == ("Learn faster", 1, 0)
     text = path.read_text(encoding="utf-8")
-    assert sent == ["How I Learn Anything Fast Ali Abdaal"]
+    assert sent == ["Ali Abdaal How I Learn Anything Fast"]
     assert f"- How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34" in text
     assert "- [ ] Try one study trick tonight 📅 2026-12-20\n" in text   # to-dos untouched
     assert [a["id"] for a in p.open_actions()] == before

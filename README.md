@@ -97,7 +97,7 @@ Reel video ───────────────────────
 
 If there is no confident match, the note says "No link found" (no search link).
 
-**YouTube links for videos a reel mentions.** When a reel names a video, a small local AI step lists the videos (title and creator) from the spoken and on-screen text. It runs only when the text mentions YouTube, a video, watch, a talk or similar. The bot then searches YouTube with yt-dlp (no download, at most 6 searches per note) and only accepts a close title match from the right channel:
+**YouTube links for videos a reel mentions.** When a reel names a video, a small local AI step lists the videos (title and creator) from the spoken and on-screen text. It runs only when the text mentions YouTube, a video, watch, a talk or similar. The bot then searches YouTube with yt-dlp (no download, at most 6 searches per note) and only accepts a sure match. When the creator is known, it searches "creator + title" and the channel must be the creator's (case, spaces and words like "official", "VEVO", "TV" ignored); then a shorter title is fine (title likeness 0.6, or all its words in the YouTube title), and the creator's own channel wins. With no creator, the title must match closely (0.85). A video that is not found gets one `youtube: not found` line in bot.log with the best candidate, its channel and its score:
 
 ```
 - How I Learn Anything Fast https://www.youtube.com/watch?v=... · Ali Abdaal · 12:34

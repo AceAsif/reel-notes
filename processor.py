@@ -964,25 +964,74 @@ def _alike(a: str, b: str) -> bool:
     return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() >= YOUTUBE_MATCH
 
 
+YOUTUBE_LOOSE_MATCH = 0.6    # title likeness that is enough when the channel is the creator's
+CHANNEL_FILLER_RE = re.compile(r"\b(?:official|vevo|tv|channel)\b", re.I)
+
+
+def _norm_title(s: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", s.lower()).split())
+
+
+def _title_score(title: str, full: str, names: tuple = ()) -> float:
+    """Likeness of `title` to a YouTube title, also tried without brackets, the channel or
+    creator name, and per '|' part: 'Rick Astley - Song (Official Video) | Hits'."""
+    bare = re.sub(r"[(\[].*?[)\]]", " ", full)
+    for name in names:
+        bare = re.sub(re.escape(name), " ", bare, flags=re.I) if name else bare
+    return max(difflib.SequenceMatcher(None, _norm_title(title), _norm_title(t)).ratio()
+               for t in (full, bare, *bare.split("|")))
+
+
+def _words_inside(a: str, b: str) -> bool:
+    """Every word of the shorter title is in the other one (two words at least)."""
+    short, long = sorted((set(_norm_title(a).split()), set(_norm_title(b).split())), key=len)
+    return len(short) >= 2 and short <= long
+
+
+def _channel_key(name: str) -> str:
+    return squash(CHANNEL_FILLER_RE.sub(" ", name))
+
+
+def _same_channel(creator: str, channel: str) -> bool:
+    """'Naval Ravikant' ~ 'Naval', 'Rick Astley' ~ 'RickAstleyVEVO'; case, spaces, 'official' ignored."""
+    a, b = _channel_key(creator), _channel_key(channel)
+    return bool(a and b) and (a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
+                              or difflib.SequenceMatcher(None, a, b).ratio() >= YOUTUBE_MATCH)
+
+
 def youtube_match(title: str, creator: str = "") -> dict | None:
-    """The YouTube video with this title (and channel, when known), or None. Never a guess:
-    a failed or slow search is None too, so the note keeps "No link found"."""
+    """The YouTube video with this title, or None. Never a guess: a failed or slow search is None
+    too, so the note keeps "No link found".
+    Creator known: the channel must be the creator's, and the title close (>= 0.6, or all words of
+    the shorter title in the other); the closest title on the creator's own channel wins.
+    No creator: the strict 0.85 title rule."""
+    stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
     try:
-        results = youtube_search(f"{title} {creator}".strip())
+        results = youtube_search(f"{creator} {title}".strip())
     except Exception as exc:                     # timeout, offline, yt-dlp error
-        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube: search skipped: {exc!r}"[:300], flush=True)
+        print(f"{stamp} search skipped: {exc!r}"[:300], flush=True)
         return None
+    best, best_key = None, None
     for e in results:
-        channel = str(e.get("channel") or e.get("uploader") or "").strip()
-        same_channel = (not creator or _alike(creator, channel)
-                        or (len(squash(creator)) >= 3 and squash(creator) in squash(channel)))
-        # 'Rick Astley - Song (Official Video) | Hits': also try without brackets and channel name
+        names = [str(e.get(k) or "").strip().lstrip("@") for k in ("channel", "uploader", "uploader_id")]
+        channel = next((n for n in names if n), "")
         full = str(e.get("title", ""))
-        bare = re.sub(r"[(\[].*?[)\]]", " ", full)
-        bare = bare.replace(channel, " ") if channel else bare
-        if e.get("id") and same_channel and any(_alike(title, t) for t in (full, bare, *bare.split("|"))):
-            return {"link": f"https://www.youtube.com/watch?v={e['id']}", "channel": channel,
-                    "duration": int(e.get("duration") or 0)}
+        score = _title_score(title, full, (channel, creator))
+        if creator:
+            ok = (any(_same_channel(creator, n) for n in names if n)
+                  and (score >= YOUTUBE_LOOSE_MATCH or _words_inside(title, full)))
+            own = any(_channel_key(n) == _channel_key(creator) for n in names if n)
+        else:
+            ok, own = score >= YOUTUBE_MATCH, False
+        key = (ok, own, score)
+        if e.get("id") and (best_key is None or key > best_key):
+            best, best_key = {**e, "channel": channel}, key
+    if best and best_key[0]:
+        return {"link": f"https://www.youtube.com/watch?v={best['id']}", "channel": best["channel"],
+                "duration": int(best.get("duration") or 0)}
+    found = (f'best "{best.get("title", "")}" ({best["channel"]}), score {best_key[2]:.2f}'
+             if best else "no results")
+    print(f'{stamp} not found: "{title}" by "{creator}"; {found}'[:400], flush=True)
     return None
 
 
@@ -997,6 +1046,8 @@ def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
                   and _alike(title, fix_names(str(r.get("name", ""))))), None)   # 'Claude Code' is not
                                                                           # 'Claude Code in 10 minutes'
         if r is None:
+            print(f'[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube: not found: "{title}" by '
+                  f'"{v.get("creator") or ""}"; no resource line with that title'[:400], flush=True)
             continue
         if searched >= YOUTUBE_MAX_SEARCHES:
             break
