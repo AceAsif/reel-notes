@@ -1050,6 +1050,8 @@ def youtube_match(title: str, creator: str = "", channel: str = "", duration: in
         on_screen = bool(channel) and any(_same_channel(channel, n) for n in names if n)
         if duration and length and not same_len:
             ok, reason = False, f"length {format_length(length)} is not {format_length(duration)}"
+        elif channel and not on_screen and same_len:  # a re-upload of the same length elsewhere
+            ok, reason = False, f'channel "{got}" is not "{channel}"'
         elif same_len and (score >= YOUTUBE_OVERLAP or (a and b and (a in b or b in a))):
             ok, reason = True, ""
         elif score < YOUTUBE_MATCH:

@@ -1,5 +1,5 @@
 # Progress - match YouTube videos by creator, verify with channel and length
-Branch: feature/youtube-creator-match (from main, after #72). Status: in progress.
+Branch: feature/youtube-creator-match (from main, after #72). Status: done, PR open, not merged.
 
 ## Why
 "Life Changing YouTube Videos" got 2 of 5 links, and one link was wrong (a 2:39 clip in place of
@@ -24,8 +24,11 @@ the 17:51 TEDx Talks video). Live checks (titles and channel names only sent):
 - Not-found log: title, creator, on-screen channel and length, best candidate, its channel,
   length, score, and the reason.
 - Tests: the five cards, card 3 clip rejected / talk taken, shorter title + same length, wrong
-  length and channel, fan channel, length read from the page, AI step end to end. 889 passed.
+  length and channel, fan channel, length read from the page, AI step end to end. 890 passed.
 - Live with qwen3:8b on card-style screen text: 5 of 5 cards linked, card 3 to the 17:51 talk.
 
+- Review fix: on rule (a) a known on-screen channel must match too (no re-uploads elsewhere).
+- Chat simulator with the real local model: 24 PASS, 0 FAIL.
+
 ## Next step
-- Chat simulator, review, push, PR.
+- Owner: merge, restart the bot from the tray, then /relink the "Life Changing YouTube Videos" note and check the `youtube:` lines in bot.log.

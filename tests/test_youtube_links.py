@@ -157,6 +157,13 @@ def test_same_title_with_wrong_length_and_channel_is_rejected(monkeypatch, capsy
     assert out.count("\n") == 1
 
 
+def test_same_length_on_another_channel_than_the_screen_is_rejected(monkeypatch):
+    reupload = {"id": "reupload001", "title": "The Power of Delusional Self-Belief",
+                "channel": "Motivation Hub", "duration": 710}
+    monkeypatch.setattr(p, "youtube_search", fake_search([reupload]))
+    assert p.youtube_match(CARDS[4][0], "", "Modern Ideas", 712) is None
+
+
 def test_length_is_read_from_the_video_when_the_search_has_none(monkeypatch):
     monkeypatch.setattr(p, "youtube_search", fake_search([{**NAVAL, "duration": None}]))
     monkeypatch.setattr(p, "youtube_duration", lambda video_id: 12937)
