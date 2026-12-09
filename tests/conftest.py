@@ -39,4 +39,7 @@ def private_files_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(processor.requests, "post", no_network)
     monkeypatch.setattr(processor, "youtube_search", no_network)   # a test that needs it fakes it
     monkeypatch.setattr(processor, "youtube_duration", lambda video_id: 0)
+    # bot.py loads the real .env: no test may read this PC's browser cookies
+    for name in ("YTDLP_COOKIES_BROWSER", "YTDLP_COOKIES_FILE"):
+        monkeypatch.delenv(name, raising=False)
     (tmp_path / "private").mkdir()
