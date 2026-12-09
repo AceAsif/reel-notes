@@ -85,9 +85,16 @@ per command and has no index.
    `enrich_with_github` (adds real repo info; GitHub search only when the video talks
    about code, and never for course/doc-like names), `repo_warnings`,
    `link_youtube_videos` (only when the text mentions a video: a second small local AI call
-   `VIDEO_PROMPT` lists {title, creator}; then `find_youtube_links` fills the matching linkless
-   resource line: yt-dlp `ytsearch`, flat, max 6 searches per note, strict title and channel
-   match, else "No link found"; one `youtube:` line in bot.log; `/relink` runs it on the note text).
+   `VIDEO_PROMPT` lists {title, creator, channel, duration} from speech + on-screen text (the
+   cards a reel shows); then `find_youtube_links` fills the matching linkless resource line:
+   yt-dlp `ytsearch` ("creator title"), flat, max 6 searches per note; a missing length is read
+   from the video page (`youtube_duration`, no download). `youtube_match` takes a result only when
+   (a) its length is the on-screen length (2 s or 2%) and the title overlaps (0.5 or contained), or
+   (b) the title matches (0.85) and the channel is the on-screen channel, else the creator's
+   (`_same_channel`: same name, or the channel inside the creator's name). A differing on-screen
+   length or channel always rejects. No channel, length or creator -> strict 0.85 title. Else
+   "No link found" and one `youtube: not found` line (what was looked for, best candidate, why).
+   One `youtube:` summary line per run; `/relink` runs it on the note text).
    `clean_claims` drops claims about a YouTube video being free, public or available.
 7. `save_note` writes `YYYY-MM-DD_HHMM_title.md`; bot replies with a formatted summary.
 
