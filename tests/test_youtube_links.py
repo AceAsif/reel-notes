@@ -91,20 +91,83 @@ def test_a_video_with_no_resource_line_is_not_searched(monkeypatch):
 NAVAL = {"id": "naval000001", "title": "How to Get Rich: Every Episode", "channel": "Naval", "duration": 12937}
 
 
-def test_short_title_with_the_right_creator_is_accepted(monkeypatch):
+# The five cards the reel "Life Changing YouTube Videos" shows: title, channel, length on screen
+CARDS = [("How to Get Rich", "Naval", "3:35:37"),
+         ("Happiness", "Steve Cutts", "4:17"),
+         ("Learning how to learn | Barbara Oakley | TEDxOaklandUniversity", "TEDx Talks", "17:51"),
+         ("Give Me 10 Minutes to Help You Become Dangerously Confident", "TEDx Talks", "11:20"),
+         ("The Power of Delusional Self Belief", "Modern Ideas", "11:52")]
+
+
+def test_same_channel_takes_only_the_same_name_or_the_channel_inside_the_creator():
+    assert p._same_channel("Naval Ravikant", "Naval")
+    assert p._same_channel("Rick Astley", "RickAstleyVEVO") and p._channel_key("RickAstleyVEVO") == "rickastley"
+    assert p._same_channel("TEDx Talks", "TEDx Talks")
+    assert not p._same_channel("Steve Cutts", "Steve Cutts Fans")
+    assert not p._same_channel("Mark", "Mark Rober")
+
+
+def test_fan_channel_is_rejected(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search(
+        [{"id": "reupload001", "title": "Happiness", "channel": "Steve Cutts Fans", "duration": 250}]))
+    assert p.youtube_match("Happiness", "Steve Cutts") is None
+
+
+def test_each_card_finds_its_video_and_skips_the_decoy(monkeypatch):
+    for n, (title, channel, shown) in enumerate(CARDS):
+        real = {"id": f"real0000{n:03}", "title": title, "channel": channel, "duration": p.parse_length(shown)}
+        decoy = {"id": f"fake0000{n:03}", "title": title, "channel": "Clips Daily", "duration": 159}
+        monkeypatch.setattr(p, "youtube_search", fake_search([decoy, real]))
+        hit = p.youtube_match(title, "", channel, p.parse_length(shown))
+        assert hit and hit["link"].endswith(f"real0000{n:03}"), title
+
+
+def test_card_3_rejects_the_short_clip_and_takes_the_tedx_talk(monkeypatch, capsys):
+    title = CARDS[2][0]
+    clip = {"id": "clip0000239", "title": title, "channel": "Barbara Oakley", "duration": 159}
+    talk = {"id": "talk0001751", "title": title, "channel": "TEDx Talks", "duration": 1071}
+    monkeypatch.setattr(p, "youtube_search", fake_search([clip]))
+    assert p.youtube_match(title, "Barbara Oakley", "TEDx Talks", 1071) is None   # speaker channel is no proof
+    assert "length 2:39 is not 17:51" in capsys.readouterr().out
+    monkeypatch.setattr(p, "youtube_search", fake_search([clip, talk]))
+    hit = p.youtube_match(title, "Barbara Oakley", "TEDx Talks", 1071)
+    assert hit["link"].endswith("talk0001751") and hit["channel"] == "TEDx Talks"
+
+
+def test_shorter_title_with_the_same_length_is_accepted(monkeypatch):
     sent = []
     monkeypatch.setattr(p, "youtube_search", fake_search([NAVAL], sent))
-    hit = p.youtube_match("How to Get Rich", "Naval Ravikant")
-    assert hit["link"].endswith("naval000001") and hit["channel"] == "Naval"
+    hit = p.youtube_match("How to Get Rich", "Naval Ravikant", "Naval", p.parse_length("3:35:37"))
+    assert hit["link"].endswith("naval000001") and hit["duration"] == 12937
     assert sent == ["Naval Ravikant How to Get Rich"]           # creator + title, nothing else
 
 
-def test_same_title_on_the_wrong_channel_is_rejected(monkeypatch, capsys):
-    monkeypatch.setattr(p, "youtube_search", fake_search([{**NAVAL, "channel": "Picking Nuggets"}]))
+def test_short_title_by_creator_alone_is_not_enough(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([NAVAL]))
     assert p.youtube_match("How to Get Rich", "Naval Ravikant") is None
-    out = capsys.readouterr().out                               # one line: title, creator, best, channel, score
-    assert 'youtube: not found: "How to Get Rich" by "Naval Ravikant"; best "How to Get Rich: Every Episode" ' \
-           '(Picking Nuggets), score' in out and out.count("\n") == 1
+
+
+def test_same_title_with_wrong_length_and_channel_is_rejected(monkeypatch, capsys):
+    wrong = {**NAVAL, "title": "How to Get Rich", "channel": "Picking Nuggets", "duration": 646}
+    monkeypatch.setattr(p, "youtube_search", fake_search([wrong]))
+    assert p.youtube_match("How to Get Rich", "Naval Ravikant", "Naval", 12937) is None
+    out = capsys.readouterr().out                               # one line: what we looked for, best, why
+    assert ('youtube: not found: "How to Get Rich" by "Naval Ravikant", on screen "Naval" 3:35:37; '
+            'best "How to Get Rich" (Picking Nuggets, 10:46), score 1.00: length 10:46 is not 3:35:37') in out
+    assert out.count("\n") == 1
+
+
+def test_length_is_read_from_the_video_when_the_search_has_none(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([{**NAVAL, "duration": None}]))
+    monkeypatch.setattr(p, "youtube_duration", lambda video_id: 12937)
+    assert p.youtube_match("How to Get Rich", "", "Naval", 12937)["link"].endswith("naval000001")
+
+
+def test_several_passing_results_prefer_the_same_length(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([
+        {"id": "nolength001", "title": "Happiness", "channel": "Steve Cutts"},
+        {"id": "original001", "title": "Happiness", "channel": "", "uploader_id": "@steve_cutts", "duration": 257}]))
+    assert p.youtube_match("Happiness", "Steve Cutts", "Steve Cutts", 257)["link"].endswith("original001")
 
 
 def test_no_creator_and_a_loose_match_is_rejected(monkeypatch, capsys):
@@ -113,20 +176,20 @@ def test_no_creator_and_a_loose_match_is_rejected(monkeypatch, capsys):
     assert "not found" in capsys.readouterr().out
 
 
-def test_several_passing_results_pick_the_creators_own_channel(monkeypatch):
+def test_ai_step_passes_on_screen_channel_and_length(monkeypatch):
+    title = CARDS[2][0]
+    card = {"title": title, "creator": "Barbara Oakley", "channel": "TEDx Talks", "duration": "17:51"}
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([card]))
     monkeypatch.setattr(p, "youtube_search", fake_search([
-        {"id": "reupload001", "title": "Happiness", "channel": "Steve Cutts Fans", "duration": 250},
-        {"id": "otherfilm01", "title": "The illusion of happiness", "channel": "Steve Cutts", "duration": 144},
-        {"id": "original001", "title": "Happiness", "channel": "", "uploader_id": "@steve_cutts",
-         "duration": 257}]))
-    hit = p.youtube_match("Happiness", "Steve Cutts")
-    assert hit["link"].endswith("original001")                  # own channel first, then closest title
+        {"id": "clip0000239", "title": title, "channel": "Barbara Oakley", "duration": 159},
+        {"id": "talk0001751", "title": title, "channel": "TEDx Talks", "duration": 1071}]))
+    res = p.link_youtube_videos([video(title)], f"Watch this video. {title} TEDx Talks 17:51")
+    assert res[0]["link"].endswith("talk0001751")
 
 
-def test_one_word_title_needs_a_close_score_not_just_shared_words(monkeypatch):
-    monkeypatch.setattr(p, "youtube_search", fake_search(
-        [{"id": "otherfilm01", "title": "The illusion of happiness", "channel": "Steve Cutts"}]))
-    assert p.youtube_match("Happiness", "Steve Cutts") is None
+def test_parse_length():
+    assert [p.parse_length(s) for s in ("17:51", "3:35:37", "4:17", "754", "", None, "soon")] == \
+        [1071, 12937, 257, 754, 0, 0, 0]
 
 
 def test_at_most_six_searches_per_note(monkeypatch):

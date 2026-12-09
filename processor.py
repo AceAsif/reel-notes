@@ -964,8 +964,8 @@ def _alike(a: str, b: str) -> bool:
     return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() >= YOUTUBE_MATCH
 
 
-YOUTUBE_LOOSE_MATCH = 0.6    # title likeness that is enough when the channel is the creator's
-CHANNEL_FILLER_RE = re.compile(r"\b(?:official|vevo|tv|channel)\b", re.I)
+YOUTUBE_OVERLAP = 0.5        # title likeness enough when the on-screen length matches too
+CHANNEL_FILLER_RE = re.compile(r"(?:official|vevo|tv|channel)+$")      # on a squashed name
 
 
 def _norm_title(s: str) -> str:
@@ -982,56 +982,96 @@ def _title_score(title: str, full: str, names: tuple = ()) -> float:
                for t in (full, bare, *bare.split("|")))
 
 
-def _words_inside(a: str, b: str) -> bool:
-    """Every word of the shorter title is in the other one (two words at least)."""
-    short, long = sorted((set(_norm_title(a).split()), set(_norm_title(b).split())), key=len)
-    return len(short) >= 2 and short <= long
+def parse_length(value) -> int:
+    """'17:51' -> 1071, '3:35:37' -> 12937, '754' -> 754; anything else -> 0."""
+    text = str(value if value is not None else "").strip()
+    if text.isdigit():
+        return int(text)
+    m = re.fullmatch(r"(?:(\d+):)?(\d{1,2}):(\d{2})", text)
+    return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) if m else 0
+
+
+def youtube_duration(video_id: str) -> int:
+    """A video's length read from its page, nothing downloaded. 0 when it can't be read."""
+    import yt_dlp
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True,
+            "socket_timeout": NET_TIMEOUT}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False) or {}
+        return int(info.get("duration") or 0)
+    except Exception:                            # timeout, offline, yt-dlp error
+        return 0
+
+
+def _same_length(shown: int, length: int) -> bool:
+    return bool(shown and length) and abs(shown - length) <= max(2, 0.02 * shown)
 
 
 def _channel_key(name: str) -> str:
-    return squash(CHANNEL_FILLER_RE.sub(" ", name))
+    """'RickAstleyVEVO' -> 'rickastley', 'Naval Official' -> 'naval'."""
+    key = squash(name)
+    return CHANNEL_FILLER_RE.sub("", key) or key
 
 
 def _same_channel(creator: str, channel: str) -> bool:
-    """'Naval Ravikant' ~ 'Naval', 'Rick Astley' ~ 'RickAstleyVEVO'; case, spaces, 'official' ignored."""
+    """'Naval Ravikant' ~ 'Naval', 'Rick Astley' ~ 'RickAstleyVEVO'. Only the same name, or the
+    channel inside the creator's name: 'Steve Cutts Fans' and 'Mark Rober' (for 'Mark') fail."""
     a, b = _channel_key(creator), _channel_key(channel)
-    return bool(a and b) and (a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a))
-                              or difflib.SequenceMatcher(None, a, b).ratio() >= YOUTUBE_MATCH)
+    return bool(a and b) and (a == b or (len(b) >= 4 and b in a))
 
 
-def youtube_match(title: str, creator: str = "") -> dict | None:
+def youtube_match(title: str, creator: str = "", channel: str = "", duration: int = 0) -> dict | None:
     """The YouTube video with this title, or None. Never a guess: a failed or slow search is None
-    too, so the note keeps "No link found".
-    Creator known: the channel must be the creator's, and the title close (>= 0.6, or all words of
-    the shorter title in the other); the closest title on the creator's own channel wins.
-    No creator: the strict 0.85 title rule."""
+    too, so the note keeps "No link found". `channel` and `duration` are what the reel shows on
+    screen. A result is taken only when
+    (a) its length is the on-screen length (2 s or 2%) and the title overlaps (0.5, or one inside
+        the other), or
+    (b) the title matches (0.85) and the channel is the on-screen channel, else the creator's.
+    An on-screen length or channel that differs always rejects: a channel named after the speaker
+    is no proof. Several pass: same length first, then the on-screen channel, then the closest title."""
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
     try:
-        results = youtube_search(f"{creator} {title}".strip())
+        results = youtube_search(f"{creator or channel} {title}".strip())
     except Exception as exc:                     # timeout, offline, yt-dlp error
         print(f"{stamp} search skipped: {exc!r}"[:300], flush=True)
         return None
-    best, best_key = None, None
+    best, best_key, why = None, None, ""
     for e in results:
+        if not e.get("id"):
+            continue
         names = [str(e.get(k) or "").strip().lstrip("@") for k in ("channel", "uploader", "uploader_id")]
-        channel = next((n for n in names if n), "")
+        got = next((n for n in names if n), "")
         full = str(e.get("title", ""))
-        score = _title_score(title, full, (channel, creator))
-        if creator:
-            ok = (any(_same_channel(creator, n) for n in names if n)
-                  and (score >= YOUTUBE_LOOSE_MATCH or _words_inside(title, full)))
-            own = any(_channel_key(n) == _channel_key(creator) for n in names if n)
+        length = int(e.get("duration") or 0) or (youtube_duration(e["id"]) if duration else 0)
+        score = _title_score(title, full, (got, creator, channel))
+        a, b = _norm_title(title), _norm_title(full)
+        same_len = _same_length(duration, length)
+        on_screen = bool(channel) and any(_same_channel(channel, n) for n in names if n)
+        if duration and length and not same_len:
+            ok, reason = False, f"length {format_length(length)} is not {format_length(duration)}"
+        elif same_len and (score >= YOUTUBE_OVERLAP or (a and b and (a in b or b in a))):
+            ok, reason = True, ""
+        elif score < YOUTUBE_MATCH:
+            ok, reason = False, "title too different"
+        elif channel:
+            ok, reason = on_screen, f'channel "{got}" is not "{channel}"'
+        elif creator:
+            ok = any(_same_channel(creator, n) for n in names if n)
+            reason = f'channel "{got}" is not "{creator}"'
         else:
-            ok, own = score >= YOUTUBE_MATCH, False
-        key = (ok, own, score)
-        if e.get("id") and (best_key is None or key > best_key):
-            best, best_key = {**e, "channel": channel}, key
+            ok, reason = True, ""
+        key = (ok, same_len, on_screen, score)
+        if best_key is None or key > best_key:
+            best, best_key, why = {**e, "channel": got, "duration": length}, key, reason
     if best and best_key[0]:
         return {"link": f"https://www.youtube.com/watch?v={best['id']}", "channel": best["channel"],
-                "duration": int(best.get("duration") or 0)}
-    found = (f'best "{best.get("title", "")}" ({best["channel"]}), score {best_key[2]:.2f}'
+                "duration": best["duration"]}
+    shown = f'on screen "{channel}" {format_length(duration) if duration else "?"}'
+    found = (f'best "{best.get("title", "")}" ({best["channel"]}, '
+             f'{format_length(best["duration"]) if best["duration"] else "?"}), score {best_key[3]:.2f}: {why}'
              if best else "no results")
-    print(f'{stamp} not found: "{title}" by "{creator}"; {found}'[:400], flush=True)
+    print(f'{stamp} not found: "{title}" by "{creator}", {shown}; {found}'[:500], flush=True)
     return None
 
 
@@ -1053,7 +1093,7 @@ def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
             break
         searched += 1
         creator = fix_names(str(v.get("creator") or r.get("creator") or "")).strip()
-        hit = youtube_match(title, creator)
+        hit = youtube_match(title, creator, str(v.get("channel") or "").strip(), parse_length(v.get("duration")))
         if hit:
             r.update(hit)
             linked += 1
@@ -1063,14 +1103,17 @@ def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
 VIDEO_HINT_RE = re.compile(
     r"youtube|youtu\.be|\bvideos?\b|\bwatch(?:ed|ing)?\b|\bted\b|\btalks?\b|\bpodcasts?\b|\bdocumentar", re.I)
 VIDEO_PROMPT = """List the YouTube videos or talks that the text below names by title, so I can find them.
-"title" = the title, copied as it is written or said. "creator" = the channel or person who made it,
-or "" if the text does not say. Only videos the text really names. If you are not sure, use [].
-Return ONLY JSON: {"videos": [{"title": "...", "creator": "..."}]}
+"title" = the title, copied as it is written or said. "creator" = the person who made it or speaks
+in it, or "" if the text does not say. "channel" = the YouTube channel name shown with the video,
+copied as written, or "". "duration" = the video length shown with it, like "17:51" or "3:35:37",
+or "". Only videos the text really names. If you are not sure, use [].
+Return ONLY JSON: {"videos": [{"title": "...", "creator": "...", "channel": "...", "duration": "..."}]}
 
 TEXT:
 <<TEXT>>
 """
-VIDEO_SCHEMA = _obj({"videos": {"type": "array", "items": _obj({"title": _STR, "creator": _STR})}})
+VIDEO_SCHEMA = _obj({"videos": {"type": "array", "items": _obj(
+    {"title": _STR, "creator": _STR, "channel": _STR, "duration": _STR})}})
 
 
 def link_youtube_videos(resources: list, text: str) -> list:
@@ -1089,7 +1132,8 @@ def link_youtube_videos(resources: list, text: str) -> list:
         print(f"{stamp} skipped: the AI step failed ({exc.__class__.__name__})", flush=True)
         return resources
     found = data.get("videos") if isinstance(data.get("videos"), list) else []
-    videos = [v for v in found if isinstance(v, dict) and str(v.get("title", "")).strip()]
+    videos = [{**v, "duration": parse_length(v.get("duration"))}      # seconds
+              for v in found if isinstance(v, dict) and str(v.get("title", "")).strip()]
     searched, linked = find_youtube_links(resources, videos)
     print(f"{stamp} extracted {len(videos)}, searched {searched}, linked {linked}", flush=True)
     return resources
