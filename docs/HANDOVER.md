@@ -92,9 +92,17 @@ per command and has no index.
    (a) its length is the on-screen length (2 s or 2%) and the title overlaps (0.5 or contained), or
    (b) the title matches (0.85) and the channel is the on-screen channel, else the creator's
    (`_same_channel`: same name, or the channel inside the creator's name). A differing on-screen
-   length or channel always rejects. No channel, length or creator -> strict 0.85 title. Else
-   "No link found" and one `youtube: not found` line (what was looked for, best candidate, why).
-   One `youtube:` summary line per run; `/relink` runs it on the note text).
+   channel always rejects. A differing length rejects unless the title is near-exact (0.95) and
+   the channel is right: then the link is kept as `unverified` (`youtube: unverified` log line).
+   No channel, length or creator -> strict 0.85 title. Else "No link found" and one
+   `youtube: not found` line (what was looked for, best candidate, why). `card_lengths` keeps the
+   AI's length only when it is within 2 OCR lines of that card's title and of no other card
+   (`youtube: lengths near` log line). Cards pair with lines by `_same_video_title` (likeness or
+   containment with filler words only), else by creator. Lines with an unchecked YouTube link
+   are searched too (`_youtube_level`: a link is replaced only by a surer one), and
+   `mark_unchecked_youtube` shows any link left unchecked as "(unverified)". `known_links` never
+   reuses a past note's video link. One `youtube:` summary line per run; `/relink` runs it on the
+   note text and also retries unverified or unchecked YouTube lines).
    `clean_claims` drops claims about a YouTube video being free, public or available.
 7. `save_note` writes `YYYY-MM-DD_HHMM_title.md`; bot replies with a formatted summary.
 

@@ -1,25 +1,32 @@
-# Progress - login-only videos: clear message and one cookie retry
-Branch: feature/auth-video-cookies (from main, after #73). Status: done, PR open, not merged.
+# Progress - YouTube finder: keep near-exact matches, check every YouTube link
+Branch: fix/youtube-verify-links (from main, after #74). Status: done, PR open, not merged.
 
 ## Why
-A Facebook reel failed with "This video is age-restricted and requires authentication", and the
-reply did not say what to do.
+Correct videos were rejected when the AI paired a card with the wrong on-screen length
+(14:06, 6:09, 4:52 instead of 3:35:37, 4:17, 11:20). Two lines ("Learning how to learn", "The
+Power of Delusional Self Belief") had YouTube links the finder never checked.
+
+## Root cause of the unchecked links
+`fill_known_links` copies a link from past notes by name. Earlier runs of the same reel had saved
+those video links, so the new note's lines got them before the finder ran, and the finder only
+looked at lines with no link ("no resource line with that title"). The note AI is unlikely to be
+the source: `drop_invented_links` removes a youtube.com link unless the reel shows that domain.
 
 ## Done
-- `download_failed_text`: a login error (age-restricted, login required, requires authentication,
-  sign in to confirm) gets a plain message, yt-dlp's cleaned reason, and "send me the file, or ask
-  Muse to make the note". With no cookie setting, it also names `YTDLP_COOKIES_BROWSER`.
-- `download_media`: download anonymously first. Only after a login error, and only if
-  `YTDLP_COOKIES_BROWSER` or `YTDLP_COOKIES_FILE` is set, retry once with them (`cookie_opts`).
-  X links never get cookies. The old run became `_ytdlp_download`, unchanged inside.
-- A retry that fails to read the cookies (database locked, profile or file not found) gets its own
-  message (`MSG_COOKIES_UNREADABLE`), with no reason line (it can name a profile path).
-- bot.log line: `login needed, trying once with cookies (cookiesfrombrowser)`. No cookie values.
-- Tests (fake yt-dlp): no cookies -> friendly message, no retry; browser cookies -> one retry;
-  cookie file -> one retry; normal download -> no cookies; other error and X -> no retry; cookie
-  read errors -> cookie message. conftest clears both settings, since bot.py loads the real .env.
-  902 passed.
-- README, `.env.example` documented. `cookies.txt` was already in `.gitignore`.
+- `known_links`: never reuses a video link from a past note.
+- `youtube_match`: a different length with a near-exact title (0.95) on the right channel is kept,
+  returned with `verified: False` and shown "(unverified)". Low title or other channel: dropped.
+- `find_youtube_links`: pairs cards with lines by `_same_video_title` (likeness or containment
+  with filler words only), else by creator. Also searches lines with an unchecked YouTube link;
+  replaces a link only with a surer one (`_youtube_level`).
+- `mark_unchecked_youtube`: any YouTube link the finder did not set or check is "(unverified)",
+  unless the reel shows that link.
+- `card_lengths`: the AI's length counts only when it is within 2 OCR lines of that card's title
+  and of no other card. One `youtube: lengths near` log line per card.
+- `/relink`: also retries unverified or unchecked YouTube lines; writes a line now marked
+  "(unverified)" too. "Watch X" to-dos get no unverified link.
+- Tests: 918 passed.
 
 ## Notes
-- The old `COOKIES_FILE` setting still applies to every non-X download, as before.
+- No card-to-line pairing by order alone: with no title or creator match, nothing is linked.
+- OCR keeps no layout, so a length can still sit near the wrong card. The unverified rule covers it.
