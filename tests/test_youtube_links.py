@@ -313,3 +313,161 @@ def test_youtube_video_is_not_a_tool():
     assert p.tool_type("How I Learn Anything Fast", LINK) == "video"
     assert "video" not in p.TOOL_TYPES_SHOWN
     assert p.tool_type("Claude Code", "https://github.com/anthropics/claude-code") == "repo"
+
+
+# ---- unverified links, title pairing, length pairing, unchecked links -------------------------
+
+def test_exact_title_on_the_right_channel_with_a_wrong_length_is_kept_unverified(monkeypatch, capsys):
+    monkeypatch.setattr(p, "youtube_search", fake_search([{**NAVAL, "title": "How to Get Rich"}]))
+    hit = p.youtube_match("How to Get Rich", "Naval Ravikant", "Naval", p.parse_length("14:06"))
+    assert hit["link"].endswith("naval000001") and hit["verified"] is False
+    assert 'youtube: unverified: "How to Get Rich"' in capsys.readouterr().out
+    res = [video("How to Get Rich")]
+    p.find_youtube_links(res, [{"title": "How to Get Rich", "creator": "Naval Ravikant",
+                                "channel": "Naval", "duration": "14:06"}])
+    assert p.resource_line(res[0]).startswith("How to Get Rich (unverified) https://www.youtube.com/watch?v=naval000001")
+
+
+def test_wrong_length_with_a_loose_title_or_another_creator_is_dropped(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([NAVAL]))       # 'How to Get Rich: Every Episode'
+    assert p.youtube_match("How to Get Rich", "Naval Ravikant", "Naval", 846) is None
+    monkeypatch.setattr(p, "youtube_search", fake_search([{**NAVAL, "title": "How to Get Rich", "channel": "Clips"}]))
+    assert p.youtube_match("How to Get Rich", "Naval Ravikant", "", 846) is None
+    assert p.youtube_match("How to Get Rich", "", "", 846) is None             # no creator: no proof
+
+
+def test_a_verified_result_beats_an_unverified_one(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([
+        {"id": "longer00001", "title": "Happiness", "channel": "Steve Cutts", "duration": 900},
+        {"id": "right000001", "title": "Happiness", "channel": "Steve Cutts", "duration": 257}]))
+    hit = p.youtube_match("Happiness", "Steve Cutts", "Steve Cutts", 257)
+    assert hit["link"].endswith("right000001") and hit["verified"]
+
+
+def test_card_title_pairs_with_a_line_that_contains_it():
+    assert p._same_video_title("Happiness", "This is happiness")
+    assert p._same_video_title("Learning how to learn | Barbara Oakley | TEDxOaklandUniversity",
+                               "Learning how to learn", ("Barbara Oakley", "TEDx Talks"))
+    assert not p._same_video_title("Claude Code in 10 minutes", "Claude Code")
+    assert not p._same_video_title("Happiness", "Steve Cutts")
+
+
+def test_line_with_another_title_pairs_by_creator(monkeypatch):
+    sent = []
+    monkeypatch.setattr(p, "youtube_search", fake_search([{**NAVAL, "title": "How to Get Rich"}], sent))
+    res = [{"name": "Claude Code", "link": ""}, {"name": "Naval Ravikant on wealth", "link": ""}]
+    assert p.find_youtube_links(res, [{"title": "How to Get Rich", "creator": "Naval Ravikant"}]) == (1, 1)
+    assert res[0]["link"] == "" and res[1]["link"].endswith("naval000001")
+    assert sent == ["Naval Ravikant How to Get Rich"]
+
+
+def test_video_links_from_past_notes_are_not_reused(monkeypatch):
+    monkeypatch.setattr(p, "all_tools", lambda: [
+        ("Learning how to learn", "https://www.youtube.com/watch?v=oldnote0001", 1, "video"),
+        ("Some Repo", "https://github.com/a/some-repo", 1, "repo")])
+    links = p.known_links()
+    assert p.tool_key("Some Repo") in links and p.tool_key("Learning how to learn") not in links
+
+
+def test_unchecked_youtube_link_is_replaced_by_a_verified_match(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([HIT]))
+    res = [video(link="https://www.youtube.com/watch?v=madeup00001")]
+    assert p.find_youtube_links(res, [ali()]) == (1, 1)
+    assert p.resource_line(res[0]) == f"How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34"
+
+
+def test_unchecked_youtube_link_with_no_match_is_marked_unverified(monkeypatch, capsys):
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([ali()]))
+    monkeypatch.setattr(p, "youtube_search", fake_search([]))
+    res = p.link_youtube_videos([video(link="https://www.youtube.com/watch?v=madeup00001")], SAID)
+    assert p.resource_line(res[0]) == "How I Learn Anything Fast (unverified) https://www.youtube.com/watch?v=madeup00001"
+    res = p.link_youtube_videos([video(link="https://youtu.be/madeup00001")], "Install this tool.")
+    assert res[0]["unverified"]                                    # no video words: still marked
+
+
+def test_youtube_link_the_reel_shows_is_not_marked():
+    res = p.mark_unchecked_youtube([video(link=LINK)], f"Link in the caption: {LINK}")
+    assert not res[0].get("unverified")
+
+
+def test_unchecked_link_found_again_becomes_a_finder_link(monkeypatch):
+    monkeypatch.setattr(p, "youtube_search", fake_search([HIT]))
+    res = [video(link="https://youtu.be/abc123def45")]
+    p.find_youtube_links(res, [ali()])
+    assert res[0]["channel"] == "Ali Abdaal" and not res[0]["unverified"]
+
+
+SCREEN = """Life Changing YouTube Videos
+14:06
+How to Get Rich
+Naval
+3:35:37
+Happiness
+Steve Cutts
+4:17"""
+
+
+def test_lengths_only_come_from_the_cards_own_lines():
+    # 3:35:37 sits between two cards: it is nobody's
+    assert p.card_lengths(["How to Get Rich", "Happiness"], SCREEN) == [[846], [257]]
+    assert p.card_lengths(["The Power of Delusional Self Belief"], SCREEN) == [[]]
+
+
+def test_ai_length_from_another_card_is_dropped_and_logged(monkeypatch, capsys):
+    seen = []
+
+    def match(title, creator="", channel="", duration=0):
+        seen.append((title, duration))
+    monkeypatch.setattr(p, "youtube_match", match)
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([
+        {"title": "Happiness", "creator": "Steve Cutts", "channel": "Steve Cutts", "duration": "4:17"},
+        {"title": "How to Get Rich", "creator": "Naval", "channel": "Naval", "duration": "3:35:37"}]))
+    p.link_youtube_videos([video("Happiness"), video("How to Get Rich")], "Watch these videos\n" + SCREEN)
+    assert seen == [("Happiness", 257), ("How to Get Rich", 0)]
+    out = capsys.readouterr().out
+    assert 'youtube: lengths near "Happiness": 4:17; AI said 4:17, used 4:17' in out
+    assert 'youtube: lengths near "How to Get Rich": 14:06; AI said 3:35:37, used none' in out
+
+
+def relink_note_with(line, monkeypatch, results):
+    p.NOTES_DIR.mkdir(parents=True, exist_ok=True)
+    path = p.NOTES_DIR / "2026-12-08_learn.md"
+    path.write_text(NOTE.replace("- How I Learn Anything Fast — No link found", line), encoding="utf-8")
+    monkeypatch.setattr(p, "github_request", lambda path, params=None: (404, None))
+    monkeypatch.setattr(p, "after_notes_change", lambda: None)
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([ali()]))
+    monkeypatch.setattr(p, "youtube_search", fake_search(results))
+    return path
+
+
+def test_relink_replaces_an_unverified_link_with_a_verified_match(monkeypatch):
+    path = relink_note_with("- How I Learn Anything Fast (unverified) https://www.youtube.com/watch?v=wrongvideo1"
+                            " · Ali Abdaal · 20:00", monkeypatch, [HIT])
+    assert p.relink_note(path)[1] == 1
+    assert f"- How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34\n" in path.read_text(encoding="utf-8")
+
+
+def test_relink_keeps_an_unverified_link_when_the_new_match_is_no_surer(monkeypatch):
+    line = "- How I Learn Anything Fast (unverified) https://www.youtube.com/watch?v=wrongvideo1 · Ali Abdaal · 20:00"
+    other = {**HIT, "id": "another0001", "duration": 99}     # the same title and channel, a third length
+    path = relink_note_with(line, monkeypatch, [other])
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([{**ali(), "duration": "12:34"}]))
+    text = NOTE.replace("- How I Learn Anything Fast — No link found", line) + "12:34\n"
+    path.write_text(text.replace("Go watch", "How I Learn Anything Fast\nGo watch"), encoding="utf-8")
+    assert p.relink_note(path) == ("Learn faster", 0, 0)
+    assert line in path.read_text(encoding="utf-8")
+
+
+def test_relink_checks_a_link_the_finder_never_set(monkeypatch):
+    path = relink_note_with("- How I Learn Anything Fast https://www.youtube.com/watch?v=madeup00001",
+                            monkeypatch, [])
+    assert p.relink_note(path) == ("Learn faster", 0, 0)
+    assert ("- How I Learn Anything Fast (unverified) https://www.youtube.com/watch?v=madeup00001\n"
+            in path.read_text(encoding="utf-8"))
+
+
+def test_watch_todo_gets_no_unverified_link():
+    res = [{"name": "Happiness", "link": LINK, "channel": "Steve Cutts", "unverified": True}]
+    assert p.add_watch_link("Watch Happiness by Steve Cutts", res) == "Watch Happiness by Steve Cutts"
+    res[0]["unverified"] = False
+    assert p.add_watch_link("Watch Happiness by Steve Cutts", res).endswith(LINK)

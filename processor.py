@@ -722,9 +722,13 @@ def tool_key(name: str) -> str:
 
 
 def known_links() -> dict[str, str]:
-    """tool_key -> link, from the catalog and from links saved in past notes (catalog wins)."""
+    """tool_key -> link, from the catalog and from links saved in past notes (catalog wins).
+    A video link from a past note is never reused: it was copied unchecked onto a
+    new note's line, and then the YouTube finder skipped that line."""
     aliases, entries, _ = catalog_maps()
-    links = {tool_key(name): link for name, link, _, _ in all_tools() if link.startswith("http")}
+    # a video link is not reused by name: the YouTube finder checks each video (see find_youtube_links)
+    links = {tool_key(name): link for name, link, _, kind in all_tools()
+             if link.startswith("http") and kind != "video"}
     for name, info in entries.values():
         if info.get("link"):
             links[tool_key(name)] = info["link"]
@@ -959,12 +963,10 @@ def youtube_search(query: str) -> list[dict]:
     return [e for e in info.get("entries") or [] if e]
 
 
-def _alike(a: str, b: str) -> bool:
-    norm = lambda s: " ".join(re.sub(r"[^a-z0-9]+", " ", s.lower()).split())   # noqa: E731
-    return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() >= YOUTUBE_MATCH
-
-
 YOUTUBE_OVERLAP = 0.5        # title likeness enough when the on-screen length matches too
+YOUTUBE_SURE = 0.95          # near-exact title: on the right channel, a wrong length only marks it unverified
+# words a card title can add to a Resources name and still be the same video
+TITLE_FILLER = {"the", "a", "an", "this", "is", "that", "video", "talk", "full", "official", "ted", "tedx", "by"}
 CHANNEL_FILLER_RE = re.compile(r"(?:official|vevo|tv|channel)+$")      # on a squashed name
 
 
@@ -1028,8 +1030,10 @@ def youtube_match(title: str, creator: str = "", channel: str = "", duration: in
     (a) its length is the on-screen length (2 s or 2%) and the title overlaps (0.5, or one inside
         the other), or
     (b) the title matches (0.85) and the channel is the on-screen channel, else the creator's.
-    An on-screen length or channel that differs always rejects: a channel named after the speaker
-    is no proof. Several pass: same length first, then the on-screen channel, then the closest title."""
+    An on-screen channel that differs always rejects: a channel named after the speaker is no proof.
+    An on-screen length that differs rejects too, unless the title is near-exact (0.95) and the
+    channel is the on-screen one (else the creator's): then the link is kept with "verified": False.
+    Several pass: verified first, then same length, then the on-screen channel, then the closest title."""
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
     try:
         results = youtube_search(f"{creator or channel} {title}".strip())
@@ -1048,8 +1052,14 @@ def youtube_match(title: str, creator: str = "", channel: str = "", duration: in
         a, b = _norm_title(title), _norm_title(full)
         same_len = _same_length(duration, length)
         on_screen = bool(channel) and any(_same_channel(channel, n) for n in names if n)
+        verified = True
         if duration and length and not same_len:
             ok, reason = False, f"length {format_length(length)} is not {format_length(duration)}"
+            # the AI can pair a card with the wrong on-screen length: a near-exact title on the
+            # right channel is kept, marked unverified
+            own = on_screen if channel else bool(creator) and any(_same_channel(creator, n) for n in names if n)
+            if score >= YOUTUBE_SURE and own:
+                ok, verified = True, False
         elif channel and not on_screen and same_len:  # a re-upload of the same length elsewhere
             ok, reason = False, f'channel "{got}" is not "{channel}"'
         elif same_len and (score >= YOUTUBE_OVERLAP or (a and b and (a in b or b in a))):
@@ -1063,43 +1073,90 @@ def youtube_match(title: str, creator: str = "", channel: str = "", duration: in
             reason = f'channel "{got}" is not "{creator}"'
         else:
             ok, reason = True, ""
-        key = (ok, same_len, on_screen, score)
+        key = (ok, verified, same_len, on_screen, score)
         if best_key is None or key > best_key:
             best, best_key, why = {**e, "channel": got, "duration": length}, key, reason
-    if best and best_key[0]:
-        return {"link": f"https://www.youtube.com/watch?v={best['id']}", "channel": best["channel"],
-                "duration": best["duration"]}
     shown = f'on screen "{channel}" {format_length(duration) if duration else "?"}'
     found = (f'best "{best.get("title", "")}" ({best["channel"]}, '
-             f'{format_length(best["duration"]) if best["duration"] else "?"}), score {best_key[3]:.2f}: {why}'
+             f'{format_length(best["duration"]) if best["duration"] else "?"}), score {best_key[-1]:.2f}: {why}'
              if best else "no results")
+    if best and best_key[0]:
+        if not best_key[1]:
+            print(f'{stamp} unverified: "{title}" by "{creator}", {shown}; {found}'[:500], flush=True)
+        return {"link": f"https://www.youtube.com/watch?v={best['id']}", "channel": best["channel"],
+                "duration": best["duration"], "verified": best_key[1]}
     print(f'{stamp} not found: "{title}" by "{creator}", {shown}; {found}'[:500], flush=True)
     return None
 
 
+def _same_video_title(a: str, b: str, names: tuple = ()) -> bool:
+    """'Happiness' ~ 'This is happiness', 'Learning how to learn' ~ 'Learning how to learn |
+    Barbara Oakley | TEDx'. 'Claude Code' is not 'Claude Code in 10 minutes': only filler words,
+    the creator or the channel may be extra."""
+    if max(_title_score(a, b, names), _title_score(b, a, names)) >= YOUTUBE_MATCH:
+        return True
+    short, long = sorted((_norm_title(a), _norm_title(b)), key=len)
+    if len(short) < 4 or f" {short} " not in f" {long} ":
+        return False
+    extra = set(f" {long} ".replace(f" {short} ", " ", 1).split())
+    return not extra - TITLE_FILLER - {w for n in names for w in _norm_title(n).split()}
+
+
+def _youtube_level(r: dict) -> int:
+    """How sure a line's link is: 0 none, 1 an unchecked YouTube link, 2 a finder link marked
+    unverified, 3 a verified finder link. Any other link is not the finder's: -1."""
+    link = str(r.get("link", "")).strip()
+    if not link:
+        return 0
+    if not YOUTUBE_ID_RE.search(link):
+        return -1
+    return 1 if not r.get("channel") else 2 if r.get("unverified") else 3
+
+
 def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
-    """Each video {title, creator} fills the resource line with the same title that has no link,
-    when a YouTube search finds a close title match. Returns (searched, linked).
-    At most YOUTUBE_MAX_SEARCHES searches per note."""
+    """Each video {title, creator, channel, duration} is paired with a Resources line that has no
+    link or a YouTube link not yet verified: by title (containment or likeness), else the first such
+    line that names its creator. The search result replaces the old link only when it is surer.
+    Returns (searched, linked). At most YOUTUBE_MAX_SEARCHES searches per note."""
     searched = linked = 0
+    stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
+    open_lines = [r for r in resources if isinstance(r, dict) and 0 <= _youtube_level(r) < 3]
     for v in videos:
         title = fix_names(str(v.get("title", ""))).strip()
-        r = next((r for r in resources if isinstance(r, dict) and not str(r.get("link", "")).strip()
-                  and _alike(title, fix_names(str(r.get("name", ""))))), None)   # 'Claude Code' is not
-                                                                          # 'Claude Code in 10 minutes'
+        who = fix_names(str(v.get("creator") or "")).strip()
+        names = (who, str(v.get("channel") or ""))
+        r = next((r for r in open_lines if _same_video_title(title, fix_names(str(r.get("name", ""))), names)),
+                 None)
+        if r is None and len(squash(who)) >= 4:  # the title was written another way: the line names the creator
+            r = next((r for r in open_lines
+                      if squash(who) in squash(f'{r.get("name", "")} {r.get("creator", "")}')), None)
         if r is None:
-            print(f'[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube: not found: "{title}" by '
-                  f'"{v.get("creator") or ""}"; no resource line with that title'[:400], flush=True)
+            print(f'{stamp} not found: "{title}" by "{who}"; no resource line with that title'[:400], flush=True)
             continue
         if searched >= YOUTUBE_MAX_SEARCHES:
             break
+        open_lines.remove(r)
         searched += 1
-        creator = fix_names(str(v.get("creator") or r.get("creator") or "")).strip()
+        creator = who or fix_names(str(r.get("creator") or "")).strip()
         hit = youtube_match(title, creator, str(v.get("channel") or "").strip(), parse_length(v.get("duration")))
-        if hit:
-            r.update(hit)
+        if not hit:
+            continue
+        verified = hit.pop("verified")
+        old = YOUTUBE_ID_RE.search(str(r.get("link", "")))
+        if (old and old.group(1) in hit["link"]) or (3 if verified else 2) > _youtube_level(r):
+            r.update(hit, unverified=not verified)
             linked += 1
     return searched, linked
+
+
+def mark_unchecked_youtube(resources: list, source_text: str) -> list:
+    """A YouTube link the finder did not set or check (the note AI wrote it, or it came from an old
+    note) is shown '(unverified)', unless the reel itself shows that video's link."""
+    for r in resources:
+        m = YOUTUBE_ID_RE.search(str(r.get("link", ""))) if isinstance(r, dict) else None
+        if m and not r.get("channel") and m.group(1) not in (source_text or ""):
+            r["unverified"] = True
+    return resources
 
 
 VIDEO_HINT_RE = re.compile(
@@ -1122,23 +1179,55 @@ def link_youtube_videos(resources: list, text: str) -> list:
     """A small local AI step lists the videos the text names, then find_youtube_links searches
     them. Writes one bot.log line: what was found, or why it was skipped."""
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
-    if not any(isinstance(r, dict) and not str(r.get("link", "")).strip() for r in resources):
-        print(f"{stamp} skipped: no resource without a link", flush=True)
+    if not any(isinstance(r, dict) and 0 <= _youtube_level(r) < 3 for r in resources):
+        print(f"{stamp} skipped: no resource without a checked link", flush=True)
         return resources
     if not VIDEO_HINT_RE.search(text or ""):
         print(f"{stamp} skipped: the text names no video", flush=True)
-        return resources
+        return mark_unchecked_youtube(resources, text)
     try:
         data = ask_ollama_json(VIDEO_PROMPT.replace("<<TEXT>>", text), VIDEO_SCHEMA, timeout=ASK_TIMEOUT)
     except requests.RequestException as exc:
         print(f"{stamp} skipped: the AI step failed ({exc.__class__.__name__})", flush=True)
-        return resources
+        return mark_unchecked_youtube(resources, text)
     found = data.get("videos") if isinstance(data.get("videos"), list) else []
-    videos = [{**v, "duration": parse_length(v.get("duration"))}      # seconds
-              for v in found if isinstance(v, dict) and str(v.get("title", "")).strip()]
+    videos = [v for v in found if isinstance(v, dict) and str(v.get("title", "")).strip()]
+    lengths = card_lengths([str(v["title"]) for v in videos], text)
+    for v, near in zip(videos, lengths):
+        said = parse_length(v.get("duration"))
+        v["duration"] = said if said in near else 0     # a length from another card is no proof
+        print(f'{stamp} lengths near "{v["title"]}": {", ".join(map(format_length, near)) or "none"}; '
+              f'AI said {format_length(said) if said else "none"}, used {format_length(v["duration"]) if v["duration"] else "none"}'[:400],
+              flush=True)
     searched, linked = find_youtube_links(resources, videos)
     print(f"{stamp} extracted {len(videos)}, searched {searched}, linked {linked}", flush=True)
-    return resources
+    return mark_unchecked_youtube(resources, text)
+
+
+LENGTH_RE = re.compile(r"(?<![\d:])(?:\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])")
+CARD_LINES = 2               # a length belongs to a card when it is this many lines from the card's title
+
+
+def card_lengths(titles: list[str], text: str) -> list[list[int]]:
+    """For each card title, the on-screen lengths in its own text block: at most CARD_LINES lines
+    from a line of the title, and not as near to another card's title. OCR loses the layout,
+    so a length the AI paired with a card from further away is not trusted."""
+    lines = [_norm_title(ln) for ln in (text or "").splitlines()]
+
+    def title_rows(title: str) -> list[int]:
+        t = _norm_title(title)
+        return [i for i, ln in enumerate(lines)     # a wrapped title is on two lines: part of it
+                if t and (ln == t or (len(ln) >= 8 and ln in t) or (len(t) >= 4 and t in ln))]
+
+    rows = [title_rows(t) for t in titles]
+    out: list[list[int]] = [[] for _ in titles]
+    for i, raw in enumerate((text or "").splitlines()):
+        near = [n for n, r in enumerate(rows) if any(abs(i - j) <= CARD_LINES for j in r)]
+        if len(near) != 1:
+            continue                              # no card near, or between two cards: not trusted
+        card = near[0]
+        out[card] += [parse_length(m) for m in LENGTH_RE.findall(raw) if parse_length(m) not in out[card]]
+    return out
 
 
 def add_watch_link(text: str, resources: list) -> str:
@@ -1146,7 +1235,8 @@ def add_watch_link(text: str, resources: list) -> str:
     if not WATCH_RE.search(text):
         return text
     for r in resources:
-        if isinstance(r, dict) and "channel" in r and r.get("link") and r["link"] not in text \
+        if isinstance(r, dict) and "channel" in r and r.get("link") and not r.get("unverified") \
+                and r["link"] not in text \
                 and squash(str(r.get("name", ""))) in squash(text):
             return f"{text.rstrip()}: {r['link']}"
     return text
@@ -4496,10 +4586,15 @@ def redo_from_saved(path: Path) -> tuple[Path, dict]:
 
 NO_LINK_LINE_RE = re.compile(r"- (.+?)( \(unverified\))? — No (?:link|repo) found\s*$")
 NO_NAME_LINE_RE = re.compile(r"-\s*— No (?:link|repo) found\s*$")
+# '- Happiness (unverified) https://www.youtube.com/watch?v=… · Steve Cutts · 4:17' (see resource_line)
+YOUTUBE_LINE_RE = re.compile(r"- (.+?)( \(unverified\))? (https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+)"
+                             r"(?: · (.+?))?(?: · (\d+(?::\d\d){1,2}))?\s*$")
 
 
 def relink_note(path: Path) -> tuple[str, int, int]:
     """Fill '— No link found' lines in Resources (past notes, catalog, then GitHub by name).
+    A YouTube line the finder did not verify is searched again; its link is replaced only by a
+    surer match (see find_youtube_links), else it is shown '(unverified)'.
     A line left empty for a tool that another line already links is dropped.
     Returns (title, links found, lines dropped). Other lines are not touched."""
     text = path.read_text(encoding="utf-8")
@@ -4517,8 +4612,14 @@ def relink_note(path: Path) -> tuple[str, int, int]:
         good = catalog.get(tool_key(tm.group(1).removesuffix(" (unverified)"))) if tm and tm.group(2) else None
         if good and tm.group(2).rstrip("/") != good.rstrip("/"):
             line, fixed = line.replace(tm.group(2), good, 1), fixed + 1   # the catalog link wins
-        m = NO_LINK_LINE_RE.match(line)
-        rows.append({"name": m.group(1), "link": "", "unverified": bool(m.group(2))} if m else {"line": line})
+        m, y = NO_LINK_LINE_RE.match(line), YOUTUBE_LINE_RE.match(line)
+        if m:
+            rows.append({"name": m.group(1), "link": "", "unverified": bool(m.group(2))})
+        elif y and (y.group(2) or not y.group(4)):    # a video link the finder did not verify: retry
+            rows.append({"name": y.group(1), "link": y.group(3), "unverified": bool(y.group(2)),
+                         "channel": y.group(4) or "", "duration": parse_length(y.group(5)), "old": line, "was": y.group(3)})
+        else:
+            rows.append({"line": line})
     linked = set()                               # tools another line already links
     for r in rows:
         tm = TOOL_LINE_RE.match(r.get("line", ""))
@@ -4527,18 +4628,23 @@ def relink_note(path: Path) -> tuple[str, int, int]:
             gm = GITHUB_REPO_RE.search(tm.group(2))
             if gm:
                 linked.add(tool_key(gm.group(2).removesuffix(".git")))
-    missing = [r for r in rows if "name" in r and tool_key(r["name"]) not in linked]
+    missing = [r for r in rows if "name" in r and ("old" in r or tool_key(r["name"]) not in linked)]
     fill_known_links(missing)
     for r in missing:
         if not r["link"] and not r["unverified"]:
             r.update(find_repo(r["name"], text) or {})
-    link_youtube_videos(missing, text)
+    # without Resources: a link only in the note's own lines is not one the reel showed
+    link_youtube_videos(missing, "\n".join(lines[:start] + lines[end:]))
     missing = drop_linkless_repeats(missing)     # two empty lines for one tool, now both linked
-    found = fixed + sum(1 for r in missing if r["link"])
+    new_lines = {id(r): f"- {resource_line(r)}" for r in missing}
+    # a new link, or an old one now verified; only marking a link '(unverified)' is no find
+    found = fixed + sum(1 for r in missing if r["link"] and new_lines[id(r)] != r.get("old")
+                        and (r["link"] != r.get("was") or not r["unverified"]))
     kept = [r for r in rows if "line" in r or any(r is m for m in missing)]
     dropped = end - start - len(kept)
-    if found or dropped:
-        new = [r["line"] if "line" in r else f"- {resource_line(r)}" for r in kept]   # a blank line stays blank
+    marked = any("old" in r and new_lines[id(r)] != r["old"] for r in missing)   # now shown (unverified)
+    if found or dropped or marked:
+        new = [r["line"] if "line" in r else new_lines[id(r)] for r in kept]   # a blank line stays blank
         # to-do lines stay as they are: a reminder finds its to-do by a hash of the text
         out = lines[:start] + new + lines[end:]
         with _write_lock:
