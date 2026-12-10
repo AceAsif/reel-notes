@@ -1515,3 +1515,13 @@ def test_broken_reminders_file_is_backed_up_not_lost(tmp_path, monkeypatch):
     assert p.load_reminders() == [] and len(list(tmp_path.glob("r.json.broken-*"))) == 1   # no pile-up
     p.save_reminders([])                                   # the next save keeps the backup
     assert backups[0].exists()
+
+
+def test_long_on_screen_text_is_kept_up_to_the_cap_and_a_cut_is_logged(monkeypatch, capsys):
+    lines = "\n".join(f"Card number {n} with a long video title" for n in range(400))   # about 16000 chars
+    monkeypatch.setattr(p.pytesseract, "image_to_string", lambda img: lines, raising=False)
+    text = p.ocr_lines([Path("frame.png")])
+    assert len(text) == p.SCREEN_MAX and "Card number 300 " in text       # far past the old 6000 cap
+    assert f"ocr: on-screen text cut at {p.SCREEN_MAX} of" in capsys.readouterr().out
+    monkeypatch.setattr(p.pytesseract, "image_to_string", lambda img: "A short line", raising=False)
+    assert p.ocr_lines([Path("frame.png")]) == "A short line" and "cut" not in capsys.readouterr().out

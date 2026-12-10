@@ -195,3 +195,33 @@ def test_already_backfilled_double_space_line_keeps_its_text_and_id(folder):
     before = [(a["action"], a["id"]) for a in p.open_actions()]
     path.write_text("# Two\n\n## Action items\n- [ ] [open]  Two\n", encoding="utf-8")
     assert [(a["action"], a["id"]) for a in p.open_actions()] == before == [("Two", before[0][1])]
+
+
+def test_backfill_keeps_a_tick_made_while_it_runs(folder, monkeypatch):
+    path = folder / "2026-10-01_0800_old-tip.md"
+    path.write_text(OLD_NOTE, encoding="utf-8")
+    real = p.backfill_text
+
+    def tick_after_the_scan(note, text):
+        out = real(note, text)
+        if text == OLD_NOTE:                      # the bot ticks "Do it" between the scan and the write
+            note.write_text(OLD_NOTE.replace("- [ ] 🔥 Do it", "- [x] 🔥 Do it ✅ 2026-10-05"), encoding="utf-8")
+        return out
+    monkeypatch.setattr(p, "backfill_text", tick_after_the_scan)
+    p.backfill_notes(apply=True)
+    text = path.read_text(encoding="utf-8")
+    assert "- [x] [done] 🔥 Do it ✅ 2026-10-05" in text and "[open] 🔥 Do it" not in text
+
+
+def test_failed_swap_leaves_no_temp_file(folder, monkeypatch):
+    path = folder / "note.md"
+    path.write_text("# Old\n", encoding="utf-8")
+
+    def busy(src, dst):
+        raise PermissionError("the sync app holds the file")
+    monkeypatch.setattr(p.os, "replace", busy)
+    monkeypatch.setattr(p.time, "sleep", lambda s: None)
+    with pytest.raises(PermissionError):
+        p.write_text_atomic(path, "# New\n")
+    assert [f.name for f in folder.iterdir()] == ["note.md"]
+    assert path.read_text(encoding="utf-8") == "# Old\n"
