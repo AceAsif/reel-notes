@@ -4677,6 +4677,8 @@ def relink_note(path: Path) -> tuple[str, int, int, int]:
             gm = GITHUB_REPO_RE.search(tm.group(2))
             if gm:
                 linked.add(tool_key(gm.group(2).removesuffix(".git")))
+        elif "old" in r:                         # a YouTube line links its name too
+            linked.add(tool_key(r["name"]))
     missing = [r for r in rows if "name" in r and ("old" in r or tool_key(r["name"]) not in linked)]
     fill_known_links(missing)
     for r in missing:
