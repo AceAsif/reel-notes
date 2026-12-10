@@ -32,7 +32,7 @@ open my note about the Strix security scanner || show_note || Run Strix on my re
 find the video about Remotion || || Notes for "Remotion" || Open 1
 which note talked about security scanners || || Strix security scanner
 do I have a note on banana bread? || || No notes found for "banana bread"
-/relink 9 || || Found 2 new link(s), removed 1 repeated line(s)
+/relink 9 || || Added 2 link(s), replaced 0 wrong link(s), removed 1 repeated line(s)
 /relink 1 || || No new links found
 /fixname cloud code -> Claude Code || || Your newest note did not have it.
 /fixname nothing to fix || || Send /fixname wrong -> right

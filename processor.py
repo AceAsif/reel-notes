@@ -993,17 +993,29 @@ def parse_length(value) -> int:
     return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) if m else 0
 
 
-def youtube_duration(video_id: str) -> int:
-    """A video's length read from its page, nothing downloaded. 0 when it can't be read."""
+def youtube_video_info(video_id: str) -> dict:
+    """A video's page info, looked up by its ID only, nothing downloaded. {} when it can't be read."""
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True,
             "socket_timeout": NET_TIMEOUT}
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False) or {}
-        return int(info.get("duration") or 0)
+            return ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False) or {}
     except Exception:                            # timeout, offline, yt-dlp error
+        return {}
+
+
+def youtube_duration(video_id: str) -> int:
+    """A video's length read from its page. 0 when it can't be read."""
+    try:
+        return int(youtube_video_info(video_id).get("duration") or 0)
+    except (TypeError, ValueError):
         return 0
+
+
+def youtube_title(video_id: str) -> str:
+    """A video's own title read from its page. "" when it can't be read."""
+    return str(youtube_video_info(video_id).get("title") or "")
 
 
 def _same_length(shown: int, length: int) -> bool:
@@ -1084,7 +1096,7 @@ def youtube_match(title: str, creator: str = "", channel: str = "", duration: in
         if not best_key[1]:
             print(f'{stamp} unverified: "{title}" by "{creator}", {shown}; {found}'[:500], flush=True)
         return {"link": f"https://www.youtube.com/watch?v={best['id']}", "channel": best["channel"],
-                "duration": best["duration"], "verified": best_key[1]}
+                "duration": best["duration"], "verified": best_key[1], "score": best_key[-1]}
     print(f'{stamp} not found: "{title}" by "{creator}", {shown}; {found}'[:500], flush=True)
     return None
 
@@ -1113,14 +1125,15 @@ def _youtube_level(r: dict) -> int:
     return 1 if not r.get("channel") else 2 if r.get("unverified") else 3
 
 
-def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
+def find_youtube_links(resources: list, videos: list[dict], recheck: bool = False) -> tuple[int, int]:
     """Each video {title, creator, channel, duration} is paired with a Resources line that has no
     link or a YouTube link not yet verified: by title (containment or likeness), else the first such
     line that names its creator. The search result replaces the old link only when it is surer.
+    recheck (/relink): verified lines are searched too (see _clearly_better).
     Returns (searched, linked). At most YOUTUBE_MAX_SEARCHES searches per note."""
     searched = linked = 0
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
-    open_lines = [r for r in resources if isinstance(r, dict) and 0 <= _youtube_level(r) < 3]
+    open_lines = [r for r in resources if isinstance(r, dict) and 0 <= _youtube_level(r) < (4 if recheck else 3)]
     cards = [(fix_names(str(v.get("title", ""))).strip(), fix_names(str(v.get("creator") or "")).strip(), v)
              for v in videos]
     pairs = {}                                   # every title first: a creator's other card can't take its line
@@ -1149,12 +1162,37 @@ def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
         hit = youtube_match(title, creator, str(v.get("channel") or "").strip(), parse_length(v.get("duration")))
         if not hit:
             continue
-        verified = hit.pop("verified")
+        verified, score = hit.pop("verified"), hit.pop("score")
         old = YOUTUBE_ID_RE.search(str(r.get("link", "")))
-        if (old and old.group(1) in hit["link"]) or (3 if verified else 2) > _youtube_level(r):
+        if _youtube_level(r) == 3:               # a verified line: only a clearly better video replaces it
+            if not (old and old.group(1) in hit["link"]) and verified and \
+                    _clearly_better(title, (creator, r.get("channel", ""), v.get("channel") or ""),
+                                    old.group(1), hit["link"][-11:], score, stamp):
+                r.update(hit, unverified=False)
+                linked += 1
+        elif (old and old.group(1) in hit["link"]) or (3 if verified else 2) > _youtube_level(r):
             r.update(hit, unverified=not verified)
             linked += 1
     return searched, linked
+
+
+YOUTUBE_BETTER = 0.2         # a verified link is replaced only when the new title fits this much better
+
+
+def _clearly_better(title: str, names: tuple, old_id: str, new_id: str, new_score: float, stamp: str) -> bool:
+    """A line's verified link vs a new search result for the same card title. The new video wins only
+    when its title is near-exact (0.95) and fits clearly better than the old video's own title (read
+    by its ID). An unreadable old title keeps the old link. Logs IDs and scores, never note text."""
+    if new_score < YOUTUBE_SURE:
+        return False
+    old_title = youtube_title(old_id)
+    if not old_title:
+        return False
+    old_score = _title_score(title, old_title, names)
+    if new_score - old_score < YOUTUBE_BETTER:
+        return False
+    print(f"{stamp} replaced {old_id} -> {new_id}, title score {old_score:.2f} -> {new_score:.2f}", flush=True)
+    return True
 
 
 def mark_unchecked_youtube(resources: list, source_text: str) -> list:
@@ -1183,11 +1221,11 @@ VIDEO_SCHEMA = _obj({"videos": {"type": "array", "items": _obj(
     {"title": _STR, "creator": _STR, "channel": _STR, "duration": _STR})}})
 
 
-def link_youtube_videos(resources: list, text: str) -> list:
+def link_youtube_videos(resources: list, text: str, recheck: bool = False) -> list:
     """A small local AI step lists the videos the text names, then find_youtube_links searches
     them. Writes one bot.log line: what was found, or why it was skipped."""
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
-    if not any(isinstance(r, dict) and 0 <= _youtube_level(r) < 3 for r in resources):
+    if not any(isinstance(r, dict) and 0 <= _youtube_level(r) < (4 if recheck else 3) for r in resources):
         print(f"{stamp} skipped: no resource without a checked link", flush=True)
         return resources
     if not VIDEO_HINT_RE.search(text or ""):
@@ -1207,7 +1245,7 @@ def link_youtube_videos(resources: list, text: str) -> list:
         print(f'{stamp} lengths near "{v["title"]}": {", ".join(map(format_length, near)) or "none"}; '
               f'AI said {format_length(said) if said else "none"}, used {format_length(v["duration"]) if v["duration"] else "none"}'[:400],
               flush=True)
-    searched, linked = find_youtube_links(resources, videos)
+    searched, linked = find_youtube_links(resources, videos, recheck)
     print(f"{stamp} extracted {len(videos)}, searched {searched}, linked {linked}", flush=True)
     return mark_unchecked_youtube(resources, text)
 
@@ -4601,17 +4639,18 @@ YOUTUBE_LINE_RE = re.compile(r"- (.+?)( \(unverified\))? (https?://(?:www\.|m\.)
                              r"(?: · (.+?))?(?: · (\d+(?::\d\d){1,2}))?\s*$")
 
 
-def relink_note(path: Path) -> tuple[str, int, int]:
+def relink_note(path: Path) -> tuple[str, int, int, int]:
     """Fill '— No link found' lines in Resources (past notes, catalog, then GitHub by name).
-    A YouTube line the finder did not verify is searched again; its link is replaced only by a
-    surer match (see find_youtube_links), else it is shown '(unverified)'.
+    Every YouTube line is searched again: a line the finder did not verify gets a surer match or
+    is shown '(unverified)'; a verified one is replaced only by a clearly better video (see
+    _clearly_better), since a channel and a length next to a link are no proof.
     A line left empty for a tool that another line already links is dropped.
-    Returns (title, links found, lines dropped). Other lines are not touched."""
+    Returns (title, links added, links replaced, lines dropped). Other lines are not touched."""
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     title = lines[0].lstrip("# ").strip() if lines else path.stem
     if "## Resources" not in lines:
-        return title, 0, 0
+        return title, 0, 0, 0
     start = lines.index("## Resources") + 1
     end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
     rows, catalog, fixed = [], catalog_links(), 0
@@ -4625,7 +4664,7 @@ def relink_note(path: Path) -> tuple[str, int, int]:
         m, y = NO_LINK_LINE_RE.match(line), YOUTUBE_LINE_RE.match(line)
         if m:
             rows.append({"name": m.group(1), "link": "", "unverified": bool(m.group(2))})
-        elif y and (y.group(2) or not y.group(4)):    # a video link the finder did not verify: retry
+        elif y:                                   # every video link is checked again
             rows.append({"name": y.group(1), "link": y.group(3), "unverified": bool(y.group(2)),
                          "channel": y.group(4) or "", "duration": parse_length(y.group(5)), "old": line, "was": y.group(3)})
         else:
@@ -4644,16 +4683,15 @@ def relink_note(path: Path) -> tuple[str, int, int]:
         if not r["link"] and not r["unverified"]:
             r.update(find_repo(r["name"], text) or {})
     # without Resources: a link only in the note's own lines is not one the reel showed
-    link_youtube_videos(missing, "\n".join(lines[:start] + lines[end:]))
+    link_youtube_videos(missing, "\n".join(lines[:start] + lines[end:]), recheck=True)
     missing = drop_linkless_repeats(missing)     # two empty lines for one tool, now both linked
     new_lines = {id(r): f"- {resource_line(r)}" for r in missing}
-    # a new link, or an old one now verified; only marking a link '(unverified)' is no find
-    found = fixed + sum(1 for r in missing if r["link"] and new_lines[id(r)] != r.get("old")
-                        and (r["link"] != r.get("was") or not r["unverified"]))
+    added = sum(1 for r in missing if r["link"] and not r.get("was"))
+    replaced = fixed + sum(1 for r in missing if r.get("was") and r["link"] != r["was"])
     kept = [r for r in rows if "line" in r or any(r is m for m in missing)]
     dropped = end - start - len(kept)
-    marked = any("old" in r and new_lines[id(r)] != r["old"] for r in missing)   # now shown (unverified)
-    if found or dropped or marked:
+    marked = any("old" in r and new_lines[id(r)] != r["old"] for r in missing)   # (unverified) or now verified
+    if added or replaced or dropped or marked:
         new = [r["line"] if "line" in r else new_lines[id(r)] for r in kept]   # a blank line stays blank
         # to-do lines stay as they are: a reminder finds its to-do by a hash of the text
         out = lines[:start] + new + lines[end:]
@@ -4662,7 +4700,7 @@ def relink_note(path: Path) -> tuple[str, int, int]:
                 return relink_note(path)
             write_text_atomic(path, "\n".join(out) + "\n")
             after_notes_change()                 # INDEX.md, DONE.md and the search index
-    return title, found, dropped
+    return title, added, replaced, dropped
 
 
 # ---- yt-dlp auto-update -----------------------------------------------------
