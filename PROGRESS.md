@@ -12,5 +12,6 @@ From the repo audit (findings 1-3).
 - `backfill_notes(apply=True)`: each note is read again just before it is written and the
   backfill is rebuilt on that text, so a tick made meanwhile is kept. The tool already refuses
   to run while the tray runs; this covers a bot started without the tray.
-- Tests: long OCR text (kept and logged), failed swap (no temp file), tick during backfill (kept).
-  927 passed.
+- Tests: long OCR text (kept and logged), failed swap (no temp file), tick during backfill (kept),
+  note deleted during backfill (skipped).
+  A note deleted while the backfill runs is skipped, never written back. 928 passed.

@@ -3320,7 +3320,10 @@ def backfill_notes(apply: bool = False, limit: int | None = None) -> list[tuple[
     if apply:
         for path, old, new in changes:
             with _write_lock:
-                now = path.read_text(encoding="utf-8")
+                try:
+                    now = path.read_text(encoding="utf-8")
+                except FileNotFoundError:            # deleted meanwhile: never write it back
+                    continue
                 if now != old:                       # the bot changed it meanwhile (a tick): build on that
                     new = backfill_text(path, now)
                 if new != now:

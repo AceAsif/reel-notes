@@ -225,3 +225,19 @@ def test_failed_swap_leaves_no_temp_file(folder, monkeypatch):
         p.write_text_atomic(path, "# New\n")
     assert [f.name for f in folder.iterdir()] == ["note.md"]
     assert path.read_text(encoding="utf-8") == "# Old\n"
+
+
+def test_backfill_skips_a_note_deleted_while_it_runs(folder, monkeypatch):
+    gone, kept = folder / "2026-10-01_0800_old-tip.md", folder / "2026-10-02_0800_other.md"
+    gone.write_text(OLD_NOTE, encoding="utf-8")
+    kept.write_text(OLD_NOTE.replace("# Old Tip", "# Other"), encoding="utf-8")
+    real = p.backfill_text
+
+    def delete_after_the_scan(note, text):
+        out = real(note, text)
+        if note == kept:                          # the scan is done: /delete the first note now
+            gone.unlink(missing_ok=True)
+        return out
+    monkeypatch.setattr(p, "backfill_text", delete_after_the_scan)
+    p.backfill_notes(apply=True)
+    assert not gone.exists() and "[open] 🔥 Do it" in kept.read_text(encoding="utf-8")
