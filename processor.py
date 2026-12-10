@@ -1121,21 +1121,29 @@ def find_youtube_links(resources: list, videos: list[dict]) -> tuple[int, int]:
     searched = linked = 0
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
     open_lines = [r for r in resources if isinstance(r, dict) and 0 <= _youtube_level(r) < 3]
-    for v in videos:
-        title = fix_names(str(v.get("title", ""))).strip()
-        who = fix_names(str(v.get("creator") or "")).strip()
-        names = (who, str(v.get("channel") or ""))
-        r = next((r for r in open_lines if _same_video_title(title, fix_names(str(r.get("name", ""))), names)),
-                 None)
-        if r is None and len(squash(who)) >= 4:  # the title was written another way: the line names the creator
+    cards = [(fix_names(str(v.get("title", ""))).strip(), fix_names(str(v.get("creator") or "")).strip(), v)
+             for v in videos]
+    pairs = {}                                   # every title first: a creator's other card can't take its line
+    for n, (title, who, v) in enumerate(cards):
+        r = next((r for r in open_lines if _same_video_title(
+            title, fix_names(str(r.get("name", ""))), (who, str(v.get("channel") or "")))), None)
+        if r is not None:
+            pairs[n] = r
+            open_lines.remove(r)
+    for n, (title, who, v) in enumerate(cards):
+        if n not in pairs and len(squash(who)) >= 4:   # the title was written another way: the line names the creator
             r = next((r for r in open_lines
                       if squash(who) in squash(f'{r.get("name", "")} {r.get("creator", "")}')), None)
+            if r is not None:
+                pairs[n] = r
+                open_lines.remove(r)
+    for n, (title, who, v) in enumerate(cards):
+        r = pairs.get(n)
         if r is None:
             print(f'{stamp} not found: "{title}" by "{who}"; no resource line with that title'[:400], flush=True)
             continue
         if searched >= YOUTUBE_MAX_SEARCHES:
             break
-        open_lines.remove(r)
         searched += 1
         creator = who or fix_names(str(r.get("creator") or "")).strip()
         hit = youtube_match(title, creator, str(v.get("channel") or "").strip(), parse_length(v.get("duration")))
@@ -1206,6 +1214,7 @@ def link_youtube_videos(resources: list, text: str) -> list:
 
 LENGTH_RE = re.compile(r"(?<![\d:])(?:\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])")
 CARD_LINES = 2               # a length belongs to a card when it is this many lines from the card's title
+CARD_LINE_MAX = 120          # longer lines are speech, not an on-screen card
 
 
 def card_lengths(titles: list[str], text: str) -> list[list[int]]:
@@ -1217,7 +1226,8 @@ def card_lengths(titles: list[str], text: str) -> list[list[int]]:
     def title_rows(title: str) -> list[int]:
         t = _norm_title(title)
         return [i for i, ln in enumerate(lines)     # a wrapped title is on two lines: part of it
-                if t and (ln == t or (len(ln) >= 8 and ln in t) or (len(t) >= 4 and t in ln))]
+                if t and len(ln) <= CARD_LINE_MAX     # the transcript is one long line, not a card
+                and (ln == t or (len(ln) >= 8 and ln in t) or (len(t) >= 4 and t in ln))]
 
     rows = [title_rows(t) for t in titles]
     out: list[list[int]] = [[] for _ in titles]

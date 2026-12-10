@@ -25,7 +25,7 @@ the source: `drop_invented_links` removes a youtube.com link unless the reel sho
   and of no other card. One `youtube: lengths near` log line per card.
 - `/relink`: also retries unverified or unchecked YouTube lines; writes a line now marked
   "(unverified)" too. "Watch X" to-dos get no unverified link.
-- Tests: 918 passed.
+- Tests: 920 passed. Review fixes: titles pair before the creator fallback; long transcript lines are not card titles.
 
 ## Notes
 - No card-to-line pairing by order alone: with no title or creator match, nothing is linked.

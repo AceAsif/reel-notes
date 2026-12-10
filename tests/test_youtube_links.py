@@ -471,3 +471,17 @@ def test_watch_todo_gets_no_unverified_link():
     assert p.add_watch_link("Watch Happiness by Steve Cutts", res) == "Watch Happiness by Steve Cutts"
     res[0]["unverified"] = False
     assert p.add_watch_link("Watch Happiness by Steve Cutts", res).endswith(LINK)
+
+
+def test_title_pairs_first_so_a_creator_fallback_cannot_take_another_cards_line(monkeypatch):
+    sent = []
+    monkeypatch.setattr(p, "youtube_search", fake_search([], sent))
+    res = [{"name": "Naval Ravikant on happiness", "link": ""}, {"name": "Naval Ravikant on wealth", "link": ""}]
+    p.find_youtube_links(res, [{"title": "How to Get Rich", "creator": "Naval Ravikant"},
+                               {"title": "Naval Ravikant on happiness", "creator": "Naval Ravikant"}])
+    assert sent == ["Naval Ravikant How to Get Rich", "Naval Ravikant Naval Ravikant on happiness"]
+
+
+def test_a_title_said_in_the_long_transcript_line_is_no_card():
+    speech = "Today I share Happiness and more videos that changed my life " * 3
+    assert p.card_lengths(["Happiness"], speech + "\n14:06\nHow to Get Rich") == [[]]
