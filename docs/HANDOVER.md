@@ -102,7 +102,10 @@ per command and has no index.
    are searched too (`_youtube_level`: a link is replaced only by a surer one), and
    `mark_unchecked_youtube` shows any link left unchecked as "(unverified)". `known_links` never
    reuses a past note's video link. One `youtube:` summary line per run; `/relink` runs it on the
-   note text and also retries unverified or unchecked YouTube lines).
+   note text with `recheck=True`: every YouTube line is searched again; a verified one is
+   replaced only by `_clearly_better` (new title 0.95+, verified, and 0.2 above the old video's own
+   title from `youtube_title`, looked up by ID only; unreadable -> keep). `relink_note` returns
+   (title, added, replaced, dropped).
    `clean_claims` drops claims about a YouTube video being free, public or available.
 7. `save_note` writes `YYYY-MM-DD_HHMM_title.md`; bot replies with a formatted summary.
 

@@ -1009,15 +1009,16 @@ async def relink_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         await update.message.reply_text("No note with that number. Run /notes again.")
         return
     try:
-        title, found, dropped = await asyncio.to_thread(processor.relink_note, Path(paths[n - 1]))
+        title, added, replaced, dropped = await asyncio.to_thread(processor.relink_note, Path(paths[n - 1]))
     except OSError:
         await update.message.reply_text("That note is gone. Run /notes again.")
         return
-    if not found and not dropped:
+    if not added and not replaced and not dropped:
         await update.message.reply_text(f"📝 {title}\nNo new links found.")
         return
     extra = f", removed {dropped} repeated line(s)" if dropped else ""
-    await update.message.reply_text(f"📝 {title}\nFound {found} new link(s){extra}. /note {n} shows it.")
+    await update.message.reply_text(f"📝 {title}\nAdded {added} link(s), replaced {replaced} wrong link(s)"
+                                    f"{extra}. /note {n} shows it.")
 
 
 async def fixname_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

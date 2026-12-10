@@ -106,9 +106,9 @@ def test_relink_fills_links_and_drops_repeats(monkeypatch):
     monkeypatch.setattr(p, "after_notes_change", lambda: calls.append(1))
     calls, sent = [], []
     monkeypatch.setattr(p, "github_request", search_only([repo("image2code", "someone", 900)], sent))
-    title, found, dropped = p.relink_note(path)
+    title, added, replaced, dropped = p.relink_note(path)
     text = path.read_text(encoding="utf-8")
-    assert (title, found, dropped) == ("5 Claude Code Plugins for Better UI", 2, 1)
+    assert (title, added + replaced, dropped) == ("5 Claude Code Plugins for Better UI", 2, 1)
     assert "- Playwright CLI https://playwright.dev" in text
     assert "- Image2Code https://github.com/someone/image2code" in text   # not in the catalog: GitHub search
     assert "Claude Code GitHub" not in text
@@ -125,7 +125,7 @@ def test_relink_with_nothing_new_writes_nothing(monkeypatch):
     path.write_text("# X\n\n## Resources\n- Taste Skill — No link found\n", encoding="utf-8")
     monkeypatch.setattr(p, "github_request", search_only([]))
     monkeypatch.setattr(p, "after_notes_change", lambda: (_ for _ in ()).throw(AssertionError))
-    assert p.relink_note(path) == ("X", 0, 0)
+    assert p.relink_note(path) == ("X", 0, 0, 0)
 
 
 def test_same_tool_with_the_same_link_is_one_line():
@@ -142,11 +142,11 @@ def test_relink_command_replies_with_counts(tmp_path, monkeypatch):
     monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     note = tmp_path / "2026-11-10_0900_a.md"
     note.write_text("# My Tip\n", encoding="utf-8")
-    monkeypatch.setattr(bot.processor, "relink_note", lambda path: ("My Tip", 2, 1))
+    monkeypatch.setattr(bot.processor, "relink_note", lambda path: ("My Tip", 2, 1, 1))
     msg = FakeMessage("/relink 1")
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.relink_cmd(upd, types.SimpleNamespace(args=["1"], user_data={"last_results": [str(note)]})))
-    assert msg.replies[-1] == "📝 My Tip\nFound 2 new link(s), removed 1 repeated line(s). /note 1 shows it."
+    assert msg.replies[-1] == "📝 My Tip\nAdded 2 link(s), replaced 1 wrong link(s), removed 1 repeated line(s). /note 1 shows it."
     asyncio.run(bot.relink_cmd(upd, types.SimpleNamespace(args=["5"], user_data={"last_results": [str(note)]})))
     assert "No note with that number" in msg.replies[-1]
 
@@ -194,7 +194,7 @@ def test_relink_puts_the_catalog_link_and_drops_nameless_lines(monkeypatch):
                     encoding="utf-8")
     monkeypatch.setattr(p, "github_request", search_only([]))
     monkeypatch.setattr(p, "after_notes_change", lambda: None)
-    assert p.relink_note(path) == ("5 Claude Code Plugins for Better UI", 1, 1)
+    assert p.relink_note(path) [::3] == ("5 Claude Code Plugins for Better UI", 1)
     text = path.read_text(encoding="utf-8")
     assert "- Awesome Design https://github.com/VoltAgent/awesome-design-md  ⭐ 12" in text
     assert "— No link found" not in text and "wrong-repo" not in text

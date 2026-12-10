@@ -299,7 +299,7 @@ def test_relink_runs_the_ai_step_and_search(monkeypatch, capsys):
     sent = []
     monkeypatch.setattr(p, "youtube_search", fake_search([HIT], sent))
     before = [a["id"] for a in p.open_actions()]
-    assert p.relink_note(path) == ("Learn faster", 1, 0)
+    assert p.relink_note(path) == ("Learn faster", 1, 0, 0)
     text = path.read_text(encoding="utf-8")
     assert sent == ["Ali Abdaal How I Learn Anything Fast"]
     assert f"- How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34" in text
@@ -443,7 +443,7 @@ def relink_note_with(line, monkeypatch, results):
 def test_relink_replaces_an_unverified_link_with_a_verified_match(monkeypatch):
     path = relink_note_with("- How I Learn Anything Fast (unverified) https://www.youtube.com/watch?v=wrongvideo1"
                             " · Ali Abdaal · 20:00", monkeypatch, [HIT])
-    assert p.relink_note(path)[1] == 1
+    assert p.relink_note(path)[1:] == (0, 1, 0)
     assert f"- How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34\n" in path.read_text(encoding="utf-8")
 
 
@@ -454,14 +454,14 @@ def test_relink_keeps_an_unverified_link_when_the_new_match_is_no_surer(monkeypa
     monkeypatch.setattr(p, "ask_ollama_json", fake_ai([{**ali(), "duration": "12:34"}]))
     text = NOTE.replace("- How I Learn Anything Fast — No link found", line) + "12:34\n"
     path.write_text(text.replace("Go watch", "How I Learn Anything Fast\nGo watch"), encoding="utf-8")
-    assert p.relink_note(path) == ("Learn faster", 0, 0)
+    assert p.relink_note(path) == ("Learn faster", 0, 0, 0)
     assert line in path.read_text(encoding="utf-8")
 
 
 def test_relink_checks_a_link_the_finder_never_set(monkeypatch):
     path = relink_note_with("- How I Learn Anything Fast https://www.youtube.com/watch?v=madeup00001",
                             monkeypatch, [])
-    assert p.relink_note(path) == ("Learn faster", 0, 0)
+    assert p.relink_note(path) == ("Learn faster", 0, 0, 0)
     assert ("- How I Learn Anything Fast (unverified) https://www.youtube.com/watch?v=madeup00001\n"
             in path.read_text(encoding="utf-8"))
 
@@ -485,3 +485,55 @@ def test_title_pairs_first_so_a_creator_fallback_cannot_take_another_cards_line(
 def test_a_title_said_in_the_long_transcript_line_is_no_card():
     speech = "Today I share Happiness and more videos that changed my life " * 3
     assert p.card_lengths(["Happiness"], speech + "\n14:06\nHow to Get Rich") == [[]]
+
+
+# ---- /relink re-checks verified links: replace only a clearly better video ------------------
+
+OAKLEY = CARDS[2][0]                       # 'Learning how to learn | Barbara Oakley | TEDxOaklandUniversity'
+PROMO = {"id": "promo000239", "title": "Learning How to Learn", "channel": "Barbara Oakley", "duration": 159}
+TALK = {"id": "talk0001751", "title": OAKLEY, "channel": "TEDx Talks", "duration": 1071}
+TITLES = {"promo000239": PROMO["title"], "talk0001751": OAKLEY, "abc123def45": HIT["title"]}
+
+
+def relink_checked(line, card, results, monkeypatch, titles=TITLES):
+    path = relink_note_with(line, monkeypatch, results)
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai([card]))
+    looked_up = []
+    monkeypatch.setattr(p, "youtube_title", lambda vid: looked_up.append(vid) or titles.get(vid, ""))
+    return path, looked_up
+
+
+def test_relink_replaces_a_promo_clip_shown_with_creator_and_length(monkeypatch, capsys):
+    line = "- Learning how to learn https://www.youtube.com/watch?v=promo000239 · Barbara Oakley · 2:39"
+    card = {"title": OAKLEY, "creator": "Barbara Oakley", "channel": "TEDx Talks", "duration": "17:51"}
+    path, looked_up = relink_checked(line, card, [PROMO, TALK], monkeypatch)
+    assert p.relink_note(path)[1:] == (0, 1, 0)
+    text = path.read_text(encoding="utf-8")
+    assert "- Learning how to learn https://www.youtube.com/watch?v=talk0001751 · TEDx Talks · 17:51\n" in text
+    assert looked_up == ["promo000239"]                         # only the old video's ID is looked up
+    out = capsys.readouterr().out
+    assert "youtube: replaced promo000239 -> talk0001751, title score 0.53 -> 1.00" in out
+
+
+def test_relink_keeps_a_correct_link_when_the_ai_title_is_short(monkeypatch):
+    line = "- Learning how to learn https://www.youtube.com/watch?v=talk0001751 · TEDx Talks · 17:51"
+    card = {"title": "Learning how to learn", "creator": "Barbara Oakley"}
+    path, _ = relink_checked(line, card, [PROMO], monkeypatch)   # the promo fits the short title at 1.00 too
+    assert p.relink_note(path) == ("Learn faster", 0, 0, 0)
+    assert line + "\n" in path.read_text(encoding="utf-8")
+
+
+def test_relink_keeps_the_link_when_two_videos_by_the_creator_score_the_same(monkeypatch):
+    line = f"- How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34"
+    twin = {**HIT, "id": "reupload001"}                         # same title, same channel
+    path, _ = relink_checked(line, ali(), [twin], monkeypatch, {**TITLES, "reupload001": HIT["title"]})
+    assert p.relink_note(path) == ("Learn faster", 0, 0, 0)
+    assert line + "\n" in path.read_text(encoding="utf-8")
+
+
+def test_relink_keeps_a_verified_link_whose_title_cannot_be_read(monkeypatch):
+    line = "- Learning how to learn https://www.youtube.com/watch?v=promo000239 · Barbara Oakley · 2:39"
+    card = {"title": OAKLEY, "creator": "Barbara Oakley", "channel": "TEDx Talks"}
+    path, _ = relink_checked(line, card, [PROMO, TALK], monkeypatch, titles={})   # offline: no old title
+    assert p.relink_note(path)[1:] == (0, 0, 0)
+    assert line + "\n" in path.read_text(encoding="utf-8")
