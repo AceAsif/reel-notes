@@ -406,15 +406,33 @@ async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
     msg = update.message
     url = re.search(LINK_PATTERN, msg.text).group(0)
+    if processor.normalise_url(url) in _links_in_line:
+        await msg.reply_text("Already in the queue.")
+        return
     if await already_saved(msg, url, context):
         return
 
     status = await msg.reply_text("Got the link ⏳ Downloading...")
-    await note_from_link(status, url)
+    await note_from_link(status, url, context.user_data)
 
 
-async def note_from_link(status, url: str) -> Path | None:
-    """Download + process a link, editing the status message as it goes."""
+def known_note_text(path: Path, user_data: dict) -> str:
+    """The reply when a downloaded video already has a note. /note 1 and /redo 1 then open it."""
+    user_data["last_results"] = [str(path)]
+    title = path.read_text(encoding="utf-8").split("\n", 1)[0].lstrip("# ").strip() or path.stem
+    return f"You already have a note on this: {title}. /note 1 shows it. Send /redo 1 to make it again."
+
+
+_links_in_line: list[str] = []       # link keys waiting or running (a list: one link can be in twice)
+
+
+async def note_from_link(status, url: str, user_data: dict | None = None) -> Path | None:
+    """Download + process a link, editing the status message as it goes.
+    With user_data (a pasted link) it stops after the download when the video already has a
+    note: a share link only shows its video ID then. /redo and Save again pass none, so they
+    always make the note."""
+    key = processor.normalise_url(url)
+    _links_in_line.append(key)
     try:
         async with video_turn(status, "Your turn ⏳ Downloading..."):
             with tempfile.TemporaryDirectory() as tmp:
@@ -422,6 +440,12 @@ async def note_from_link(status, url: str) -> Path | None:
                 videos, caption, creator = await asyncio.to_thread(
                     processor.download_media, url, Path(tmp))
                 download_seconds = time.perf_counter() - started
+                video_key = (creator or {}).get("video_key", "")
+                known = user_data is not None and await asyncio.to_thread(
+                    processor.find_note_by_key, video_key)
+                if known:                                # the temp folder (download) is deleted
+                    await status.edit_text(known_note_text(known, user_data))
+                    return None
                 if len(videos) > 1:
                     photos = sum(v.suffix.lower() in processor.IMAGE_EXTS for v in videos)
                     kinds = processor.slide_summary(
@@ -436,6 +460,7 @@ async def note_from_link(status, url: str) -> Path | None:
                 if data.get("timings") is not None:      # show the download time too
                     data["timings"] = {"download": download_seconds, **data["timings"]}
                     processor.log_timing(f"download only, {url}", {"download": download_seconds})
+                await asyncio.to_thread(processor.remember_video_key, video_key, url)  # saved only
     except (threads_link.ThreadsError, processor.VideoNotSaved) as exc:   # message is ready
         await status.edit_text(str(exc))
         return None
@@ -446,6 +471,8 @@ async def note_from_link(status, url: str) -> Path | None:
             "or send me the video file instead."
         )
         return None
+    finally:
+        _links_in_line.remove(key)
 
     await send_note_reply(status, data, note_path)
     return note_path
@@ -2193,6 +2220,7 @@ async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
     get the bot's format and go into /notes, /search and INDEX.md. A renamed note's to-dos
     get new ids, so the saved /todo and /cleanup lists and the reminder jobs follow them."""
     _, moved = await asyncio.to_thread(processor.adopt_outside_notes)
+    await asyncio.to_thread(processor.load_link_index)   # duplicate check ready (rebuilt only if stale)
     if not moved:
         return
     app = context.application

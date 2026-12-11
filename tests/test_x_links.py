@@ -90,8 +90,9 @@ def test_x_video_goes_through_yt_dlp(tmp_path, monkeypatch):
     slides, caption, creator = processor.download_media(TWEET, tmp_path)
     assert [s.name for s in slides] == ["item_NA.mp4"]
     assert caption == "Great tip about Python"
-    assert creator == {"name": "Ann Lee", "handle": "ann", "url": "https://twitter.com/ann"}
-    assert len(fake.calls) == 1                                 # one yt-dlp run, no other request
+    assert creator == {"name": "Ann Lee", "handle": "ann", "url": "https://twitter.com/ann",
+                       "video_key": ""}                      # the fake info has no extractor
+    assert len(fake.calls) == 1                                # one yt-dlp run, no other request
 
 
 def test_x_never_gets_cookies_but_other_sites_still_do(tmp_path, monkeypatch):

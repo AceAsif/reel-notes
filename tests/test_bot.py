@@ -777,7 +777,7 @@ def run_link(tmp_path, monkeypatch, url):
     (tmp_path / "2026-11-14_2106_x.md").write_text(
         "# X\n- Source: https://www.instagram.com/reel/ABC/\n", encoding="utf-8")
     downloads, replies = [], []
-    async def fake_link(status, u): downloads.append(u)
+    async def fake_link(status, u, user_data=None): downloads.append(u)
     monkeypatch.setattr(bot, "note_from_link", fake_link)
     async def reply(text, reply_markup=None):
         replies.append((text, reply_markup))
