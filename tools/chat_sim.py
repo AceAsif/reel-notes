@@ -59,6 +59,9 @@ SAMPLE_NOTES = [  # (title, actions, resources, file name or None). Neutral exam
 
 # ---- sandbox ------------------------------------------------------------------------------
 
+SAMPLE_REEL = "https://www.instagram.com/reel/SAMPLE1/"   # a fake link: the Remotion note's Source
+
+
 def write_sample_notes(folder: Path) -> None:
     """Write the sample notes into `folder` (save_note writes to processor.NOTES_DIR, so point it there)."""
     processor.NOTES_DIR = folder
@@ -67,7 +70,8 @@ def write_sample_notes(folder: Path) -> None:
         data = {"title": title, "category": "tech", "summary": f"About {title}.", "key_points": [title],
                 "resources": resources, "tags": ["sample"], "claims": [], "quote": "", "lesson": "",
                 "habit": "", "action_items": processor.clean_actions(actions)}
-        path = processor.save_note(data, "sample transcript", "sample screen", f"https://example.com/v/{n}",
+        source = SAMPLE_REEL if title == "Remotion video basics" else f"https://example.com/v/{n}"
+        path = processor.save_note(data, "sample transcript", "sample screen", source,
                                    saved_at=start + timedelta(minutes=n))
         if file_name:
             path.rename(path.with_name(file_name))
@@ -135,6 +139,10 @@ def sandbox(real_notes: Path | None = None):
                 setattr(processor.requests, name, value)
 
 
+def no_download(url, folder):
+    raise processor.VideoNotSaved("(skipped: a link would download a video; chat_sim is for chat only)")
+
+
 # ---- a fake Telegram chat -------------------------------------------------------------------
 
 class SimChat:
@@ -199,14 +207,16 @@ class SimChat:
         if handler is None:
             self._show("(no handler for this message)", None)
             return
-        if handler.callback.__name__ == "handle_link":
-            self._show("(skipped: a link would download a video; chat_sim is for chat only)", None)
-            return
         msg = types.SimpleNamespace(text=text, reply_text=self._reply, reply_to_message=None)
         upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
                                     effective_chat=types.SimpleNamespace(id=1), callback_query=None)
         args = text.split()[1:] if text.startswith("/") else None
-        asyncio.run(handler.callback(upd, self.context(args)))
+        real_download = processor.download_media
+        processor.download_media = no_download        # a link runs up to the download, never past it
+        try:
+            asyncio.run(handler.callback(upd, self.context(args)))
+        finally:
+            processor.download_media = real_download
 
     def press(self, label):
         button = next((b for row in (self.markup.inline_keyboard if self.markup else []) for b in row
