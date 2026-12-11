@@ -1671,8 +1671,11 @@ def pick_slides(workdir: Path) -> list[Path]:
     return slides
 
 
+SCREEN_MAX = 15000          # on-screen text kept; the note prompt moves to a 16k context above 20000
+
+
 def ocr_lines(images: list[Path]) -> str:
-    """OCR several images; keep each distinct line once."""
+    """OCR several images; keep each distinct line once. Text over SCREEN_MAX is cut, and logged."""
     seen, lines = set(), []
     for img in images:
         for line in pytesseract.image_to_string(str(img)).splitlines():
@@ -1683,7 +1686,11 @@ def ocr_lines(images: list[Path]) -> str:
             if key not in seen:
                 seen.add(key)
                 lines.append(line)
-    return "\n".join(lines)[:6000]
+    text = "\n".join(lines)
+    if len(text) > SCREEN_MAX:
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] ocr: on-screen text cut at {SCREEN_MAX} "
+              f"of {len(text)} characters", flush=True)
+    return text[:SCREEN_MAX]
 
 
 def image_text(image: Path, workdir: Path) -> str:
@@ -1920,8 +1927,12 @@ def write_text_atomic(path: Path, text: str) -> None:
     if path.suffix == ".md":
         text = tidy_headings(text)
     tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")   # two threads never share one
-    tmp.write_text(text, encoding="utf-8")
-    _when_free(os.replace, tmp, path)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        _when_free(os.replace, tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)                 # no stray .tmp left in the (synced) notes folder
+        raise
 
 
 def write_json_atomic(path: Path, data) -> None:
@@ -3294,7 +3305,10 @@ def backfill_text(path: Path, text: str) -> str:
 
 
 def backfill_notes(apply: bool = False, limit: int | None = None) -> list[tuple[Path, str, str]]:
-    """(path, old, new) for each note the backfill would change. apply=True writes them."""
+    """(path, old, new) for each note the backfill would change. apply=True writes them.
+    It runs in its own process beside the bot, so each note is read again just before it is
+    written: a tick made in the meantime is kept. shortcut: a tick in the last few milliseconds
+    before the write can still be lost; a file lock would close that if it ever matters."""
     changes = []
     for _, path in _note_files():
         old = path.read_text(encoding="utf-8")
@@ -3304,8 +3318,16 @@ def backfill_notes(apply: bool = False, limit: int | None = None) -> list[tuple[
             if limit and len(changes) >= limit:
                 break
     if apply:
-        for path, _, new in changes:
-            write_text_atomic(path, new)
+        for path, old, new in changes:
+            with _write_lock:
+                try:
+                    now = path.read_text(encoding="utf-8")
+                except FileNotFoundError:            # deleted meanwhile: never write it back
+                    continue
+                if now != old:                       # the bot changed it meanwhile (a tick): build on that
+                    new = backfill_text(path, now)
+                if new != now:
+                    write_text_atomic(path, new)
         after_notes_change()
     return changes
 
