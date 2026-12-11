@@ -1614,7 +1614,8 @@ def _ytdlp_download(url: str, workdir: Path, x_link: bool,
                 if entry and entry.get("description"):
                     caption = entry["description"]
                     break
-        return pick_slides(workdir), caption.strip(), creator_from_info(info)
+        # the video key rides along in the creator dict, so the return shape stays the same
+        return pick_slides(workdir), caption.strip(), dict(creator_from_info(info), video_key=video_key(info))
     except Exception as exc:
         logged = " | ".join(seen.errors[-2:]) or repr(exc)       # yt-dlp's own words first
         print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {'x' if x_link else 'download'}: "
@@ -1830,7 +1831,17 @@ def normalise_url(url: str) -> str:
         m = pattern.search(url)
         if m:
             return f"{platform}:{m.group(1)}"   # IDs are case-sensitive: don't lower()
+    # Everything after ? is dropped, tracking (utm_*, fbclid, igsh, mibextid, si...) included
+    url = re.sub(r"^(https?://)(?:www\.|m\.)", r"\1", url, flags=re.I)
     return url.split("?")[0].split("#")[0].rstrip("/").lower()
+
+
+def video_key(info: dict) -> str:
+    """'facebook:123' from yt-dlp's own extractor name and video ID: the key normalise_url()
+    gives a normal link to the same video, so a share link is known once it is downloaded."""
+    site = str(info.get("extractor") or "").split(":")[0].lower()   # 'facebook:reel' -> 'facebook'
+    vid = str(info.get("id") or "")
+    return f"{'x' if site == 'twitter' else site}:{vid}" if site and vid else ""
 
 
 # ---- link index: video ID -> notes, so a video is never downloaded twice -------------------
@@ -1839,7 +1850,10 @@ def normalise_url(url: str) -> str:
 # is away), it is rebuilt from the Source lines of the notes.
 
 LINK_INDEX_FILE = Path(os.getenv("LINK_INDEX_FILE", "link_index.json"))
-LINK_INDEX_VERSION = 1           # raise it when normalise_url() changes, so old keys are rebuilt
+LINK_INDEX_VERSION = 2           # raise it when normalise_url() changes, so old keys are rebuilt
+# Private: {video key from yt-dlp: the note's Source key}, only for links (share links) whose
+# own key is not the video's. Written after a note is saved, so a failed job adds nothing.
+VIDEO_KEYS_FILE = Path(os.getenv("VIDEO_KEYS_FILE", "video_keys.json"))
 
 
 FOLDER_FILES = ("INDEX.md", "DONE.md", "WEEKLY.md")   # made by the bot for outside readers, not notes
@@ -1996,11 +2010,33 @@ def _entry_path(entry: dict) -> Path:
 
 def find_note_by_source(url: str) -> Path | None:
     """The newest existing note for this video, if we already made one."""
-    if not url:
+    return find_note_by_key(normalise_url(url)) if url else None
+
+
+def find_note_by_key(key: str) -> Path | None:
+    """The newest note for a video key ('instagram:ABC'), also through a share link's key."""
+    if not key:
         return None
-    entries = load_link_index()["links"].get(normalise_url(url), [])
+    links = load_link_index()["links"]
+    alias = load_json_backed_up(VIDEO_KEYS_FILE, {}).get(key)
+    entries = links.get(key, []) + (links.get(alias, []) if alias else [])
     paths = [_entry_path(e) for e in sorted(entries, key=lambda e: e["saved"], reverse=True)]
     return next((p for p in paths if p.is_file()), None)
+
+
+@_locked(_write_lock)
+def remember_video_key(key: str, source: str) -> None:
+    """A note was saved from `source`: when its key is not the video's own (a share link),
+    keep the pair, so a normal link to the same video is known before download next time."""
+    src = normalise_url(source)
+    if not key or key == src:
+        return
+    data = load_json_backed_up(VIDEO_KEYS_FILE, {})
+    data[key] = src
+    try:
+        write_json_atomic(VIDEO_KEYS_FILE, data)
+    except OSError as exc:                       # the note is saved; only the shortcut is lost
+        _log_notes(f"could not save {VIDEO_KEYS_FILE.name}: {exc!r}")
 
 
 SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Phrases to use", "Techniques", "Resources", "Action items")

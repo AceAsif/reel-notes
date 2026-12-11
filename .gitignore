@@ -24,3 +24,4 @@ how to update the bot using pyton command.txt
 .pytest_tmp/
 graphify-out/
 name_fixes.local.json
+video_keys.json
