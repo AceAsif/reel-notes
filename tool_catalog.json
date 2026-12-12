@@ -147,7 +147,10 @@
     "The Mom Test": {"type": "other"},
     "Blitzscaling": {"type": "other"},
     "Calm Company": {"type": "other"},
-    "Stack Overflow 2025 Survey": {"type": "other"}
+    "Stack Overflow 2025 Survey": {"type": "other"},
+    "Manychat": {"type": "tool", "link": "https://manychat.com"},
+    "Outreachy": {"type": "tool", "link": "https://www.outreachy.org"},
+    "Google Summer of Code": {"type": "tool", "link": "https://summerofcode.withgoogle.com"}
   },
   "stoplist": [
     "GitHub", "MCP", "API", "AI", "Open Source License",

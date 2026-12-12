@@ -1,26 +1,27 @@
-# Progress - skip a reel that already has a note
-Branch: feature/skip-duplicate-reels (from main, after #77). Status: done, PR open, not merged.
+# Progress - no wrong link on a Resources line
+Branch: fix/safe-link-reuse (from main, after #78). Status: done, PR open, not merged.
 
 ## Why
-The same reel sent twice (other tracking bits, or a share link and a normal link) made two notes.
+A new note had "Google Summer of Code https://aitools.shikharjaiswal.in", an unrelated site.
+"Outreachy" had "No link found".
+
+## Where the link came from (code read only)
+Not the catalog (no entry) and not GitHub (it only gives github.com repos). Either the AI put
+a URL from the reel's caption or screen on that line (`drop_invented_links` only checks that the
+domain appeared somewhere in the reel), or `fill_known_links` copied it by name from a past note.
 
 ## Done
-- Check 1, before download, was already there (`already_saved` + `find_note_by_source`, keys
-  from `normalise_url`). `normalise_url` now also drops `www.` and `m.` in the plain-URL
-  fallback (link index version 2, so old keys are rebuilt once).
-- Check 2, right after download, before listen: `video_key(info)` makes `facebook:555` from
-  yt-dlp's own extractor name and ID (the same form a normal link gets). It rides in the
-  creator dict as `video_key`. A pasted link with a known key gets "You already have a note on
-  this: <title>. /note 1 shows it. Send /redo 1 to make it again." The temp download is deleted.
-- New private file `video_keys.json` (git-ignored): {video key: the note's Source key}, written
-  only after a note is saved, and only when the two differ (share links). So a normal link to
-  a video first saved from a share link is known before download.
-- The same link pasted while it waits or runs: "Already in the queue."
-- /redo and Save again call `note_from_link` without user_data, so they are never skipped.
-  /add and /relink never download.
-- The link index is loaded with the adopt-notes job (at start and every 5 minutes), so
-  notes from Muse or Grok count too.
-- Tests: `tests/test_skip_known.py` (tracking bits, share link after download, share-link
-  note known by its normal link, failed job, /redo, two reels, queue). 937 passed.
-- Chat simulator: links now run up to the download (blocked there). New scenario: a known
-  reel with tracking bits gets "Already saved". 25 of 25 pass with the local model.
+- `link_fits(name, link)`: the name's main words (tool_key, or every word of 3+ letters except
+  filler like "of", "AI", "app") must be in the link's domain or path.
+- `known_links`: a past note's link is reused only when it fits. Catalog links are always used.
+- `drop_unfit_links` runs in `summarise` right after `drop_invented_links`: an AI link that does
+  not fit its line is dropped. YouTube links are left to the YouTube finder. A catalog name gets
+  its catalog link back in `clean_resources`.
+- GitHub lookup (`find_repo`) already needs the repo name to match; not changed.
+- Catalog: Manychat, Outreachy, Google Summer of Code (type "tool", so they show on notes).
+- Tests: `tests/test_link_fits.py` (7). 944 passed.
+
+## Not changed
+- /tools still lists the links it finds in old notes. It only shows them; it adds none to a note.
+- Old notes are not changed. /relink fills empty lines with the new rule, but it does not remove
+  a wrong link that is already on a line.
