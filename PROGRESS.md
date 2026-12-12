@@ -1,3 +1,25 @@
+# Progress - find a repo when the name has a brand word, and log every repo lookup
+Branch: fix-find-repo-brand-words (from main, after #84). Status: done, PR open, not merged.
+
+## Done
+- Bug: /redo of "Claude Trader Skill for Day Trading" gave "Claude Trader Skill — No link found",
+  with nothing in the log. "Trader Skill Repo" found github.com/Jakeschincariol/trader-skill.
+- Traced `find_repo` against real GitHub (no token, no rate limit). With the link shown in the reel
+  all four names worked. With search only: "Claude Trader Skill" and "Claude Trader Skill Repo" found
+  nothing, and "Trader Skill" took the wrong repo `timercrack/trader`.
+- Root cause: the search kept "Claude" in the key (`claudetrader`), so only a repo named claude-trader
+  could match. The search also dropped "Skill" from the query, and `tool_key` drops it from repo
+  names too, so any popular repo named "trader" matched.
+- Fix (`find_repo` step 3): search the full name first, then the name without AI brand words
+  (`BRAND_WORDS`: Claude, OpenAI, GPT, Gemini, ...) when 2+ words are left, then the name without its
+  suffix, as before. The first two searches need the exact repo name. A "... Skill" name no longer takes
+  a repo by stars alone once "Skill" is dropped, and gets no weak match. The owner never counts.
+- Logs: one `repo lookup:` line per lookup (name, searches, number of candidates, found or why not:
+  rejected repos, rate limit, network problem). `enrich_with_github` logs why a lookup was skipped on
+  a tech note (unverified name, no code talk, course name). Only tool and repo names, never note text.
+- Searches per name: 1 as before for plain, Plugin, CLI and MCP names; up to 3 for a Skill name or a name with a brand word (free API, no token, 10 searches a minute).
+- Tests: 9 new in `tests/test_find_repo_brand_words.py` (983 passed). Chat simulator: 25 PASS, 0 FAIL.
+
 # Progress - keep a reel-shown link that the AI writes a little differently
 Branch: fix-shown-link-redo (from main, after #83). Status: done, PR open, not merged.
 

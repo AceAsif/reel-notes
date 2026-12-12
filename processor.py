@@ -924,6 +924,9 @@ OFFICIAL_ORGS = {"microsoft", "anthropics", "openai", "google", "google-gemini",
                  "meta-llama", "huggingface", "ollama", "remotion-dev", "n8n-io", "github", "aws",
                  "nvidia", "langchain-ai", "supabase", "cloudflare"}
 GENERIC_WORDS = r"\b(github|repo|repository|plugin|skill|tool|library|framework|the|app)\b"
+# AI brands the AI adds to a name: 'Claude Trader Skill' is the trader-skill repo
+BRAND_WORDS = {"claude", "anthropic", "openai", "chatgpt", "gpt", "gemini", "codex", "copilot"}
+REPO_WORD_RE = re.compile(r"[\s-]+(?:github(?:[\s-]+repo(?:sitory)?)?|repo(?:sitory)?)$", re.I)
 
 
 def squash(text: str) -> str:
@@ -981,6 +984,7 @@ def find_repo(name: str, source_text: str) -> dict | None:
     otherwise returns None and the note keeps a GitHub search link."""
     key = squash(re.sub(GENERIC_WORDS, "", name.lower()))
     if len(key) < 3:
+        log_repo_lookup(name, [], 0, "skipped: name too short")
         return None
     joined = re.sub(r"\s*([/.])\s*", r"\1", source_text)  # OCR splits URLs; join them
     # 1) An install command in the video/caption, e.g.
@@ -990,6 +994,7 @@ def find_repo(name: str, source_text: str) -> dict | None:
         if any(len(n) >= 3 and (key == n or key in n or n in key) for n in names):
             info = repo_info(owner, repo)
             if info and not info.get("missing"):
+                log_repo_lookup(name, [], 0, f"found {owner}/{repo} (install command in the reel)")
                 return info
     # 2) A github.com/owner/repo link shown in the video or written in the caption
     #    A full match first; then one main word that starts a part of the repo's name
@@ -1002,25 +1007,66 @@ def find_repo(name: str, source_text: str) -> dict | None:
             if fit(repo, squash(repo.removesuffix(".git"))):
                 info = repo_info(owner, repo)
                 if info and not info.get("missing"):
+                    log_repo_lookup(name, [], 0, f"found {owner}/{repo} (shown in the reel)")
                     return info
     # 3) GitHub search: the repo name must match the tool name exactly, AND have at
     #    least MIN_SEARCH_STARS stars, so a tiny unrelated repo with the same name
     #    (e.g. a 5-star "StageShow") isn't picked by mistake
     #    or come from an official org. Only the tool name is sent, never note text.
+    #    Searches, in order: the full name ('Trader Skill'), the name without brand words
+    #    ('Claude Trader Skill' -> 'Trader Skill'), the name without its suffix ('Image2Code').
     key = tool_key(re.sub(GENERIC_WORDS, "", name, flags=re.I)) or key
-    query = LINK_SUFFIX_RE.sub("", name.strip()) or name
-    found = github_get("/search/repositories",
-                       {"q": f"{query} in:name", "sort": "stars", "per_page": 10})
-    items = (found or {}).get("items", [])
-    for item in items:
-        stars, owner = item.get("stargazers_count", 0), (item.get("owner") or {}).get("login", "")
-        if tool_key(item.get("name", "")) == key and (
-                stars >= MIN_SEARCH_STARS or owner.lower() in OFFICIAL_ORGS or squash(owner) == key):
-            return repo_fields(item)
-    for item in items:                           # weak: the name only contains the tool's name
-        if key in squash(item.get("name", "")) and item.get("stargazers_count", 0) >= WEAK_MATCH_STARS:
-            return {**repo_fields(item), "unverified": True}
+    full = REPO_WORD_RE.sub("", name.strip()) or name.strip()
+    rest = [w for w in full.split() if squash(w) not in BRAND_WORDS]
+    loose = LINK_SUFFIX_RE.sub("", full) or full
+    # a skill is a repo named like the skill: 'Trader Skill' is not the 'trader' app
+    by_stars = loose == full or not re.search(r"skills?$", full, re.I)
+    # the full name is searched only when the suffix matters (a skill): GitHub allows 10 searches a minute
+    queries = list(dict.fromkeys([*([full] if not by_stars or loose == full else []),
+                                  *([" ".join(rest)] if 2 <= len(rest) < len(full.split()) else []), loose]))
+    tried, count, rejected = [], 0, []
+    for query in queries:
+        tried.append(query)
+        status, found = github_request("/search/repositories",
+                                       {"q": f"{query} in:name", "sort": "stars", "per_page": 10})
+        if status != 200:
+            reason = "GitHub rate limit" if status in (403, 429) else "network problem" if status == 0 \
+                else f"GitHub error {status}"
+            log_repo_lookup(name, tried, count, f"stopped: {reason}")
+            return None
+        items = (found or {}).get("items", [])
+        count += len(items)
+        for item in items:
+            stars, owner = item.get("stargazers_count", 0), (item.get("owner") or {}).get("login", "")
+            repo, trusted = item.get("name", ""), owner.lower() in OFFICIAL_ORGS
+            # the owner never counts; the suffix-less search ('Trader') is never an exact match
+            exact = (query != loose or loose == full) and squash(repo) == squash(query)
+            tool = query == loose and tool_key(repo) == key
+            if not (exact or tool):
+                continue
+            if stars >= MIN_SEARCH_STARS and (exact or by_stars) or trusted or squash(owner) in (key, squash(query)):
+                log_repo_lookup(name, tried, count, f"found {owner}/{repo} "
+                                f"({'exact name' if exact else 'tool name'}, {stars} stars)")
+                return repo_fields(item)
+            rejected.append(f"{owner}/{repo} ({stars} stars"
+                            + (", a skill name needs a skill repo)" if stars >= MIN_SEARCH_STARS else ")"))
+        if query == loose and by_stars:
+            for item in items:                       # weak: the name only contains the tool's name
+                if key in squash(item.get("name", "")) and item.get("stargazers_count", 0) >= WEAK_MATCH_STARS:
+                    log_repo_lookup(name, tried, count, f"found {item.get('name')} (weak: name contains it, "
+                                    f"{item.get('stargazers_count')} stars, unverified)")
+                    return {**repo_fields(item), "unverified": True}
+    log_repo_lookup(name, tried, count, "no match" + (": rejected " + ", ".join(rejected[:3]) if rejected
+                                                      else f": no repo named like it with {MIN_SEARCH_STARS}+ stars"))
     return None
+
+
+def log_repo_lookup(name: str, queries: list, candidates: int, result: str) -> None:
+    """One line per GitHub repo lookup: the name, the searches, how many repos came back, the result.
+    Only tool and repo names, never note text."""
+    tried = ", ".join(f'"{q}"' for q in queries) or "none"
+    print(f'[{datetime.now():%Y-%m-%d %H:%M:%S}] repo lookup: "{name}" searched {tried}; '
+          f'{candidates} candidates; {result}'[:500], flush=True)
 
 
 # Words that show the video is really about code you can download. Plain "GitHub"
@@ -1048,15 +1094,22 @@ def enrich_with_github(resources: list, category: str, source_text: str) -> list
     or "Muse" would match a random popular repo."""
     code = mentions_code(source_text)
     for r in resources:
-        if not isinstance(r, dict) or r.get("unverified"):
+        if not isinstance(r, dict):
+            continue
+        link, name = str(r.get("link", "")).strip(), str(r.get("name", ""))
+        if not link and category in ("tech", "programming"):    # say why a lookup did not run
+            skip = ("the name is not in the reel (unverified)" if r.get("unverified") else
+                    "the reel does not talk about code" if not code else
+                    "a course or docs name" if COURSE_RE.search(name) else "")
+            if skip:
+                log_repo_lookup(name, [], 0, f"skipped: {skip}")
+        if r.get("unverified"):
             continue                            # no GitHub lookup for a name the video never said
-        link = str(r.get("link", "")).strip()
         m = GITHUB_REPO_RE.search(link)
         if m:                                   # already a repo link: check it's real
             info = repo_info(m.group(1), m.group(2))
-        elif (not link and category in ("tech", "programming") and code
-              and not COURSE_RE.search(str(r.get("name", "")))):
-            info = find_repo(str(r.get("name", "")), source_text)
+        elif not link and category in ("tech", "programming") and code and not COURSE_RE.search(name):
+            info = find_repo(name, source_text)
         else:
             info = None
         if info and info.get("missing"):
