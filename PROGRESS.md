@@ -1,3 +1,24 @@
+
+# Progress - keep a reel-shown link when the AI adds a word to the name
+Branch: link-fit-by-source (from main, after #80). Status: done, PR open, not merged.
+
+## Cause (code read only)
+Run 2 named the line "Claude Trader Skill Repo". `drop_unfit_links` (in `summarise`) needed every
+main word in the link, and "claude" is not in github.com/<user>/trader-skill, so it cleared the link.
+`find_repo` then missed it too: "claudetrader" is not inside "traderskill". The link came from the
+reel's own text (caption or screen), not from a past note or the GitHub search.
+
+## Done
+- `link_fits(name, link, shown=False)`: with shown=True one main word is enough when it starts a
+  part of the link ('get' does not fit 'target').
+- `drop_unfit_links(resources, source_text)`: shown=True only when the whole link is in the reel's
+  text; a link the AI built on a shown site still needs every main word. Logs the line name and
+  the link's domain when it drops a link.
+- Past-note links (`known_links`) keep the all-words rule.
+- `find_repo` step 2 (a GitHub link shown in the reel): full match first, then one main word of the
+  repo's name (the owner is not used). The repo must still exist. GitHub search is unchanged.
+- Tests: 5 more in `tests/test_link_fits.py`. 954 passed. Chat simulator: 25 PASS, 0 FAIL.
+
 # Progress - links for well-known tools, fewer useless "(unverified)" labels
 Branch: fix/generic-words-links (from main, after #79). Status: done, PR open, not merged.
 

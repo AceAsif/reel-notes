@@ -100,3 +100,44 @@ def test_github_in_a_name_does_not_block_its_link():
     assert p.link_fits("Claude Code GitHub", "https://claude.ai/code")
     assert p.link_fits("GitHub Copilot", "https://github.com/features/copilot")
     assert not p.link_fits("GitHub", "https://github.com")
+
+
+SHOWN = "Get it here: github.com/someone/trader-skill"
+
+
+def test_reel_shown_link_needs_one_main_word(capsys):
+    out = p.drop_unfit_links([
+        {"name": "Claude Trader Skill Repo", "link": "https://github.com/someone/trader-skill"},
+        {"name": "Trader Skill Repo", "link": "https://github.com/someone/trader-skill"},
+        {"name": "Google Summer of Code", "link": "https://aitools.example.in"},
+    ], SHOWN + "\nAll my tools: aitools.example.in")
+    assert [r["link"] for r in out] == ["https://github.com/someone/trader-skill"] * 2 + [""]
+    logged = capsys.readouterr().out
+    assert 'link dropped by fit rule: "Google Summer of Code" (aitools.example.in)' in logged
+    assert "All my tools" not in logged                      # no note text in the log
+
+
+def test_link_built_on_a_shown_site_needs_every_main_word():
+    out = p.drop_unfit_links([{"name": "Claude Trader Skill", "link": "https://github.com/x/trader-bot"}],
+                             "see github.com for more")     # only the site is in the text
+    assert out[0]["link"] == ""
+
+
+def test_one_word_must_start_a_part_of_the_link():
+    assert not p.link_fits("Get Planner", "https://github.com/x/target", shown=True)
+    assert p.link_fits("Claude Trader Skill", "https://github.com/x/trader-skill", shown=True)
+
+
+def test_past_note_link_with_one_fitting_word_is_dropped():
+    old_note("Claude Trader Skill Repo https://github.com/someone/trader-skill")
+    out = p.fill_known_links([{"name": "Claude Trader Skill Repo", "link": ""}])
+    assert out[0]["link"] == ""
+
+
+def test_find_repo_takes_a_shown_repo_with_one_main_word(monkeypatch):
+    monkeypatch.setattr(p, "repo_info", lambda o, r: {"link": f"https://github.com/{o}/{r}", "stars": 3})
+    monkeypatch.setattr(p, "github_get", lambda *a, **k: None)
+    assert p.find_repo("Claude Trader Skill Repo", SHOWN)["link"] == "https://github.com/someone/trader-skill"
+    assert p.find_repo("Google Summer of Code", "github.com/someone/trader-skill") is None
+    # the owner does not count: 'someone' is not a word of the repo's name
+    assert p.find_repo("Someone Planner", "github.com/someone/trader-skill") is None

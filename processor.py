@@ -613,7 +613,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
             data[key] = []
     data["tags"] = clean_tags([kind, *clean_tags(data.get("tags", []))])
     data["resources"] = drop_invented_links(data["resources"], transcript + "\n" + screen)
-    data["resources"] = drop_unfit_links(data["resources"])        # a shown link on the wrong line
+    data["resources"] = drop_unfit_links(data["resources"], transcript + "\n" + screen)  # a shown link on the wrong line
     data["resources"] = drop_link_borrowers(data["resources"], said)
     data["resources"] = mark_unverified_names(data["resources"], transcript + "\n" + screen)
     data["resources"] = fuzzy_catalog_names(data["resources"])  # 'Sornet 5' -> 'Sonnet 5'
@@ -736,28 +736,45 @@ def main_words(name: str) -> list[str]:
             if len(w) >= 3 and not w.isdigit() and w not in GENERIC_NAME_WORDS]
 
 
-def link_fits(name: str, link: str) -> bool:
+def link_fits(name: str, link: str, shown: bool = False) -> bool:
     """The name's main words are in the link's domain or path: 'Google Summer of Code' fits
     summerofcode.withgoogle.com, not aitools.example.in. A name of only generic words
-    ('AI Tools', 'Trading API') never fits. A wrong link is worse than none."""
+    ('AI Tools', 'Trading API') never fits. A wrong link is worse than none.
+    shown=True is for a link in this reel's own text: one main word is enough when it starts a
+    part of the link ('Claude Trader Skill' fits .../trader-skill), as the AI adds words."""
     words = main_words(name)
     if not words:
         return False
     parts = urlsplit(link)
-    hay = squash((parts.hostname or "").removeprefix("www.") + parts.path)
+    where = (parts.hostname or "").removeprefix("www.") + parts.path
+    hay = squash(where)
     key = tool_key(name)
-    return (len(key) >= 3 and key in hay) or all(w in hay for w in words)
+    if (len(key) >= 3 and key in hay) or all(w in hay for w in words):
+        return True
+    # 'starts a part', not 'is inside': 'get' must not fit .../target
+    return shown and any(p.startswith(w) for p in re.findall(r"[a-z0-9]+", where.lower()) for w in words)
 
 
-def drop_unfit_links(resources: list) -> list:
+def in_text(link: str, squashed_text: str) -> bool:
+    """The whole link (not only its site) is in the reel's text, spaces removed."""
+    bare = re.sub(r"^https?://(www\.)?", "", link.lower()).rstrip("/")
+    return bool(bare) and bare in squashed_text
+
+
+def drop_unfit_links(resources: list, source_text: str = "") -> list:
     """A link the AI put on a line is kept only when it fits the name. A link shown in the reel
     can belong to another line, or to the creator ('all my tools at ...'). Videos are left
-    to the YouTube finder, which checks each one; catalog names get their link back later."""
+    to the YouTube finder, which checks each one; catalog names get their link back later.
+    A link written in full in the reel's text (caption, screen, speech) needs one main word
+    (shown=True); one the AI built on a shown site needs them all."""
+    squashed = re.sub(r"\s+", "", source_text.lower())    # OCR often splits URLs
     for r in resources:
         if not isinstance(r, dict):
             continue
-        link = str(r.get("link", "")).strip()
-        if link and not YOUTUBE_ID_RE.search(link) and not link_fits(str(r.get("name", "")), link):
+        link, name = str(r.get("link", "")).strip(), str(r.get("name", ""))
+        if link and not YOUTUBE_ID_RE.search(link) and not link_fits(name, link, in_text(link, squashed)):
+            print(f'[{datetime.now():%Y-%m-%d %H:%M:%S}] link dropped by fit rule: "{name}" '
+                  f'({urlsplit(link).hostname or "?"})'[:300], flush=True)
             r["link"] = ""
     return resources
 
@@ -915,12 +932,17 @@ def find_repo(name: str, source_text: str) -> dict | None:
             if info and not info.get("missing"):
                 return info
     # 2) A github.com/owner/repo link shown in the video or written in the caption
-    for owner, repo in GITHUB_REPO_RE.findall(joined):
-        r = squash(repo.removesuffix(".git"))
-        if len(r) >= 3 and (key in r or r in key):
-            info = repo_info(owner, repo)
-            if info and not info.get("missing"):
-                return info
+    #    A full match first; then one main word that starts a part of the repo's name
+    #    ('Claude Trader Skill' -> trader-skill), as the AI adds words. The owner is not used.
+    shown = GITHUB_REPO_RE.findall(joined)
+    fits = (lambda repo, r: len(r) >= 3 and (key in r or r in key),
+            lambda repo, r: link_fits(name, "/" + repo.removesuffix(".git"), shown=True))
+    for fit in fits:
+        for owner, repo in shown:
+            if fit(repo, squash(repo.removesuffix(".git"))):
+                info = repo_info(owner, repo)
+                if info and not info.get("missing"):
+                    return info
     # 3) GitHub search: the repo name must match the tool name exactly, AND have at
     #    least MIN_SEARCH_STARS stars, so a tiny unrelated repo with the same name
     #    (e.g. a 5-star "StageShow") isn't picked by mistake
