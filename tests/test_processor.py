@@ -855,8 +855,9 @@ def test_note_pipeline_records_timings(notes, monkeypatch, tmp_path, capsys):
     video = tmp_path / "a.mp4"
     video.write_bytes(b"x")
     _, data = p.process_videos([video], "https://x/t")
-    assert set(data["timings"]) == {"whisper", "ocr", "ai"}
-    assert all(v >= 0 for v in data["timings"].values())
+    assert set(data["timings"]) == {"whisper", "device", "ocr", "ai"}
+    assert data["timings"]["device"] == "cpu"
+    assert all(data["timings"][k] >= 0 for k in ("whisper", "ocr", "ai"))
     assert "timing:" in capsys.readouterr().out
 
 

@@ -1,4 +1,26 @@
 
+# Progress - Whisper on the graphics card, with a CPU fallback
+Branch: whisper-gpu (from main, after #81). Status: done, PR open, not merged.
+
+## Done
+- `WHISPER_DEVICE` (auto, cuda, cpu; default auto) and `WHISPER_COMPUTE` (default float16, GPU only).
+  The CPU path is unchanged: int8. `.env` needs no change.
+- Fallback: if the GPU load or transcription fails, one line `whisper: gpu failed, using cpu: <reason>`,
+  the video is redone on the CPU, and the bot stays on the CPU until it restarts.
+- The GPU copy of Whisper is freed after each listen step, so qwen3 keeps the card for the AI step.
+  Ollama's keep_alive is unchanged.
+- Timing line shows the device: "listen 2 gpu".
+- Needs `nvidia-cublas-cu12` in the .venv (cuBLAS 553 MB + nvrtc 76 MB). cuDNN is not needed:
+  ctranslate2 ships cudnn64_9.dll.
+
+## Measured (54 s text-to-speech clip, qwen3:8b loaded)
+- small: CPU 6.7 s, GPU 1.5-2.3 s (with load). Same words.
+- medium: CPU 16.6 s, GPU 3.1-3.9 s. One word differs (Ripgrep / Ripgrip).
+- GPU memory: 7030 MiB with qwen3 + nomic-embed + desktop; peak 7612 (small) / 7630 (medium) of 8151.
+  qwen3 stayed 100% on the GPU, AI speed 79 tok/s before and after.
+- Tests: 7 in `tests/test_whisper_gpu.py` (961 passed). Chat simulator: 25 PASS, 0 FAIL.
+- Review fix: a bad video that fails on GPU and CPU does not turn the GPU off.
+
 # Progress - keep a reel-shown link when the AI adds a word to the name
 Branch: link-fit-by-source (from main, after #80). Status: done, PR open, not merged.
 

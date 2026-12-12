@@ -358,6 +358,8 @@ The bot only works while it is running. Messages sent while it's off wait on Tel
 | `ALLOWED_USER_ID` | — | Your Telegram ID, so only you can use the bot |
 | `OLLAMA_MODEL` | `qwen3:8b` | Best free model for 8 GB graphics cards. `qwen2.5:7b` also works |
 | `WHISPER_MODEL` | `small` | `medium` is more accurate but slower |
+| `WHISPER_DEVICE` | `auto` | `auto` uses an NVIDIA graphics card when there is one. `cuda` or `cpu` forces one. If the card fails, the bot uses the CPU until it restarts |
+| `WHISPER_COMPUTE` | `float16` | Graphics card only. The CPU always uses `int8`. The card also needs `pip install nvidia-cublas-cu12` (free, about 630 MB) |
 | `TESSERACT_CMD` | — | Windows: `C:\Program Files\Tesseract-OCR\tesseract.exe` |
 | `NOTES_DIR` | `notes` | Where notes are saved |
 | `NOTES_PENDING_DIR` | `notes\pending` | Where new notes wait if `NOTES_DIR` is missing (see above) |
