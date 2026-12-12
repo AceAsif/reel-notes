@@ -18,7 +18,7 @@ Branch: fix-find-repo-brand-words (from main, after #84). Status: done, PR open,
   rejected repos, rate limit, network problem). `enrich_with_github` logs why a lookup was skipped on
   a tech note (unverified name, no code talk, course name). Only tool and repo names, never note text.
 - Searches per name: 1 as before for plain, Plugin, CLI and MCP names; up to 3 for a Skill name or a name with a brand word (free API, no token, 10 searches a minute).
-- Tests: 9 new in `tests/test_find_repo_brand_words.py` (983 passed).
+- Tests: 9 new in `tests/test_find_repo_brand_words.py` (983 passed). Chat simulator: 25 PASS, 0 FAIL.
 
 # Progress - keep a reel-shown link that the AI writes a little differently
 Branch: fix-shown-link-redo (from main, after #83). Status: done, PR open, not merged.
