@@ -811,8 +811,13 @@ def link_fits(name: str, link: str, shown: bool = False) -> bool:
 
 
 def in_text(link: str, squashed_text: str) -> bool:
-    """The whole link (not only its site) is in the reel's text, spaces removed."""
-    bare = re.sub(r"^https?://(www\.)?", "", link.lower()).rstrip("/")
+    """The whole link (not only its site) is in the reel's text, compared squashed: OCR splits
+    'trader-skill' on a line break. A GitHub link counts as shown when its repo is (the AI adds
+    '.git' or '/tree/main')."""
+    m = GITHUB_REPO_RE.search(link)
+    if m:
+        link = f"github.com/{m.group(1)}/{m.group(2).removesuffix('.git')}"
+    bare = squash(re.sub(r"^https?://(www\.)?", "", link.lower()))
     return bool(bare) and bare in squashed_text
 
 
@@ -822,7 +827,7 @@ def drop_unfit_links(resources: list, source_text: str = "") -> list:
     to the YouTube finder, which checks each one; catalog names get their link back later.
     A link written in full in the reel's text (caption, screen, speech) needs one main word
     (shown=True); one the AI built on a shown site needs them all."""
-    squashed = re.sub(r"\s+", "", source_text.lower())    # OCR often splits URLs
+    squashed = squash(source_text)                        # OCR often splits URLs
     for r in resources:
         if not isinstance(r, dict):
             continue
