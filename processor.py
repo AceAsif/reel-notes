@@ -39,14 +39,47 @@ FRAME_EVERY_SECONDS = int(os.getenv("FRAME_EVERY_SECONDS", "2"))
 if os.getenv("TESSERACT_CMD"):
     pytesseract.pytesseract.tesseract_cmd = os.getenv("TESSERACT_CMD")
 
+# auto: the graphics card when there is one, else the CPU. cuda or cpu force one.
+WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto").strip().lower()
+WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "").strip() or "float16"   # GPU only; the CPU always uses int8
+
 _whisper = None
+whisper_on = "cpu"     # where the loaded model runs; shown in the timing line
+_gpu_failed = False    # after one GPU failure, stay on the CPU until the bot restarts
+
+
+def _use_gpu() -> bool:
+    if _gpu_failed or WHISPER_DEVICE == "cpu":
+        return False
+    if WHISPER_DEVICE == "cuda":
+        return True
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def _add_cuda_dlls() -> None:
+    """pip's CUDA wheels (nvidia-cublas-cu12) keep their DLLs in site-packages, off PATH."""
+    import glob
+    import sys
+    for folder in glob.glob(os.path.join(sys.prefix, "Lib", "site-packages", "nvidia", "*", "bin")):
+        if folder not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
 
 
 def get_whisper() -> WhisperModel:
-    """Load the Whisper model once and reuse it."""
-    global _whisper
-    if _whisper is None:
-        _whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    """Load the Whisper model once and reuse it, on the GPU when it can."""
+    global _whisper, whisper_on
+    device = "cuda" if _use_gpu() else "cpu"
+    if _whisper is None or whisper_on != device:
+        _whisper = None   # let go of the old copy first
+        if device == "cuda":
+            _add_cuda_dlls()
+        whisper_on = device
+        _whisper = WhisperModel(WHISPER_MODEL, device=device,
+                                compute_type=WHISPER_COMPUTE if device == "cuda" else "int8")
     return _whisper
 
 
@@ -55,10 +88,28 @@ def transcribe(video: Path) -> tuple[str, str]:
 
     English reels are transcribed as-is. Other languages (Hindi, Spanish, ...)
     are translated to English by Whisper while transcribing.
+    If the GPU fails (missing library, out of memory), the video is done again on the CPU.
     """
+    global _whisper, _gpu_failed
     if not has_audio(video):
         return "", "en"   # silent clip (or a photo slide): nothing to transcribe
-    model = get_whisper()
+    gpu = _use_gpu()
+    try:
+        return _transcribe(video, get_whisper())
+    except Exception as exc:
+        if not gpu:
+            raise
+        _gpu_failed = True
+        _whisper = None
+        reason = (str(exc).strip().splitlines() or [type(exc).__name__])[0][:120]
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] whisper: gpu failed, using cpu: {reason}")
+        return _transcribe(video, get_whisper())
+    finally:
+        if whisper_on == "cuda":
+            _whisper = None   # free the graphics card memory for the AI step (qwen3 needs ~6 GB)
+
+
+def _transcribe(video: Path, model) -> tuple[str, str]:
     # Language is detected up front; the segments are only computed if we read them
     segments, info = model.transcribe(str(video), vad_filter=True)
     language = info.language or "en"
@@ -1781,10 +1832,12 @@ TIMING_LABELS = {"download": "download", "whisper": "listen", "ocr": "read scree
 
 
 def timing_text(timings: dict) -> str:
-    """'87s (download 4 · listen 21 · read screen 48 · AI 14)' — where the time went."""
-    parts = [f"{label} {timings[key]:.0f}" for key, label in TIMING_LABELS.items()
-             if key in timings]
-    return f"{sum(timings.values()):.0f}s" + (f" ({' · '.join(parts)})" if parts else "")
+    """'87s (download 4 · listen 21 gpu · read screen 48 · AI 14)' — where the time went."""
+    seconds = {k: v for k, v in timings.items() if k != "device"}   # device: 'gpu' or 'cpu'
+    parts = [f"{label} {seconds[key]:.0f}" + (f" {timings['device']}"
+                                              if key == "whisper" and "device" in timings else "")
+             for key, label in TIMING_LABELS.items() if key in seconds]
+    return f"{sum(seconds.values()):.0f}s" + (f" ({' · '.join(parts)})" if parts else "")
 
 
 def log_timing(what: str, timings: dict) -> None:
@@ -1832,6 +1885,7 @@ def process_videos(videos: list[Path], source: str = "", caption: str = "",
                 else:
                     text, lang = transcribe(slide)
                     timings["whisper"] += time.perf_counter() - started
+                    timings["device"] = "gpu" if whisper_on == "cuda" else "cpu"
                     started = time.perf_counter()
                     screen = screen_text(slide, workdir)
                 timings["ocr"] += time.perf_counter() - started
