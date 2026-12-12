@@ -65,3 +65,27 @@ def test_summarise_drops_a_caption_link_on_the_wrong_line(monkeypatch):
     links = {r["name"]: r["link"] for r in data["resources"]}
     assert links["Google Summer of Code"] == "https://summerofcode.withgoogle.com"
     assert links["Sprint Planner"] == ""
+
+
+def test_generic_words_do_not_count():
+    assert p.link_fits("Alpaca Trading API", "https://alpaca.markets")
+    assert p.link_fits("Trader Skill Repo", "https://github.com/someone/trader-skill")
+    assert not p.link_fits("Trading API", "https://tradingapi.example.com")     # only generic words
+    assert not p.link_fits("AI Tools", "https://aitools.example.in")
+    assert not p.link_fits("Alpaca Trading API", "https://tradingapi.example.com")
+
+
+def test_alpaca_comes_from_the_catalog():
+    out = p.clean_resources([{"name": "Alpaca Trading API", "link": ""}])
+    assert out[0]["name"] == "Alpaca"
+    assert p.fill_known_links(out)[0]["link"] == "https://alpaca.markets"
+
+
+def test_generic_words_added_to_a_said_name_are_not_unverified():
+    said = "I use Alpaca to place trades from Python."
+    out = p.mark_unverified_names([{"name": "Alpaca Trading API", "link": ""},
+                                   {"name": "Zorblax Trading API", "link": ""},
+                                   {"name": "Trading API", "link": ""}], said)
+    assert [bool(r.get("unverified")) for r in out] == [False, True, True]
+    assert p.resource_line(out[0]) == "Alpaca Trading API — No link found"
+    assert p.resource_line(out[1]) == "Zorblax Trading API (unverified) — No link found"
