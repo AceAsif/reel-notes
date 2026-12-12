@@ -10,6 +10,7 @@ reminders.json
 *.redo
 *.log
 sent_jobs.json
+pending_jobs.json
 cleanup_undo.json
 bot_state.json
 link_index.json

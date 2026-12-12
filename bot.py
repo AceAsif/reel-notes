@@ -426,13 +426,18 @@ def known_note_text(path: Path, user_data: dict) -> str:
 _links_in_line: list[str] = []       # link keys waiting or running (a list: one link can be in twice)
 
 
-async def note_from_link(status, url: str, user_data: dict | None = None) -> Path | None:
+async def note_from_link(status, url: str, user_data: dict | None = None,
+                         job: dict | None = None) -> Path | None:
     """Download + process a link, editing the status message as it goes.
     With user_data (a pasted link) it stops after the download when the video already has a
     note: a share link only shows its video ID then. /redo and Save again pass none, so they
-    always make the note."""
+    always make the note. The link stays in pending_jobs.json until it is done, so a restart
+    resumes it (`job` is that entry when resuming)."""
     key = processor.normalise_url(url)
     _links_in_line.append(key)
+    # getattr: test stand-ins for the status message have no chat
+    job = job or processor.add_pending_job(getattr(status, "chat_id", 0), getattr(status, "message_id", 0), url)
+    stopped = False
     try:
         async with video_turn(status, "Your turn ⏳ Downloading..."):
             with tempfile.TemporaryDirectory() as tmp:
@@ -471,8 +476,13 @@ async def note_from_link(status, url: str, user_data: dict | None = None) -> Pat
             "or send me the video file instead."
         )
         return None
+    except BaseException:            # the bot is stopping mid-job: keep it so the restart resumes it
+        stopped = True
+        raise
     finally:
         _links_in_line.remove(key)
+        if not stopped:
+            processor.drop_pending_job(job)
 
     await send_note_reply(status, data, note_path)
     return note_path
@@ -2387,6 +2397,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(resurface_button_pressed, pattern=r"^resurf:"))
 
     app.job_queue.run_once(adopt_outside_notes, when=5)
+    app.job_queue.run_once(resume_pending_jobs, when=3)
     if ALLOWED_USER_ID:
         chat_id = int(ALLOWED_USER_ID)
         # Daily nudge, Sunday review, Wednesday "remember this?", monthly summary and the
@@ -2403,6 +2414,37 @@ def build_app() -> Application:
             schedule_reminder(app.job_queue, r, int(ALLOWED_USER_ID))
 
     return app
+
+
+async def resume_pending_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Runs once at startup: finish links the bot was working on when it stopped."""
+    try:
+        resume, give_up = processor.pending_jobs_on_startup()
+    except Exception as exc:         # a bad file must never stop the bot
+        print(f"pending jobs not resumed: {exc!r}", flush=True)
+        return
+    for job in give_up:
+        try:
+            await context.bot.send_message(
+                job["chat_id"], f"Could not finish this reel, please send the link again.\n{job['url']}",
+                disable_web_page_preview=True)
+        except Exception as exc:
+            print(f"could not send the give-up message: {exc!r}", flush=True)
+    for job in resume:
+        # saved just before the stop, or sent again while the bot was off: don't make it twice
+        if (processor.normalise_url(job["url"]) in _links_in_line
+                or await asyncio.to_thread(processor.find_note_by_source, job["url"])):
+            processor.drop_pending_job(job)
+            continue
+        try:
+            status = await context.bot.send_message(
+                job["chat_id"], f"Bot restarted. Resuming your reel...\n{job['url']}",
+                disable_web_page_preview=True)
+        except Exception as exc:     # kept in the file: the next start tries again
+            print(f"could not resume a pending job: {exc!r}", flush=True)
+            continue
+        # a task each, so they wait in the video queue like pasted links (no "Already saved" card)
+        context.application.create_task(note_from_link(status, job["url"], job=job))
 
 
 def main() -> None:

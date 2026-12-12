@@ -4140,6 +4140,58 @@ def save_sent_jobs(sent: dict) -> None:
     write_json_atomic(SENT_JOBS_FILE, sent)
 
 
+# ---- links still being processed: resumed after a restart ---------------------
+
+PENDING_JOBS_FILE = Path(os.getenv("PENDING_JOBS_FILE", "pending_jobs.json"))
+MAX_JOB_ATTEMPTS = 2                 # resumes after a restart, before the bot gives up
+JOB_MAX_AGE = timedelta(hours=24)
+
+
+def _job_ok(job) -> bool:
+    try:
+        datetime.fromisoformat(job["started"])
+        return isinstance(job["url"], str) and all(isinstance(job[k], int)
+                                                   for k in ("chat_id", "message_id", "attempts"))
+    except (TypeError, KeyError, ValueError):
+        return False
+
+
+def _load_pending_jobs() -> list:
+    return [j for j in load_json_backed_up(PENDING_JOBS_FILE, []) if _job_ok(j)]
+
+
+def _save_pending_jobs(jobs: list) -> None:
+    try:
+        write_json_atomic(PENDING_JOBS_FILE, jobs)
+    except OSError as exc:           # never stop a reel because this file can't be written
+        _log_notes(f"could not save {PENDING_JOBS_FILE.name}: {exc!r}")
+
+
+def add_pending_job(chat_id: int, message_id: int, url: str) -> dict:
+    """Remember a link the bot started on, so a restart can finish it."""
+    job = {"chat_id": chat_id, "message_id": message_id, "url": url,
+           "started": datetime.now().isoformat(timespec="seconds"), "attempts": 0}
+    _save_pending_jobs(_load_pending_jobs() + [job])
+    return job
+
+
+def drop_pending_job(job: dict) -> None:
+    """The note is saved, or the user was told it failed."""
+    _save_pending_jobs([j for j in _load_pending_jobs()
+                        if (j["chat_id"], j["message_id"]) != (job["chat_id"], job["message_id"])])
+
+
+def pending_jobs_on_startup(now: datetime | None = None) -> tuple[list, list]:
+    """(jobs to resume, jobs to give up on). Resumed jobs stay in the file with one more attempt;
+    given-up and older-than-24-hours jobs are removed. A broken file gives ([], [])."""
+    now = now or datetime.now()
+    fresh = [j for j in _load_pending_jobs() if now - datetime.fromisoformat(j["started"]) < JOB_MAX_AGE]
+    resume = [{**j, "attempts": j["attempts"] + 1} for j in fresh if j["attempts"] < MAX_JOB_ATTEMPTS]
+    give_up = [j for j in fresh if j["attempts"] >= MAX_JOB_ATTEMPTS]
+    _save_pending_jobs(resume)
+    return resume, give_up
+
+
 def last_slot(rule: dict, now: datetime) -> date | None:
     """The newest day this message should already have gone out, or None.
 
