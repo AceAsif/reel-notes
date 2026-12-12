@@ -1,6 +1,9 @@
 {
   "_about": "Used by /tools to clean the tool list at runtime. Saved notes are never changed. Keys in 'aliases' and 'stoplist' are compared without case, spaces or punctuation.",
   "aliases": {
+    "Alpaca Trading API": "Alpaca",
+    "Alpaca API": "Alpaca",
+    "Alpaca Markets": "Alpaca",
     "Higgs Field": "Higgsfield",
     "Higgsfield.ai": "Higgsfield",
     "Higgsfield AI": "Higgsfield",
@@ -150,7 +153,21 @@
     "Stack Overflow 2025 Survey": {"type": "other"},
     "Manychat": {"type": "tool", "link": "https://manychat.com"},
     "Outreachy": {"type": "tool", "link": "https://www.outreachy.org"},
-    "Google Summer of Code": {"type": "tool", "link": "https://summerofcode.withgoogle.com"}
+    "Google Summer of Code": {"type": "tool", "link": "https://summerofcode.withgoogle.com"},
+    "Alpaca": {"type": "tool", "link": "https://alpaca.markets"},
+    "Lovable": {"type": "tool", "link": "https://lovable.dev"},
+    "Replit": {"type": "tool", "link": "https://replit.com"},
+    "Canva": {"type": "tool", "link": "https://www.canva.com"},
+    "Midjourney": {"type": "tool", "link": "https://www.midjourney.com"},
+    "Stripe": {"type": "tool", "link": "https://stripe.com"},
+    "TradingView": {"type": "tool", "link": "https://www.tradingview.com"},
+    "CapCut": {"type": "tool", "link": "https://www.capcut.com"},
+    "Suno": {"type": "tool", "link": "https://suno.com"},
+    "Descript": {"type": "tool", "link": "https://www.descript.com"},
+    "Webflow": {"type": "tool", "link": "https://webflow.com"},
+    "Airtable": {"type": "tool", "link": "https://www.airtable.com"},
+    "Postman": {"type": "tool", "link": "https://www.postman.com"},
+    "Netlify": {"type": "tool", "link": "https://www.netlify.com"}
   },
   "stoplist": [
     "GitHub", "MCP", "API", "AI", "Open Source License",

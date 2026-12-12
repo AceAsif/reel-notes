@@ -1,27 +1,24 @@
-# Progress - no wrong link on a Resources line
-Branch: fix/safe-link-reuse (from main, after #78). Status: done, PR open, not merged.
+# Progress - links for well-known tools, fewer useless "(unverified)" labels
+Branch: fix/generic-words-links (from main, after #79). Status: done, PR open, not merged.
 
 ## Why
-A new note had "Google Summer of Code https://aitools.shikharjaiswal.in", an unrelated site.
-"Outreachy" had "No link found".
+"Alpaca Trading API (unverified) — No link found" had no link and a label that did not help.
 
-## Where the link came from (code read only)
-Not the catalog (no entry) and not GitHub (it only gives github.com repos). Either the AI put
-a URL from the reel's caption or screen on that line (`drop_invented_links` only checks that the
-domain appeared somewhere in the reel), or `fill_known_links` copied it by name from a past note.
+## Cause (code read only)
+`mark_unverified_names` marks a name "(unverified)" when the whole name is not in the speech,
+screen text or caption. "Alpaca Trading API" is "Alpaca" plus generic words, so it was marked,
+and a marked name gets no GitHub lookup. Alpaca was not in the catalog, and `link_fits` needed
+"trading" and "api" in the link, so even a shown alpaca.markets link was dropped.
 
 ## Done
-- `link_fits(name, link)`: the name's main words (tool_key, or every word of 3+ letters except
-  filler like "of", "AI", "app") must be in the link's domain or path.
-- `known_links`: a past note's link is reused only when it fits. Catalog links are always used.
-- `drop_unfit_links` runs in `summarise` right after `drop_invented_links`: an AI link that does
-  not fit its line is dropped. YouTube links are left to the YouTube finder. A catalog name gets
-  its catalog link back in `clean_resources`.
-- GitHub lookup (`find_repo`) already needs the repo name to match; not changed.
-- Catalog: Manychat, Outreachy, Google Summer of Code (type "tool", so they show on notes).
-- Tests: `tests/test_link_fits.py` (7). 944 passed.
-
-## Not changed
-- /tools still lists the links it finds in old notes. It only shows them; it adds none to a note.
-- Old notes are not changed. /relink fills empty lines with the new rule, but it does not remove
-  a wrong link that is already on a line.
+- `main_words(name)`: the name without generic words (api, trading, tool, app, skill, repo,
+  guide, setup, ai, the, for, cli, mcp, plugin...), numbers and 1-2 letter bits.
+- `link_fits` uses it. A name of only generic words never fits.
+- "(unverified)" is kept. It means "this name is not in the reel at all, so it may be invented",
+  not "heard but not seen". /tools and /relink read it too (no GitHub search, not listed).
+  It is no longer added when the reel says all the name's main words. No Resources line is removed.
+- Catalog: Alpaca (+ aliases Alpaca Trading API, Alpaca API, Alpaca Markets), Lovable, Replit,
+  Canva, Midjourney, Stripe, TradingView, CapCut, Suno, Descript, Webflow, Airtable, Postman,
+  Netlify. Left out on purpose because the name means other things too: Bolt, Gamma, Runway, Make.
+- Review fixes: main words are matched as whole words ("pro" is not in "professional"); "github" and "extension" count as generic.
+- Tests: 5 more in `tests/test_link_fits.py`. 949 passed.

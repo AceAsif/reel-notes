@@ -722,22 +722,31 @@ def tool_key(name: str) -> str:
     return squash(base) or squash(name)
 
 
-# words that say nothing about which site is meant: 'Lovable AI' -> lovable.dev still fits
-LINK_FILLER_WORDS = {"the", "of", "and", "for", "an", "to", "by", "with", "on", "in", "ai", "app",
-                     "official", "website", "site", "tool", "tools", "platform"}
+# words that say nothing about which tool is meant: 'Alpaca Trading API' is Alpaca
+GENERIC_NAME_WORDS = {"the", "of", "and", "for", "an", "to", "by", "with", "on", "in", "ai", "app",
+                      "apps", "official", "website", "site", "tool", "tools", "platform", "api",
+                      "apis", "trading", "skill", "skills", "repo", "repository", "guide", "setup",
+                      "cli", "plugin", "plugins", "mcp", "server", "sdk", "docs", "github",
+                      "extension"}
+
+
+def main_words(name: str) -> list[str]:
+    """The words that name the tool: no generic words, numbers or 1-2 letter bits."""
+    return [w for w in (squash(w) for w in re.findall(r"[^\W_]+", str(name)))
+            if len(w) >= 3 and not w.isdigit() and w not in GENERIC_NAME_WORDS]
 
 
 def link_fits(name: str, link: str) -> bool:
     """The name's main words are in the link's domain or path: 'Google Summer of Code' fits
-    summerofcode.withgoogle.com, not aitools.example.in. A wrong link is worse than none."""
+    summerofcode.withgoogle.com, not aitools.example.in. A name of only generic words
+    ('AI Tools', 'Trading API') never fits. A wrong link is worse than none."""
+    words = main_words(name)
+    if not words:
+        return False
     parts = urlsplit(link)
     hay = squash((parts.hostname or "").removeprefix("www.") + parts.path)
     key = tool_key(name)
-    if len(key) >= 3 and key in hay:
-        return True
-    words = [w for w in (squash(w) for w in re.findall(r"[^\W_]+", LINK_SUFFIX_RE.sub("", str(name))))
-             if len(w) >= 3 and not w.isdigit() and w not in LINK_FILLER_WORDS]
-    return bool(words) and all(w in hay for w in words)
+    return (len(key) >= 3 and key in hay) or all(w in hay for w in words)
 
 
 def drop_unfit_links(resources: list) -> list:
@@ -1373,10 +1382,17 @@ def mark_unverified_names(resources: list, source_text: str) -> list:
     """Flag tool/plugin names that are not in the transcript, OCR or caption.
 
     The AI can invent names. resource_line() then shows them as '(unverified)'.
+    A name whose main words the reel says is not invented: 'Alpaca Trading API' when the
+    reel says 'Alpaca' only adds generic words.
     """
     squashed = squash(source_text)              # 'claude-mem' matches 'Claude mem'
+    said = set(main_words(source_text))         # whole words: 'pro' is not in 'professional'
     for r in resources:
-        if isinstance(r, dict) and squash(str(r.get("name", ""))) not in squashed:
+        if not isinstance(r, dict):
+            continue
+        name = str(r.get("name", ""))
+        words = main_words(name)
+        if squash(name) not in squashed and not (words and all(w in said for w in words)):
             r["unverified"] = True
     return resources
 
