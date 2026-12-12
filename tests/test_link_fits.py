@@ -89,3 +89,14 @@ def test_generic_words_added_to_a_said_name_are_not_unverified():
     assert [bool(r.get("unverified")) for r in out] == [False, True, True]
     assert p.resource_line(out[0]) == "Alpaca Trading API — No link found"
     assert p.resource_line(out[1]) == "Zorblax Trading API (unverified) — No link found"
+
+
+def test_a_word_inside_a_longer_word_is_not_said():
+    out = p.mark_unverified_names([{"name": "Pro Editor", "link": ""}], "the professional editor")
+    assert out[0].get("unverified")
+
+
+def test_github_in_a_name_does_not_block_its_link():
+    assert p.link_fits("Claude Code GitHub", "https://claude.ai/code")
+    assert p.link_fits("GitHub Copilot", "https://github.com/features/copilot")
+    assert not p.link_fits("GitHub", "https://github.com")

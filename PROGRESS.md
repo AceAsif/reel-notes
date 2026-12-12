@@ -20,4 +20,5 @@ and a marked name gets no GitHub lookup. Alpaca was not in the catalog, and `lin
 - Catalog: Alpaca (+ aliases Alpaca Trading API, Alpaca API, Alpaca Markets), Lovable, Replit,
   Canva, Midjourney, Stripe, TradingView, CapCut, Suno, Descript, Webflow, Airtable, Postman,
   Netlify. Left out on purpose because the name means other things too: Bolt, Gamma, Runway, Make.
-- Tests: 3 more in `tests/test_link_fits.py`. 947 passed.
+- Review fixes: main words are matched as whole words ("pro" is not in "professional"); "github" and "extension" count as generic.
+- Tests: 5 more in `tests/test_link_fits.py`. 949 passed.

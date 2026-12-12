@@ -726,7 +726,8 @@ def tool_key(name: str) -> str:
 GENERIC_NAME_WORDS = {"the", "of", "and", "for", "an", "to", "by", "with", "on", "in", "ai", "app",
                       "apps", "official", "website", "site", "tool", "tools", "platform", "api",
                       "apis", "trading", "skill", "skills", "repo", "repository", "guide", "setup",
-                      "cli", "plugin", "plugins", "mcp", "server", "sdk", "docs"}
+                      "cli", "plugin", "plugins", "mcp", "server", "sdk", "docs", "github",
+                      "extension"}
 
 
 def main_words(name: str) -> list[str]:
@@ -1385,12 +1386,13 @@ def mark_unverified_names(resources: list, source_text: str) -> list:
     reel says 'Alpaca' only adds generic words.
     """
     squashed = squash(source_text)              # 'claude-mem' matches 'Claude mem'
+    said = set(main_words(source_text))         # whole words: 'pro' is not in 'professional'
     for r in resources:
         if not isinstance(r, dict):
             continue
         name = str(r.get("name", ""))
         words = main_words(name)
-        if squash(name) not in squashed and not (words and all(w in squashed for w in words)):
+        if squash(name) not in squashed and not (words and all(w in said for w in words)):
             r["unverified"] = True
     return resources
 
