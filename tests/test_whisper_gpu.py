@@ -87,6 +87,14 @@ def test_cpu_failure_still_raises(gpu, monkeypatch):
         p.transcribe(Path("v.mp4"))
 
 
+def test_bad_video_that_fails_on_both_keeps_the_gpu(gpu, monkeypatch):
+    gpu()
+    monkeypatch.setattr(p, "_transcribe", lambda v, m: (_ for _ in ()).throw(ValueError("bad audio")))
+    with pytest.raises(ValueError):
+        p.transcribe(Path("v.mp4"))
+    assert p._gpu_failed is False and p._use_gpu()
+
+
 def test_timing_line_shows_device():
     assert p.timing_text({"whisper": 6.2, "device": "gpu", "ocr": 5, "ai": 15}) == \
         "26s (listen 6 gpu · read screen 5 · AI 15)"

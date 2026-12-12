@@ -103,7 +103,11 @@ def transcribe(video: Path) -> tuple[str, str]:
         _whisper = None
         reason = (str(exc).strip().splitlines() or [type(exc).__name__])[0][:120]
         print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] whisper: gpu failed, using cpu: {reason}")
-        return _transcribe(video, get_whisper())
+        try:
+            return _transcribe(video, get_whisper())
+        except Exception:
+            _gpu_failed = False   # the CPU failed too: a bad video, not the card
+            raise
     finally:
         if whisper_on == "cuda":
             _whisper = None   # free the graphics card memory for the AI step (qwen3 needs ~6 GB)
