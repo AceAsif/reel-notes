@@ -180,7 +180,7 @@ reminders still work (`legacy_action_id`).
   `/undocleanup` restores the last clean-up (`cleanup_undo.json`). `/usage` counts command
   names only (`count_use`, group -2 handler). `question_words` keeps short topic words (ai, uv).
 - **Private files (all in .gitignore):** `.env`, `reminders.json`, `sent_jobs.json`,
-  `bot_state.json`, `cleanup_undo.json`. Tests redirect them to a temp folder (`tests/conftest.py`).
+  `pending_jobs.json`, `bot_state.json`, `cleanup_undo.json`. Tests redirect them to a temp folder (`tests/conftest.py`).
 - **Clean-up:** `/cleanup` (`cleanup_plan`, `skip_actions_by_id`) skips junk offers and extra
   actions (keeps the best per note, due-dated ones and "Habit to try"), after a confirm button.
   The Sunday review hints at it above 30 open actions.
@@ -349,7 +349,7 @@ mocked. Always run the tests before committing.
 | Rules for Claude Code, hooks | `CLAUDE.md`, `.claude/settings.json`, `.claude/hooks/` |
 | BotFather command list | `botfather-commands.txt` |
 | Current task checkpoint | `PROGRESS.md` (rewritten for each branch) |
-| Private, never read or committed | `.env`, the notes folder, `bot.log`, `cookies.txt`, `reminders.json`, `sent_jobs.json`, `bot_state.json`, `cleanup_undo.json`, `link_index.json`, `search_index.json`, `bot.old.log` |
+| Private, never read or committed | `.env`, the notes folder, `bot.log`, `cookies.txt`, `reminders.json`, `sent_jobs.json`, `pending_jobs.json`, `bot_state.json`, `cleanup_undo.json`, `link_index.json`, `search_index.json`, `bot.old.log` |
 
 ### Working rules (short version of `CLAUDE.md`)
 

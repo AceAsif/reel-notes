@@ -1,4 +1,22 @@
 
+# Progress - resume unfinished reels after a restart
+Branch: resume-pending-jobs (from main, after #82). Status: done, PR open, not merged.
+
+## Done
+- `note_from_link` saves each link to the private `pending_jobs.json` (chat id, message id, link,
+  start time, attempts) through `write_json_atomic` (temp file, then replace).
+- The entry is removed when the note is saved or the user was told it failed (or already has a note).
+  It is kept only when the job is stopped mid-way (the bot is shutting down).
+- Startup job `resume_pending_jobs` (3 s after start): fewer than 2 attempts -> attempts + 1,
+  "Bot restarted. Resuming your reel...", processed again without the "Already saved" card.
+  2 attempts -> "Could not finish this reel, please send the link again". Older than 24 hours -> dropped.
+- A broken file is moved aside by `load_json_backed_up` and the bot starts as normal. Bad entries are skipped.
+- `run_polling()` has no `drop_pending_updates`, so links sent while the bot was off still arrive.
+- Tests: 11 in `tests/test_pending_jobs.py` (972 passed). Chat simulator: 25 PASS, 0 FAIL.
+- Review fix: a job is not resumed (and is removed) when its note already exists or the same
+  link is already in the queue, so a crash right after saving or a link sent again while the
+  bot was off never makes two notes.
+
 # Progress - Whisper on the graphics card, with a CPU fallback
 Branch: whisper-gpu (from main, after #81). Status: done, PR open, not merged.
 
