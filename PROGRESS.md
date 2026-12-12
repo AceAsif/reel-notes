@@ -10,7 +10,7 @@ Branch: fix-shown-link-redo (from main, after #83). Status: done, PR open, not m
 - Fix: `in_text` compares squashed text (letters and digits only), and a GitHub link counts as shown
   when its owner/repo is in the text. The fit rule itself is unchanged, so the aitools link for
   "Google Summer of Code" stays dropped and catalog links stay.
-- Tests: 2 new in `tests/test_link_fits.py` (974 passed).
+- Tests: 2 new in `tests/test_link_fits.py` (974 passed). Chat simulator: 25 PASS, 0 FAIL.
 
 
 # Progress - resume unfinished reels after a restart
