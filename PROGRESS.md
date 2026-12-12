@@ -1,3 +1,17 @@
+# Progress - keep a reel-shown link that the AI writes a little differently
+Branch: fix-shown-link-redo (from main, after #83). Status: done, PR open, not merged.
+
+## Done
+- Bug: /redo of "Claude Trader Skill for Day Trading" showed "Claude Trader Skill Repo — No link found".
+- Root cause: `drop_unfit_links` gives the one-main-word rule (#81) only to a link that is in the reel
+  text character for character (`in_text`). When the AI adds `.git` or `/tree/main`, or OCR splits
+  `trader-skill` on a line break, the link was not "shown", so every main word had to fit, and
+  "claude" is not in the repo name. `fill_known_links`, `find_repo` and the unverified label were not the cause.
+- Fix: `in_text` compares squashed text (letters and digits only), and a GitHub link counts as shown
+  when its owner/repo is in the text. The fit rule itself is unchanged, so the aitools link for
+  "Google Summer of Code" stays dropped and catalog links stay.
+- Tests: 2 new in `tests/test_link_fits.py` (974 passed). Chat simulator: 25 PASS, 0 FAIL.
+
 
 # Progress - resume unfinished reels after a restart
 Branch: resume-pending-jobs (from main, after #82). Status: done, PR open, not merged.

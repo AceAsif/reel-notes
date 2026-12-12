@@ -141,3 +141,20 @@ def test_find_repo_takes_a_shown_repo_with_one_main_word(monkeypatch):
     assert p.find_repo("Google Summer of Code", "github.com/someone/trader-skill") is None
     # the owner does not count: 'someone' is not a word of the repo's name
     assert p.find_repo("Someone Planner", "github.com/someone/trader-skill") is None
+
+
+def test_shown_link_kept_when_the_ai_writes_it_a_little_differently():
+    # the reel shows the repo; the AI adds .git or a deeper path, or OCR split the name on a line break
+    link = "https://github.com/Jakeschincariol/trader-skill"
+    for ai_link, text in [(link, "Repo: github.com/Jakeschincariol/trader-skill"),
+                          (link + ".git", "Repo: github.com/Jakeschincariol/trader-skill"),
+                          (link + "/tree/main", "Repo: github.com/Jakeschincariol/trader-skill"),
+                          (link, "Repo: github.com/Jakeschincariol/trader\nskill")]:
+        out = p.drop_unfit_links([{"name": "Claude Trader Skill Repo", "link": ai_link}], text)
+        assert out[0]["link"] == ai_link, (ai_link, text)
+
+
+def test_shown_repo_does_not_vouch_for_another_repo():
+    out = p.drop_unfit_links([{"name": "Claude Trader Skill Repo", "link": "https://github.com/x/trader-skill"}],
+                             "Repo: github.com/Jakeschincariol/trader-skill")
+    assert out[0]["link"] == ""
