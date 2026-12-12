@@ -1,0 +1,67 @@
+"""A link reused by name, or put on a line by the AI, must fit the name. A wrong link is worse than none."""
+import processor as p
+
+
+def old_note(line):
+    p.NOTES_DIR.mkdir(parents=True, exist_ok=True)
+    (p.NOTES_DIR / "2026-11-01_old.md").write_text(f"# Old\n\n## Resources\n- {line}\n", encoding="utf-8")
+
+
+def test_link_fits_the_name():
+    assert p.link_fits("Google Summer of Code", "https://summerofcode.withgoogle.com")
+    assert p.link_fits("Taste Skill", "https://github.com/someone/taste-skill")
+    assert p.link_fits("Lovable AI", "https://lovable.dev")              # 'AI' says nothing
+    assert not p.link_fits("Google Summer of Code", "https://aitools.example.in")
+    assert not p.link_fits("Google Summer of Code", "https://google.com")    # 'summer', 'code' missing
+    assert not p.link_fits("Relay Example", "https://github.com/someone/hallmark")
+    assert not p.link_fits("X", "https://example.com")
+
+
+def test_unfit_link_from_an_older_note_is_dropped():
+    old_note("Sprint Planner https://aitools.example.in")
+    out = p.fill_known_links([{"name": "Sprint Planner", "link": ""}])
+    assert out[0]["link"] == ""
+    assert "No link found" in p.resource_line(out[0])
+
+
+def test_fitting_link_from_an_older_note_is_kept():
+    old_note("Sprint Planner https://sprintplanner.example.com")
+    out = p.fill_known_links([{"name": "Sprint Planner", "link": ""}])
+    assert out[0]["link"] == "https://sprintplanner.example.com"
+
+
+def test_catalog_link_wins_over_a_wrong_older_note():
+    old_note("Google Summer of Code https://aitools.example.in")
+    out = p.fill_known_links([{"name": "Google Summer of Code", "link": ""}])
+    assert out[0]["link"] == "https://summerofcode.withgoogle.com"
+
+
+def test_the_three_new_catalog_entries_resolve():
+    out = p.fill_known_links([{"name": n, "link": ""} for n in ("Manychat", "Outreachy", "Google Summer of Code")],
+                             known=None)
+    assert [r["link"] for r in out] == ["https://manychat.com", "https://www.outreachy.org",
+                                        "https://summerofcode.withgoogle.com"]
+    kept = p.clean_resources([{"name": "Outreachy", "link": ""}, {"name": "Manychat", "link": ""}])
+    assert [r["link"] for r in kept] == ["https://www.outreachy.org", "https://manychat.com"]
+
+
+def test_ai_link_on_the_wrong_line_is_dropped():
+    out = p.drop_unfit_links([
+        {"name": "Sprint Planner", "link": "https://aitools.example.in"},     # the creator's own site
+        {"name": "Strix", "link": "https://strix.ai/docs"},
+        {"name": "Some Talk", "link": "https://www.youtube.com/watch?v=abcdefghijk"},   # the YouTube finder checks it
+    ])
+    assert [r["link"] for r in out] == ["", "https://strix.ai/docs", "https://www.youtube.com/watch?v=abcdefghijk"]
+
+
+def test_summarise_drops_a_caption_link_on_the_wrong_line(monkeypatch):
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {
+        "title": "Programs", "category": "career", "summary": "Two programs.",
+        "resources": [{"name": "Google Summer of Code", "link": "https://aitools.example.in"},
+                      {"name": "Sprint Planner", "link": "https://aitools.example.in"}],
+        "action_items": [{"text": "Apply to Google Summer of Code", "priority": "normal", "type": "lookup"}]})
+    data = p.summarise("Apply to Google Summer of Code and try Sprint Planner.", "",
+                       "All my tools: aitools.example.in")
+    links = {r["name"]: r["link"] for r in data["resources"]}
+    assert links["Google Summer of Code"] == "https://summerofcode.withgoogle.com"
+    assert links["Sprint Planner"] == ""

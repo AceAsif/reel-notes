@@ -613,6 +613,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
             data[key] = []
     data["tags"] = clean_tags([kind, *clean_tags(data.get("tags", []))])
     data["resources"] = drop_invented_links(data["resources"], transcript + "\n" + screen)
+    data["resources"] = drop_unfit_links(data["resources"])        # a shown link on the wrong line
     data["resources"] = drop_link_borrowers(data["resources"], said)
     data["resources"] = mark_unverified_names(data["resources"], transcript + "\n" + screen)
     data["resources"] = fuzzy_catalog_names(data["resources"])  # 'Sornet 5' -> 'Sonnet 5'
@@ -721,14 +722,46 @@ def tool_key(name: str) -> str:
     return squash(base) or squash(name)
 
 
+# words that say nothing about which site is meant: 'Lovable AI' -> lovable.dev still fits
+LINK_FILLER_WORDS = {"the", "of", "and", "for", "an", "to", "by", "with", "on", "in", "ai", "app",
+                     "official", "website", "site", "tool", "tools", "platform"}
+
+
+def link_fits(name: str, link: str) -> bool:
+    """The name's main words are in the link's domain or path: 'Google Summer of Code' fits
+    summerofcode.withgoogle.com, not aitools.example.in. A wrong link is worse than none."""
+    parts = urlsplit(link)
+    hay = squash((parts.hostname or "").removeprefix("www.") + parts.path)
+    key = tool_key(name)
+    if len(key) >= 3 and key in hay:
+        return True
+    words = [w for w in (squash(w) for w in re.findall(r"[^\W_]+", LINK_SUFFIX_RE.sub("", str(name))))
+             if len(w) >= 3 and not w.isdigit() and w not in LINK_FILLER_WORDS]
+    return bool(words) and all(w in hay for w in words)
+
+
+def drop_unfit_links(resources: list) -> list:
+    """A link the AI put on a line is kept only when it fits the name. A link shown in the reel
+    can belong to another line, or to the creator ('all my tools at ...'). Videos are left
+    to the YouTube finder, which checks each one; catalog names get their link back later."""
+    for r in resources:
+        if not isinstance(r, dict):
+            continue
+        link = str(r.get("link", "")).strip()
+        if link and not YOUTUBE_ID_RE.search(link) and not link_fits(str(r.get("name", "")), link):
+            r["link"] = ""
+    return resources
+
+
 def known_links() -> dict[str, str]:
     """tool_key -> link, from the catalog and from links saved in past notes (catalog wins).
-    A video link from a past note is never reused: it was copied unchecked onto a
+    A past note's link is reused only when it fits the name (link_fits): a past note may hold
+    a wrong link. A video link from a past note is never reused: it was copied unchecked onto a
     new note's line, and then the YouTube finder skipped that line."""
     aliases, entries, _ = catalog_maps()
     # a video link is not reused by name: the YouTube finder checks each video (see find_youtube_links)
     links = {tool_key(name): link for name, link, _, kind in all_tools()
-             if link.startswith("http") and kind != "video"}
+             if link.startswith("http") and kind != "video" and link_fits(name, link)}
     for name, info in entries.values():
         if info.get("link"):
             links[tool_key(name)] = info["link"]
