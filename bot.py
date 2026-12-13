@@ -1539,7 +1539,8 @@ async def renametag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if count == 0:
         await update.message.reply_text(f"🏷 No notes tagged #{old}. See all tags with /tags")
     else:
-        await update.message.reply_text(f"🏷 Renamed #{old} → #{new} in {count} note(s).")
+        await update.message.reply_text(f"🏷 Renamed #{old} → #{new} in {count} note(s).\n"
+                                        "Old copies are in the backup folder in your notes.")
 
 
 async def tags(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1607,6 +1608,7 @@ async def retag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     lines = [f"🏷 Tagged {len(done)} note(s):", ""]
     lines += [f"• {title}: " + " ".join(f"#{t}" for t in t_list) for title, t_list in done]
+    lines += ["", "Old copies are in the backup folder in your notes."]
     await status.edit_text("\n".join(lines)[:4000])
 
 

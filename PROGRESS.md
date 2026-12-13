@@ -1,3 +1,11 @@
+# Progress - backup copy before /renametag and /retag
+Branch: backup-before-tag-changes (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- Before /renametag or /retag changes a note, a copy goes to backup/<time>_<command>/ in the notes folder.
+  Like deleted/, note_paths() never scans it. A failed copy stops the change. The reply says where the copies are.
+- Tests: 1 new, 1 extended (984 passed).
+
 # Progress - show /health in the weekly review
 Branch: weekly-health (from main, after #85). Status: done, PR open, not merged.
 

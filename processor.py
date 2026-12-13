@@ -2421,10 +2421,12 @@ def rename_tag(old: str, new: str) -> int:
         return 0
     old, new = old_c[0], new_c[0]
     changed = 0
+    backup = new_backup_folder("renametag")
     for path in note_paths(NOTES_DIR):
         tags = read_tags(path)
         if old not in tags:
             continue
+        backup_note(path, backup)
         merged = clean_tags([new if t == old else t for t in tags])  # also removes duplicates
         lines = path.read_text(encoding="utf-8").splitlines()
         for i, line in enumerate(lines[:12]):
@@ -2434,6 +2436,21 @@ def rename_tag(old: str, new: str) -> int:
         write_text_atomic(path, "\n".join(lines) + "\n")
         changed += 1
     return changed
+
+
+BACKUP_SUBDIR = "backup"        # like deleted/: note_paths() never scans it
+
+
+def new_backup_folder(why: str) -> Path:
+    """backup/<time>_<why>/ in the notes folder. Made on the first backup_note()."""
+    return NOTES_DIR / BACKUP_SUBDIR / f"{datetime.now():%Y-%m-%d_%H%M%S}_{why}"
+
+
+def backup_note(path: Path, folder: Path) -> None:
+    """Copy a note into the backup folder before a bulk change. A failed copy stops the change."""
+    guard_write(folder / path.name)
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, folder / path.name)
 
 
 def read_tags(path: Path) -> list[str]:
@@ -2856,6 +2873,7 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
     done = []
     if not NOTES_DIR.exists():
         return done
+    backup = new_backup_folder("retag")
     for path in note_paths(NOTES_DIR):
         if read_tags(path):
             continue
@@ -2876,6 +2894,7 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
                 while i < len(lines) and lines[i].startswith("- "):
                     i += 1
                 lines.insert(i, tags_line(tags))
+            backup_note(path, backup)
             write_text_atomic(path, "\n".join(lines) + "\n")
         title = lines[0].lstrip("# ").strip()
         done.append((title, tags))
