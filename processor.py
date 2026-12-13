@@ -2444,6 +2444,21 @@ def read_tags(path: Path) -> list[str]:
     return []
 
 
+def same_topic(note_path: Path, tags: list[str]) -> tuple[int, str]:
+    """(number of other notes sharing 2+ of these tags, the shared tag seen most often)."""
+    tags = clean_tags(tags)
+    if len(tags) < 2 or not NOTES_DIR.is_dir():
+        return 0, ""
+    count, seen = 0, {}
+    for path in note_paths(NOTES_DIR):
+        shared = [t for t in read_tags(path) if t in tags]
+        if path.name != note_path.name and len(shared) >= 2:
+            count += 1
+            for t in shared:
+                seen[t] = seen.get(t, 0) + 1
+    return count, (min(seen, key=lambda t: (-seen[t], tags.index(t))) if seen else "")
+
+
 def notes_ready() -> bool:
     """False when the notes folder can't be seen (e.g. Google Drive not started yet)."""
     return NOTES_DIR.is_dir()
