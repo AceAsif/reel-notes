@@ -22,6 +22,8 @@ tag - Notes with a tag, e.g. /tag python
 renametag - Rename a tag, e.g. /renametag claudie claude
 retag - Add tags to older notes
 start - Show help and your user ID
+help - Show the command list
+weekly - Send the weekly review now
 ask - Ask a question about your notes
 remind - Set a reminder, e.g. /remind 3 friday
 reminders - List upcoming reminders

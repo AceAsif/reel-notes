@@ -78,6 +78,11 @@ def first_matching_handler(text):
     ("thanks!", "chat"),
     ("/todo", "todo"),
     ("/newchat", "newchat"),
+    ("/month", "month"),                       # added after the chat handler, still found
+    ("/weekly", "weekly"),
+    ("/help", "start"),
+    ("/nosuchthing", "unknown_command"),
+    ("/nosuchthing@test_reel_bot", "unknown_command"),
 ])
 def test_message_routing(text, handler):
     assert first_matching_handler(text) == handler

@@ -191,7 +191,7 @@ def test_month_shows_what_you_learned(notes):
     text = bot.month_text()
     assert "💡 What you learned:" in text and "• Action 0\n     💡 lesson 0" in text and "💡 lesson 4" in text
     assert "lesson 5" not in text and "...and 2 more" in text
-    assert "[done]" not in text and "   • Action 6" not in text                     # finished list is clean, top 5
+    assert "[done]" not in text and "   • Action 6" in text      # finished: only actions not shown with a lesson
 
 
 def test_month_has_no_learned_part_without_learnings(notes):

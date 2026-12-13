@@ -1,3 +1,17 @@
+# Progress - /weekly, no repeats in /month, reply to unknown commands
+Branch: weekly-command-month-unknown (from main, after #90). Status: done, PR open, not merged.
+
+## Done
+- `/weekly` sends the Sunday review now. `weekly_digest` and `/weekly` share `send_weekly_review`.
+  The Sunday schedule and the sent-jobs file are not touched.
+- `/month`: an action shown under "What you learned" with its lesson is not listed again under
+  "What you finished". Actions whose lessons are past the first 5 still show as finished.
+- A command the bot does not know gets "I don't know that command, try /help". `/help` is new and
+  shows the `/start` text. The catch-all handler is added last, so real commands still win.
+- README, `/start` text and `botfather-commands.txt` updated.
+- Tests: 6 new in `tests/test_weekly_month_unknown.py`, 5 new routing cases in `tests/test_bot.py`,
+  one `/month` test updated (999 passed).
+
 # Progress - README: say that Threads video may not work
 Branch: readme-threads-video (from main, after #85). Status: done, PR open, not merged.
 
