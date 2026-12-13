@@ -148,6 +148,15 @@ def test_rename_tag_and_merge(notes):
     assert p.rename_tag("missing", "x") == 0
 
 
+def test_rename_tag_and_retag_keep_a_backup(notes):
+    a = make_note(title="A", source="https://x/a", tags=["claudie"])
+    before = a.read_text(encoding="utf-8")
+    p.rename_tag("claudie", "claude")
+    copies = list((p.NOTES_DIR / p.BACKUP_SUBDIR).glob("*_renametag/*.md"))
+    assert [c.read_text(encoding="utf-8") for c in copies] == [before]
+    assert p.note_paths(p.NOTES_DIR) == [a]                   # the backup is never a note
+
+
 def test_done_date_and_weekly_stats(notes):
     from datetime import date
     path = make_note(actions=["a", "b", "c"], tags=["python"])
@@ -829,6 +838,8 @@ def test_retag_fills_empty_tags_line_once(tmp_path, monkeypatch):
         p.tag_untagged_notes()
     text = note.read_text(encoding="utf-8")
     assert text.count("- Tags:") == 1 and "- Tags: #python" in text
+    copies = list((tmp_path / p.BACKUP_SUBDIR).glob("*_retag/*.md"))      # one copy, from before the change
+    assert len(copies) == 1 and "- Tags: \n" in copies[0].read_text(encoding="utf-8")
 
 
 def test_notes_ready(tmp_path, monkeypatch):
