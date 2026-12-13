@@ -2025,7 +2025,7 @@ def month_text(previous: bool = False) -> str:
         if len(s["done_items"]) > 5:
             lines.append(f"   ...and {len(s['done_items']) - 5} more")
     if s["learned"]:
-        lines += ["", "💡 What you learned:"] + [f"   • {t}" for t in s["learned"][:5]]
+        lines += ["", "💡 What you learned:"] + [f"   • {a}\n     💡 {t}" for a, t in s["learned"][:5]]
         if len(s["learned"]) > 5:
             lines.append(f"   ...and {len(s['learned']) - 5} more")
     lines += ["", f"📋 Still open: {s['open']}"
