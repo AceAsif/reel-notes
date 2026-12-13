@@ -143,10 +143,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Tags: /tags  /tag python  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /fixname cloud code -> Claude Code  "
-        "/health  /update\n\n"
+        "/health  /update  /weekly (the Sunday review now)  /help\n\n"
         "Or just talk to me! Ask anything about your notes, e.g. \"what did I save about Claude?\", or tell me \"I have downloaded Claude Code\" to tick it off (/newchat starts over)\n\n"
         "Every morning I'll send one action to do, and every Sunday a weekly review."
     )
+
+
+async def unknown_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if is_allowed(update):
+        await update.message.reply_text("I don't know that command, try /help")
 
 
 # ---- One video at a time -----------------------------------------------------
@@ -2030,10 +2035,14 @@ def month_text(previous: bool = False) -> str:
     cats = ", ".join(f"{n} {c}" for c, n in sorted(s["categories"].items(), key=lambda kv: -kv[1]))
     lines.append(f"🎬 Reels saved: {s['saved']}" + (f" ({cats})" if cats else ""))
     lines.append(f"✅ Actions done: {s['done']}   ⏭ Skipped: {s['skipped']}")
-    if s["done_items"]:
-        lines += ["", "🏆 What you finished:"] + [f"   • {d}" for d in s["done_items"][:5]]
-        if len(s["done_items"]) > 5:
-            lines.append(f"   ...and {len(s['done_items']) - 5} more")
+    finished = list(s["done_items"])
+    for action, _ in s["learned"][:5]:        # shown under "What you learned": not twice
+        if action in finished:
+            finished.remove(action)
+    if finished:
+        lines += ["", "🏆 What you finished:"] + [f"   • {d}" for d in finished[:5]]
+        if len(finished) > 5:
+            lines.append(f"   ...and {len(finished) - 5} more")
     if s["learned"]:
         lines += ["", "💡 What you learned:"] + [f"   • {a}\n     💡 {t}" for a, t in s["learned"][:5]]
         if len(s["learned"]) > 5:
@@ -2187,9 +2196,20 @@ def focus_text(old: list[dict]) -> str:
 
 
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat_id = context.job.chat_id
+    await send_weekly_review(context.bot, chat_id, context.application.user_data[chat_id])
+
+
+async def weekly(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/weekly sends the Sunday review now. The Sunday schedule is not changed."""
+    if is_allowed(update):
+        await send_weekly_review(context.bot, update.effective_chat.id, context.user_data)
+
+
+async def send_weekly_review(bot, chat_id: int, user_data: dict) -> None:
     old = []
     if processor.notes_ready():       # the review shows /todo numbers: remember them
-        remember_todo(context.application.user_data[context.job.chat_id])
+        remember_todo(user_data)
         old = processor.old_actions(5)
     old_lines, rows = old_actions_part(old)
     buttons = InlineKeyboardMarkup(rows) if rows else None
@@ -2197,7 +2217,7 @@ async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
     review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text(old)
               + "\n".join(["", *old_lines]) + cleanup_hint() + health_part)
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
-    await context.bot.send_message(chat_id=context.job.chat_id, text=review[:4000], reply_markup=buttons)
+    await bot.send_message(chat_id=chat_id, text=review[:4000], reply_markup=buttons)
 
 
 # ---- scheduled messages, with catch-up ------------------------------------------
@@ -2349,7 +2369,8 @@ def build_app() -> Application:
     app.add_handler(MessageHandler(filters.UpdateType.EDITED_MESSAGE, ignore_edited), group=-1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.UpdateType.EDITED_MESSAGE, count_use),
                     group=-2)                   # runs first; never stops the real handler
-    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler(["start", "help"], start))
+    app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))
@@ -2410,6 +2431,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("remember", remember))
     app.add_handler(CommandHandler("month", month))
     app.add_handler(CallbackQueryHandler(resurface_button_pressed, pattern=r"^resurf:"))
+    app.add_handler(MessageHandler(filters.COMMAND, unknown_command))   # last: no command matched
 
     app.job_queue.run_once(adopt_outside_notes, when=5)
     app.job_queue.run_once(resume_pending_jobs, when=3)
