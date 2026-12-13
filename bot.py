@@ -590,6 +590,14 @@ def health_text() -> str:
     return head + "\n\n" + "\n".join(lines)
 
 
+def health_line() -> str:
+    """The weekly review's health part: one line when all is fine, else only the problems."""
+    bad = [f"❌ {name}: {detail}" for ok, name, detail in processor.health_checks() if not ok]
+    if not bad:
+        return "\n\n🩺 Health: all good"
+    return "\n\n🩺 Health problems:\n" + "\n".join(bad) + "\nMore: /health"
+
+
 async def health(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_allowed(update):
         return
@@ -2179,8 +2187,9 @@ async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
         old = processor.old_actions(5)
     old_lines, rows = old_actions_part(old)
     buttons = InlineKeyboardMarkup(rows) if rows else None
+    health_part = await asyncio.to_thread(health_line)
     review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text(old)
-              + "\n".join(["", *old_lines]) + cleanup_hint())
+              + "\n".join(["", *old_lines]) + cleanup_hint() + health_part)
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
     await context.bot.send_message(chat_id=context.job.chat_id, text=review[:4000], reply_markup=buttons)
 

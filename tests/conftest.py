@@ -38,6 +38,7 @@ def private_files_in_tmp(tmp_path, monkeypatch):
     def no_network(*a, **k):
         raise processor.requests.exceptions.ConnectionError("no network in tests")
     monkeypatch.setattr(processor.requests, "post", no_network)
+    monkeypatch.setattr(processor.requests, "get", no_network)     # /health and the weekly review ask Ollama
     monkeypatch.setattr(processor, "youtube_search", no_network)   # a test that needs it fakes it
     monkeypatch.setattr(processor, "youtube_duration", lambda video_id: 0)
     # bot.py loads the real .env: no test may read this PC's browser cookies

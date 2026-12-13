@@ -1,3 +1,11 @@
+# Progress - show /health in the weekly review
+Branch: weekly-health (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- The weekly review ends with a health part: "Health: all good", or only the failing checks and "More: /health".
+- Tests: conftest now blocks requests.get too, so no test reaches a real Ollama. 1 new test, 1 new check (984 passed).
+
+
 # Progress - find a repo when the name has a brand word, and log every repo lookup
 Branch: fix-find-repo-brand-words (from main, after #84). Status: done, PR open, not merged.
 

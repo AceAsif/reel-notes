@@ -261,6 +261,15 @@ def test_update_text():
     assert "failed" in bot.update_text("1", "1", "no network")
 
 
+def test_weekly_health_line(monkeypatch):
+    monkeypatch.setattr(bot.processor, "health_checks", lambda: [(True, "Ollama", "running")])
+    assert bot.health_line() == "\n\n🩺 Health: all good"
+    monkeypatch.setattr(bot.processor, "health_checks",
+                        lambda: [(True, "Ollama", "running"), (False, "ffmpeg", "not found")])
+    line = bot.health_line()
+    assert "❌ ffmpeg: not found" in line and "Ollama" not in line and "/health" in line
+
+
 def test_health_text(monkeypatch):
     monkeypatch.setattr(bot.processor, "health_checks",
                         lambda: [(True, "Ollama", "running"), (False, "ffmpeg", "not found")])
@@ -983,6 +992,7 @@ def test_weekly_review_writes_weekly_md(tmp_path, monkeypatch):
     asyncio.run(bot.weekly_digest(ctx))
     weekly = (tmp_path / "WEEKLY.md").read_text(encoding="utf-8")
     assert weekly.startswith("# Weekly review") and "Learn Pandas" in weekly and "Learn Pandas" in sent[0]
+    assert "🩺 Health problems:" in sent[0] and "❌ Ollama: not running" in sent[0]   # no Ollama in tests
     assert [a["action"] for a in bot.processor.open_actions()] == ["Learn Pandas"]   # not a note
 
 
