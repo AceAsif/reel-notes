@@ -1,3 +1,12 @@
+# Progress - "You already saved this topic" under a new note
+Branch: topic-overlap (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- To-do 7 from HANDOVER section 10. `same_topic` counts the other notes that share 2+ tags with the
+  new note and picks the shared tag seen most. `format_reply` adds one line with the count and
+  `/tag <tag>`. No line when nothing matches, the note has under 2 tags, or the folder is missing.
+- Tests: 3 new in `tests/test_same_topic.py` (986 passed).
+
 # Progress - find a repo when the name has a brand word, and log every repo lookup
 Branch: fix-find-repo-brand-words (from main, after #84). Status: done, PR open, not merged.
 

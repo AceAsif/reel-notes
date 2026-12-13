@@ -98,6 +98,10 @@ def format_reply(data: dict, note_path: Path) -> str:
         parts += ["", "💭 Other ideas (not on your to-do list):",
                   *[f"• {i}" for i in data["other_ideas"]]]
     parts += ["", f"Saved: {note_path.name}"]
+    count, tag = processor.same_topic(note_path, data.get("tags", []))
+    if count:
+        parts.append(f"📚 You already saved this topic: {count} older note{'s' * (count != 1)}"
+                     f" share its tags. Time to act on it? See /tag {tag}")
     if processor.is_pending(note_path):
         parts.append("⚠️ Your notes folder is not ready (is Google Drive running?). "
                      "This note is saved on this PC and moves there when it is back.")
