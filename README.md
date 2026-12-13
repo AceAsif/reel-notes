@@ -129,6 +129,8 @@ Send a link to a post on `x.com` or `twitter.com` (also `mobile.twitter.com`).
 
 ## Threads links
 
+**Threads video may not work.** The public page often has no video unless you log in, and the bot never logs in. If it fails, save the video and send the file instead.
+
 Send a link to a Threads post (`threads.com` or `threads.net`). These work: a normal post link, a link from the app's **Share** button (`threads.com/share/...`), and a link that ends in `/media`.
 
 - yt-dlp does not support Threads, so the bot reads the **public page** once, finds the video address in it, downloads the video and makes the note as usual.

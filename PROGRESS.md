@@ -1,3 +1,10 @@
+# Progress - README: say that Threads video may not work
+Branch: readme-threads-video (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- README: one clear line at the top of "Threads links": the video may not work, the bot never logs in, send the file instead.
+
+
 # Progress - find a repo when the name has a brand word, and log every repo lookup
 Branch: fix-find-repo-brand-words (from main, after #84). Status: done, PR open, not merged.
 
