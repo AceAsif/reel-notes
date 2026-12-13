@@ -63,8 +63,8 @@ Reel video ───────────────────────
 | `/dupes` | Lists videos that already have more than one note, with file names and dates. Nothing is deleted |
 | `/tag python` | Shows notes tagged `#python`. `/tag ai` also matches `#ai-tools` |
 | `/tag` | On its own: shows buttons for your 12 most-used tags; tap one to see its notes |
-| `/retag` | Adds tags to older notes saved before tags existed |
-| `/renametag claudie claude` | Renames a tag in every note (merges it if the new tag is already used) |
+| `/retag` | Adds tags to older notes saved before tags existed. A copy of each changed note goes to `backup/` in the notes folder first |
+| `/renametag claudie claude` | Renames a tag in every note (merges it if the new tag is already used). A copy of each changed note goes to `backup/` in the notes folder first |
 | `/nudge` | One action to do right now, with the link, two key points and buttons: ✅ Done, ⏭ Skip, 🔁 Another one, 📖 Open note, 🤖 Get prompt (🤖 actions only) |
 | `/prompt 3` | A ready prompt for action 3 of your last `/todo`, to paste into Claude |
 | `/cleanup` | Skip junk and extra old actions (asks first). `/undocleanup` puts the last clean-up back |
@@ -171,6 +171,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 
 - A new note keeps **one main action** (the best one). A short list gets done.
 - Extra ideas go into a plain **Other ideas** list in the note. They are not on `/todo`.
+- If older notes share 2 or more tags with the new note, the reply adds one line: *📚 You already saved this topic: 3 older notes share its tags. Time to act on it? See /tag claude*. Saving the same idea again is a hint to act on it.
 - "Comment X to get the link", "DM me" and "link in bio" are **not** actions. They are saved under **From the creator** in case a link is missing.
 - Every action has a type:
   - 🤖 an AI (Claude, ChatGPT...) can do it or help with it

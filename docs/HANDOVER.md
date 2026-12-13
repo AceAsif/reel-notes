@@ -278,7 +278,7 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
 | 4 | (Done 2026-12-04, #62) **Bring back an "Other idea".** `/note` shows a button to move an idea into the to-do list. | 🟢 | Extra ideas are plain bullets. You cannot bring one back from Telegram. |
 | 5 | **7-day habit check** for 🧠 actions. | 🟡 | 32 of the 110 open actions are habits. A habit is not a one-time tick. |
 | 6 | (Done 2026-11-26) **`/tools` list.** All tools and repos from all notes, with the number of notes that mention each. | 🟢 | A tool in 4 reels is a strong sign to try it first. |
-| 7 | **"You already saved this topic".** One line under a new note when older notes share 2 or more tags. | 🟢 | Saving the same idea again and again is a hint to act on it. |
+| 7 | (Done 2026-12-13) **"You already saved this topic".** One line under a new note when older notes share 2 or more tags. | 🟢 | Saving the same idea again and again is a hint to act on it. |
 | 8 | **Topic cheat sheet** (`/topic claude`). Merge the key points of one tag into one page. | 🟡 | Ten small notes become one page. Limit to 8 notes and show the sources. |
 | 9 | (Done 2026-12-04, #62) **`/add`.** Add your own action. | 🟢 | One list for everything. Low rank: your problem is doing, not adding. |
 
