@@ -1,3 +1,9 @@
+# Progress - README: say that Threads video may not work
+Branch: readme-threads-video (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- README: one clear line at the top of "Threads links": the video may not work, the bot never logs in, send the file instead.
+
 # Progress - backup copy before /renametag and /retag
 Branch: backup-before-tag-changes (from main, after #85). Status: done, PR open, not merged.
 
