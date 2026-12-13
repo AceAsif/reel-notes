@@ -98,6 +98,10 @@ def format_reply(data: dict, note_path: Path) -> str:
         parts += ["", "💭 Other ideas (not on your to-do list):",
                   *[f"• {i}" for i in data["other_ideas"]]]
     parts += ["", f"Saved: {note_path.name}"]
+    count, tag = processor.same_topic(note_path, data.get("tags", []))
+    if count:
+        parts.append(f"📚 You already saved this topic: {count} older note{'s' * (count != 1)}"
+                     f" share its tags. Time to act on it? See /tag {tag}")
     if processor.is_pending(note_path):
         parts.append("⚠️ Your notes folder is not ready (is Google Drive running?). "
                      "This note is saved on this PC and moves there when it is back.")
@@ -2029,7 +2033,7 @@ def month_text(previous: bool = False) -> str:
         if len(s["done_items"]) > 5:
             lines.append(f"   ...and {len(s['done_items']) - 5} more")
     if s["learned"]:
-        lines += ["", "💡 What you learned:"] + [f"   • {t}" for t in s["learned"][:5]]
+        lines += ["", "💡 What you learned:"] + [f"   • {a}\n     💡 {t}" for a, t in s["learned"][:5]]
         if len(s["learned"]) > 5:
             lines.append(f"   ...and {len(s['learned']) - 5} more")
     lines += ["", f"📋 Still open: {s['open']}"
