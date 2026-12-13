@@ -3563,7 +3563,7 @@ def weekly_stats(today: date | None = None, days: int = 7) -> dict:
 
 def stats_between(start: date, end: date) -> dict:
     """Reels saved, actions done/skipped (with their texts), categories and tags
-    between two dates (inclusive), plus what's still open now."""
+    between two dates (inclusive), plus what's still open now. 'learned' holds (action, learning)."""
     stats = {"start": start, "end": end, "saved": 0, "done": 0, "skipped": 0,
              "categories": {}, "tags": {}, "done_items": [], "learned": []}
     if NOTES_DIR.exists():
@@ -3586,11 +3586,11 @@ def stats_between(start: date, end: date) -> dict:
                 if m and start <= date.fromisoformat(m.group(3)) <= end:
                     if m.group(1) == "x":
                         stats["done"] += 1
-                        item = re.sub(r"^- \[x\] (🔥 |🔽 )?", "", line)
-                        stats["done_items"].append(re.sub(r"\s*✅ \S+\s*$", "", item))
+                        stats["done_items"].append(done_line_text(line))
                         after = note_lines[n + 1] if n + 1 < len(note_lines) else ""
                         if after.startswith(LEARNED_PREFIX):
-                            stats["learned"].append(after[len(LEARNED_PREFIX):].strip())
+                            stats["learned"].append((done_line_text(line),
+                                                     after[len(LEARNED_PREFIX):].strip()))
                     else:
                         stats["skipped"] += 1
     actions = open_actions()

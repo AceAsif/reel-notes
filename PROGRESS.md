@@ -1,3 +1,12 @@
+# Progress - /month shows the action next to each learning
+Branch: month-learning-action (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- To-do from HANDOVER section 10: `/month` showed only the learning, not what it was about.
+- `stats_between` now keeps each learning as (action, learning). `/month` shows the action with the
+  learning under it, still the first 5 and "...and N more".
+- Tests: `test_month_shows_what_you_learned` updated (983 passed).
+
 # Progress - find a repo when the name has a brand word, and log every repo lookup
 Branch: fix-find-repo-brand-words (from main, after #84). Status: done, PR open, not merged.
 
