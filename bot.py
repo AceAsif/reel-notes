@@ -98,6 +98,10 @@ def format_reply(data: dict, note_path: Path) -> str:
         parts += ["", "💭 Other ideas (not on your to-do list):",
                   *[f"• {i}" for i in data["other_ideas"]]]
     parts += ["", f"Saved: {note_path.name}"]
+    count, tag = processor.same_topic(note_path, data.get("tags", []))
+    if count:
+        parts.append(f"📚 You already saved this topic: {count} older note{'s' * (count != 1)}"
+                     f" share its tags. Time to act on it? See /tag {tag}")
     if processor.is_pending(note_path):
         parts.append("⚠️ Your notes folder is not ready (is Google Drive running?). "
                      "This note is saved on this PC and moves there when it is back.")
@@ -588,6 +592,14 @@ def health_text() -> str:
     bad = sum(not ok for ok, _, _ in checks)
     head = "🩺 All good!" if not bad else f"🩺 {bad} problem{'s' if bad > 1 else ''} found:"
     return head + "\n\n" + "\n".join(lines)
+
+
+def health_line() -> str:
+    """The weekly review's health part: one line when all is fine, else only the problems."""
+    bad = [f"❌ {name}: {detail}" for ok, name, detail in processor.health_checks() if not ok]
+    if not bad:
+        return "\n\n🩺 Health: all good"
+    return "\n\n🩺 Health problems:\n" + "\n".join(bad) + "\nMore: /health"
 
 
 async def health(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2023,7 +2035,7 @@ def month_text(previous: bool = False) -> str:
         if len(s["done_items"]) > 5:
             lines.append(f"   ...and {len(s['done_items']) - 5} more")
     if s["learned"]:
-        lines += ["", "💡 What you learned:"] + [f"   • {t}" for t in s["learned"][:5]]
+        lines += ["", "💡 What you learned:"] + [f"   • {a}\n     💡 {t}" for a, t in s["learned"][:5]]
         if len(s["learned"]) > 5:
             lines.append(f"   ...and {len(s['learned']) - 5} more")
     lines += ["", f"📋 Still open: {s['open']}"
@@ -2181,8 +2193,9 @@ async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
         old = processor.old_actions(5)
     old_lines, rows = old_actions_part(old)
     buttons = InlineKeyboardMarkup(rows) if rows else None
+    health_part = await asyncio.to_thread(health_line)
     review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text(old)
-              + "\n".join(["", *old_lines]) + cleanup_hint())
+              + "\n".join(["", *old_lines]) + cleanup_hint() + health_part)
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
     await context.bot.send_message(chat_id=context.job.chat_id, text=review[:4000], reply_markup=buttons)
 

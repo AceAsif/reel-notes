@@ -2461,6 +2461,21 @@ def read_tags(path: Path) -> list[str]:
     return []
 
 
+def same_topic(note_path: Path, tags: list[str]) -> tuple[int, str]:
+    """(number of other notes sharing 2+ of these tags, the shared tag seen most often)."""
+    tags = clean_tags(tags)
+    if len(tags) < 2 or not NOTES_DIR.is_dir():
+        return 0, ""
+    count, seen = 0, {}
+    for path in note_paths(NOTES_DIR):
+        shared = [t for t in read_tags(path) if t in tags]
+        if path.name != note_path.name and len(shared) >= 2:
+            count += 1
+            for t in shared:
+                seen[t] = seen.get(t, 0) + 1
+    return count, (min(seen, key=lambda t: (-seen[t], tags.index(t))) if seen else "")
+
+
 def notes_ready() -> bool:
     """False when the notes folder can't be seen (e.g. Google Drive not started yet)."""
     return NOTES_DIR.is_dir()
@@ -3582,7 +3597,7 @@ def weekly_stats(today: date | None = None, days: int = 7) -> dict:
 
 def stats_between(start: date, end: date) -> dict:
     """Reels saved, actions done/skipped (with their texts), categories and tags
-    between two dates (inclusive), plus what's still open now."""
+    between two dates (inclusive), plus what's still open now. 'learned' holds (action, learning)."""
     stats = {"start": start, "end": end, "saved": 0, "done": 0, "skipped": 0,
              "categories": {}, "tags": {}, "done_items": [], "learned": []}
     if NOTES_DIR.exists():
@@ -3605,11 +3620,11 @@ def stats_between(start: date, end: date) -> dict:
                 if m and start <= date.fromisoformat(m.group(3)) <= end:
                     if m.group(1) == "x":
                         stats["done"] += 1
-                        item = re.sub(r"^- \[x\] (🔥 |🔽 )?", "", line)
-                        stats["done_items"].append(re.sub(r"\s*✅ \S+\s*$", "", item))
+                        stats["done_items"].append(done_line_text(line))
                         after = note_lines[n + 1] if n + 1 < len(note_lines) else ""
                         if after.startswith(LEARNED_PREFIX):
-                            stats["learned"].append(after[len(LEARNED_PREFIX):].strip())
+                            stats["learned"].append((done_line_text(line),
+                                                     after[len(LEARNED_PREFIX):].strip()))
                     else:
                         stats["skipped"] += 1
     actions = open_actions()

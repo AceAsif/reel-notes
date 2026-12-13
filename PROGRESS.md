@@ -6,6 +6,29 @@ Branch: backup-before-tag-changes (from main, after #85). Status: done, PR open,
   Like deleted/, note_paths() never scans it. A failed copy stops the change. The reply says where the copies are.
 - Tests: 1 new, 1 extended (984 passed).
 
+# Progress - show /health in the weekly review
+Branch: weekly-health (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- The weekly review ends with a health part: "Health: all good", or only the failing checks and "More: /health".
+- Tests: conftest now blocks requests.get too, so no test reaches a real Ollama. 1 new test, 1 new check (984 passed).
+
+# Progress - "You already saved this topic" under a new note
+Branch: topic-overlap (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- To-do 7 from HANDOVER section 10. `same_topic` counts the other notes that share 2+ tags with the
+  new note and picks the shared tag seen most. `format_reply` adds one line with the count and
+  `/tag <tag>`. No line when nothing matches, the note has under 2 tags, or the folder is missing.
+- Tests: 3 new in `tests/test_same_topic.py` (986 passed).
+# Progress - /month shows the action next to each learning
+Branch: month-learning-action (from main, after #85). Status: done, PR open, not merged.
+
+## Done
+- To-do from HANDOVER section 10: `/month` showed only the learning, not what it was about.
+- `stats_between` now keeps each learning as (action, learning). `/month` shows the action with the
+  learning under it, still the first 5 and "...and N more".
+- Tests: `test_month_shows_what_you_learned` updated (983 passed).
 
 # Progress - find a repo when the name has a brand word, and log every repo lookup
 Branch: fix-find-repo-brand-words (from main, after #84). Status: done, PR open, not merged.

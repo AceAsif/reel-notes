@@ -187,10 +187,11 @@ def test_month_shows_what_you_learned(notes):
     for i in range(7):
         tick(f"Action {i}")
         p.add_learning(path.name, f"Action {i}", f"lesson {i}")
-    assert p.stats_between(datetime.now().date(), datetime.now().date())["learned"][0] == "lesson 0"
+    assert p.stats_between(datetime.now().date(), datetime.now().date())["learned"][0] == ("Action 0", "lesson 0")
     text = bot.month_text()
-    assert "💡 What you learned:" in text and "• lesson 0" in text and "• lesson 4" in text
+    assert "💡 What you learned:" in text and "• Action 0\n     💡 lesson 0" in text and "💡 lesson 4" in text
     assert "lesson 5" not in text and "...and 2 more" in text
+    assert "[done]" not in text and "   • Action 6" not in text                     # finished list is clean, top 5
 
 
 def test_month_has_no_learned_part_without_learnings(notes):
