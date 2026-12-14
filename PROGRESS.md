@@ -1,3 +1,15 @@
+# Progress - small fixes: /help setup lines, focus numbers, old backups, /topic claims
+Branch: small-fixes-help-focus-backup-topic (from main, after #92). Status: done, PR open, not merged.
+
+## Done
+- `/start` and `/help` no longer show the user ID and setup lines once ALLOWED_USER_ID is set.
+- Weekly review "Focus next week" is numbered 1, 2, 3. Each line shows its own `/done N`.
+- `backup/`: when a new backup is made, only the newest 10 `<time>_<why>` folders are kept.
+  Other folders in `backup/` and the notes are never touched.
+- `/topic`: the source notes' "Claims to check" are listed under the sheet. The AI is told not to
+  use them for the next step, and a next step that repeats a claim is replaced.
+- Tests: 8 new in `tests/test_small_fixes.py`, 1 in `tests/test_long_todo.py` (1020 passed).
+
 # Progress - /topic cheat sheet
 Branch: topic-cheat-sheet (from main, after #91). Status: done, PR open, not merged.
 

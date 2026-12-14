@@ -199,3 +199,12 @@ def test_weekly_review_has_done_focus_and_old_skips():
     assert text.count("Old 0") == 1                     # offered to skip, not also a focus
     assert "Old actions to skip?" in text and "1. Old 0 (40 days)" in text
     assert kb.inline_keyboard[0][0].callback_data.startswith("oldskip:")
+
+
+def test_weekly_focus_numbers_1_2_3_and_shows_the_done_number():
+    note(5, "🔥 🔗 High one", *[f"🔗 {'Filler action with many words ' * 3}{i}" for i in range(6)],
+         "🤖 Ask Claude for a title", name="b")
+    text = bot.focus_text([])
+    lines = text.split("🎯 Focus next week:\n")[1].splitlines()
+    assert [line[:3] for line in lines[:3]] == ["1. ", "2. ", "3. "]
+    assert lines[1] == "2. 🤖 Ask Claude for a title (/done 8)"     # its /todo number stays for /done

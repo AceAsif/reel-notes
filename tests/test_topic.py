@@ -33,7 +33,7 @@ def test_sheet_uses_the_8_newest_notes_and_lists_sources(notes, monkeypatch):
     prompts = []
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or SHEET)
     status, sheet, sources = p.topic_sheet("#Claude")
-    assert status == "ok" and sheet == SHEET
+    assert status == "ok" and sheet == {**SHEET, "claims": []}
     assert [s["title"] for s in sources] == [f"Note {d}" for d in range(10, 2, -1)]   # 8, newest first
     assert sources[0]["date"] == "2026-11-10"
     assert "Point 10" in prompts[0] and "Point 2" not in prompts[0] and "Other" not in prompts[0]
