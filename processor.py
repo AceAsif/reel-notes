@@ -4135,7 +4135,8 @@ def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
     """/topic claude: the AI merges the key points of the newest notes tagged #claude.
     Returns (status, sheet, sources). status: "ok", "no_notes" (no note has this tag, AI not
     asked), "not_found" (AI gave nothing) or "ai_off". sheet: main_ideas, tools, next_step (one
-    open action from the notes, or ""), claims (the 5 most important) and more_claims (the rest).
+    open action from the notes, or ""), claims (the 5 most important), more_claims (the rest)
+    and bait (how many "comment X and I'll send you..." claims were folded away).
     A source: path, title, date."""
     paths = notes_with_tag(tag)[:TOPIC_MAX_NOTES]
     if not paths:
@@ -4191,14 +4192,36 @@ def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
         if i is not None and i not in order:
             order.append(i)
     order += [i for i in range(len(claims)) if i not in order]
+    # "Comment X and I'll send you..." lines fold into one count; the rest rank by kind first.
+    bait = [i for i in order if BAIT_CLAIM_RE.search(claims[i])]
+    order = sorted((i for i in order if i not in bait), key=lambda i: -claim_weight(claims[i]))
     top = order[:TOPIC_TOP_CLAIMS]
     sheet = {"main_ideas": texts("main_ideas")[:6], "tools": texts("tools"),
              "next_step": steps[pick] if pick is not None else "",
              "claims": [claims[i] for i in top],
-             "more_claims": [c for i, c in enumerate(claims) if i not in top]}
+             "more_claims": [claims[i] for i in order[TOPIC_TOP_CLAIMS:]],
+             "bait": len(bait)}
     if not sheet["main_ideas"]:
         return "not_found", {}, []
     return "ok", sheet, sources
+
+
+BAIT_CLAIM_RE = re.compile(r"\b(comment|dm)\b.*\b(send|link|dm|guide|share|get)\b", re.I)
+# Most useful first: security, then money, then factual product claims. Highest match wins.
+CLAIM_WEIGHTS = [
+    (3, re.compile(r"secur|password|api key|token|hack|safe|privacy|private|malware|virus|"
+                   r"permission|login|leak|scam|bypass|jailbreak|godmode", re.I)),
+    (2, re.compile(r"\bfree\b|\$|price|cost|\bpaid\b|\bpay|money|earn|income|cheap|"
+                   r"subscription|profit|revenue", re.I)),
+    (1, re.compile(r"faster|better|\bbest\b|\bonly\b|official|\d+ ?%|\d+x\b|replace|beats|"
+                   r"unlimited|no limit|supports|\bmodel\b|version", re.I)),
+]
+
+
+def claim_weight(claim: str) -> int:
+    """How useful a claim is to check: 3 security, 2 money, 1 product fact, 0 other.
+    shortcut: keyword match, not meaning; ask the AI if this ranks badly in practice."""
+    return max((w for w, rx in CLAIM_WEIGHTS if rx.search(claim)), default=0)
 
 
 def acts_on_claim(step: str, claim: str) -> bool:

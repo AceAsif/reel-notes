@@ -1,3 +1,15 @@
+# Progress - /topic claims: bait line, ranking, More claims per tag; Keep or drop once
+Branch: topic-claims-bait-keep-drop (from main, after #94). Status: done, PR open, not merged.
+
+## Done
+- `/topic`: "comment X and I'll send you..." claims fold into one "Engagement bait: N" line.
+  The other claims rank by kind (security, then money, then product facts), then AI order.
+  Top 5 shown, the rest behind "More claims (N)".
+- `/topic`: each "More claims" button carries its tag, so an older message shows its own claims.
+- Keep or drop: this already existed (3 shown nudges, Drop = skip, /undocleanup restores).
+  It now asks once at the 3rd nudge, not on every nudge after. Keep counts from zero again.
+- Tests: 4 new, 2 updated in `tests/test_topic.py` and `tests/test_long_todo.py` (1029 passed).
+
 # Progress - /topic: next step from action items, top 5 claims
 Branch: topic-steps-from-actions-more-claims (from main, after #93). Status: done, PR open, not merged.
 

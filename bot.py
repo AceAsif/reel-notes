@@ -1548,15 +1548,19 @@ async def send_topic(message, name: str, context: ContextTypes.DEFAULT_TYPE) -> 
         return
     # Open N reuses the /search button, so it needs the same list
     context.user_data["last_results"] = [str(s["path"]) for s in sources]
-    context.user_data["topic_more_claims"] = sheet.get("more_claims", [])
+    # Kept per tag, so "More claims" on an older /topic message shows that tag's claims
+    context.user_data.setdefault("topic_more_claims", {})[name] = sheet.get("more_claims", [])
     lines = [f"📚 #{name} cheat sheet (check it, AI can be wrong):", "", "Main ideas:"]
     lines += [f"• {t}" for t in sheet["main_ideas"]]
     if sheet["tools"]:
         lines += ["", "Tools: " + ", ".join(sheet["tools"])]
     if sheet["next_step"]:
         lines += ["", f"👉 Next step: {sheet['next_step']}"]
-    if sheet.get("claims"):
-        lines += ["", "⚠️ Claims to check (not verified):"] + [f"• {c}" for c in sheet["claims"]]
+    if sheet.get("claims") or sheet.get("bait"):
+        lines += ["", "⚠️ Claims to check (not verified):"] + [f"• {c}" for c in sheet.get("claims", [])]
+    if sheet.get("bait"):
+        lines += [f"• Engagement bait: {sheet['bait']} 'comment for a link' line(s). "
+                  "Get tools from their real source."]
     lines += ["", f"From {len(sources)} note(s):"]
     lines += [f"{n}. {s['title']}  ({s['date']})" for n, s in enumerate(sources, start=1)]
     opens = [InlineKeyboardButton(f"Open {n}", callback_data=f"srch:open:{n}")
@@ -1564,7 +1568,7 @@ async def send_topic(message, name: str, context: ContextTypes.DEFAULT_TYPE) -> 
     rows = [opens[i:i + 4] for i in range(0, len(opens), 4)]
     if sheet.get("more_claims"):
         rows.append([InlineKeyboardButton(f"More claims ({len(sheet['more_claims'])})",
-                                          callback_data="topicmore")])
+                                          callback_data=f"topicmore:{name}"[:64])])
     buttons = InlineKeyboardMarkup(rows)
     parts = processor.split_messages(lines)
     await status.edit_text(parts[0], disable_web_page_preview=True,
@@ -1580,7 +1584,9 @@ async def topic_more_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await query.answer()
     if not is_allowed(update):
         return
-    claims = context.user_data.get("topic_more_claims") or []
+    tag = query.data.partition(":")[2]           # old buttons without a tag find nothing
+    saved = context.user_data.get("topic_more_claims")
+    claims = saved.get(tag, []) if isinstance(saved, dict) else []
     if not claims:
         await query.message.reply_text("No more claims. Run /topic again.")
         return
@@ -1779,10 +1785,11 @@ async def send_nudge(bot, chat_id: int, intro: str) -> dict | None:
 
 
 async def count_shown(send, action: dict) -> None:
-    """After a nudge was really shown: count it. Shown 3 times and still open: Keep or drop?"""
+    """After a nudge was really shown: count it. Shown 3 times and still open: ask once,
+    Keep or drop? Keep counts from zero, so it can ask again after 3 more."""
     aid = processor.action_id(action)
     shown = await asyncio.to_thread(processor.count_nudge, aid)
-    if shown >= processor.NUDGE_ASK_AFTER:
+    if shown == processor.NUDGE_ASK_AFTER:
         await send(f"👀 I have shown you this {shown} times and it is still open:\n"
                    f"{action['action']}\n\nKeep it or drop it?",
                    reply_markup=InlineKeyboardMarkup([[
@@ -2485,7 +2492,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(tag_button_pressed, pattern=r"^tag:"))
     app.add_handler(CommandHandler("topic", topic))
     app.add_handler(CallbackQueryHandler(topic_button_pressed, pattern=r"^topic:"))
-    app.add_handler(CallbackQueryHandler(topic_more_pressed, pattern=r"^topicmore$"))
+    app.add_handler(CallbackQueryHandler(topic_more_pressed, pattern=r"^topicmore(:|$)"))
     app.add_handler(CallbackQueryHandler(nudge_button_pressed, pattern=r"^nudge:"))
     app.add_handler(CallbackQueryHandler(list_button_pressed, pattern=r"^(keep|drop|oldskip):"))
     app.add_handler(CallbackQueryHandler(todo_button_pressed, pattern=r"^todo:"))

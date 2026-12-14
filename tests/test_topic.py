@@ -34,7 +34,7 @@ def test_sheet_uses_the_8_newest_notes_and_lists_sources(notes, monkeypatch):
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or
                         {**SHEET, "next_step": 0})
     status, sheet, sources = p.topic_sheet("#Claude")
-    assert status == "ok" and sheet == {**SHEET, "next_step": "", "claims": [], "more_claims": []}
+    assert status == "ok" and sheet == {**SHEET, "next_step": "", "claims": [], "more_claims": [], "bait": 0}
     assert [s["title"] for s in sources] == [f"Note {d}" for d in range(10, 2, -1)]   # 8, newest first
     assert sources[0]["date"] == "2026-11-10"
     assert "Point 10" in prompts[0] and "Point 2" not in prompts[0] and "Other" not in prompts[0]
@@ -149,13 +149,53 @@ def test_more_claims_button_sends_the_rest(notes, monkeypatch, tmp_path):
     msg, ctx = run(["claude"], monkeypatch, ("ok", sheet, [{"path": tmp_path / "a.md", "title": "A",
                                                              "date": "2026-11-01"}]))
     more = msg.markups[-1].inline_keyboard[-1][0]
-    assert (more.text, more.callback_data) == ("More claims (2)", "topicmore")
+    assert (more.text, more.callback_data) == ("More claims (2)", "topicmore:claude")
     assert '"C6"' not in msg.replies[-1]
-    query = types.SimpleNamespace(message=Msg(), answer=lambda: asyncio.sleep(0))
+    assert press_more("topicmore:claude", ctx) == [
+        '⚠️ More claims to check (not verified):\n• "C6" (note 1)\n• "C7" (note 2)']
+
+
+def press_more(data, ctx):
+    query = types.SimpleNamespace(message=Msg(), answer=lambda: asyncio.sleep(0), data=data)
     upd = types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1),
                                 effective_chat=types.SimpleNamespace(id=1))
     asyncio.run(bot.topic_more_pressed(upd, ctx))
-    assert query.message.replies == ['⚠️ More claims to check (not verified):\n• "C6" (note 1)\n• "C7" (note 2)']
+    return query.message.replies
+
+
+def test_more_claims_on_an_older_message_shows_its_own_tag(notes, monkeypatch, tmp_path):
+    src = [{"path": tmp_path / "a.md", "title": "A", "date": "2026-11-01"}]
+    _, ctx = run(["claude"], monkeypatch, ("ok", {**SHEET, "claims": ['"C1"'], "more_claims": ['"Claude 6"']}, src))
+    monkeypatch.setattr(p, "topic_sheet", lambda tag: ("ok", {**SHEET, "claims": ['"P1"'],
+                                                             "more_claims": ['"Python 6"']}, src))
+    ctx.args = ["python"]
+    asyncio.run(bot.topic(types.SimpleNamespace(message=Msg(), effective_user=types.SimpleNamespace(id=1),
+                                                effective_chat=types.SimpleNamespace(id=1)), ctx))
+    assert '"Claude 6"' in press_more("topicmore:claude", ctx)[0]     # the older message's button
+    assert '"Python 6"' in press_more("topicmore:python", ctx)[0]
+    assert press_more("topicmore", ctx) == ["No more claims. Run /topic again."]   # old tagless button
+
+
+def test_bait_claims_fold_into_one_line_and_useful_claims_come_first(notes, monkeypatch):
+    claims = ('- ⚠️ "Comment AI and I\'ll send you the link"\n'
+              '- ⚠️ "It writes nice poems"\n'
+              '- ⚠️ "This model is 10x faster"\n'
+              '- ⚠️ "DM me GUIDE to get the free guide"\n'
+              '- ⚠️ "Save $500 a month with it"\n'
+              '- ⚠️ "Your API key is safe in the prompt"\n')
+    write(notes, "2026-11-01_0900_a.md", "A", "#claude", extra=f"## Claims to check\n{claims}\n")
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: SHEET)
+    sheet = p.topic_sheet("claude")[1]
+    assert [c.split('"')[1] for c in sheet["claims"]] == [
+        "Your API key is safe in the prompt", "Save $500 a month with it",
+        "This model is 10x faster", "It writes nice poems"]
+    assert sheet["bait"] == 2 and sheet["more_claims"] == []
+
+
+def test_bot_shows_one_bait_line(notes, monkeypatch, tmp_path):
+    msg, _ = run(["claude"], monkeypatch, ("ok", {**SHEET, "claims": [], "more_claims": [], "bait": 5},
+                                           [{"path": tmp_path / "a.md", "title": "A", "date": "2026-11-01"}]))
+    assert "⚠️ Claims to check (not verified):\n• Engagement bait: 5 'comment for a link' line(s)" in msg.replies[-1]
 
 
 def test_no_more_claims_button_when_5_or_fewer(notes, monkeypatch, tmp_path):
