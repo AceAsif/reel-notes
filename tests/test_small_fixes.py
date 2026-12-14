@@ -62,16 +62,19 @@ def test_second_backup_in_the_same_change_does_not_prune(tmp_path, monkeypatch):
 
 # ---- /topic claims -------------------------------------------------------------------
 
-def topic_note(folder, name, claims):
+def topic_note(folder, name, claims, actions=()):
     lines = "\n".join(f'- ⚠️ "{c}" — not checked' for c in claims)
+    todo = "\n".join(f"- [ ] [open] {a}" for a in actions)
     (folder / name).write_text(f"# {name}\n- Tags: #claude\n\n## Key points\n- A point\n\n"
+                               f"## Action items\n{todo}\n\n"
                                f"## Claims to check\n{lines}\n", encoding="utf-8")
 
 
 @pytest.fixture
 def notes(tmp_path, monkeypatch):
     monkeypatch.setattr(p, "NOTES_DIR", tmp_path)
-    topic_note(tmp_path, "2026-11-02_0900_a.md", ["Claude Code makes you 10x faster"])
+    topic_note(tmp_path, "2026-11-02_0900_a.md", ["Claude Code makes you 10x faster"],
+               ["Use Claude Code to be 10x faster today", "Install claude-mem"])
     topic_note(tmp_path, "2026-11-01_0900_b.md", ["Claude Code makes you 10x faster",
                                                    "Opus never makes mistakes"])
     return tmp_path
@@ -80,19 +83,21 @@ def notes(tmp_path, monkeypatch):
 def test_topic_carries_claims_and_tells_the_ai(notes, monkeypatch):
     prompts = []
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or
-                        {"main_ideas": ["Use skills"], "tools": [], "next_step": "Install claude-mem"})
+                        {"main_ideas": ["Use skills"], "tools": [], "next_step": 1})
     status, sheet, _ = p.topic_sheet("claude")
     assert status == "ok" and sheet["next_step"] == "Install claude-mem"
     assert sheet["claims"] == ['"Claude Code makes you 10x faster" — not checked (note 1)',
                                '"Opus never makes mistakes" — not checked (note 2)']   # no repeats
-    assert "UNVERIFIED CLAIMS:\n\"Claude Code makes you 10x faster\"" in prompts[0]
+    assert "UNVERIFIED CLAIMS:\n1. \"Claude Code makes you 10x faster\"" in prompts[0]
 
 
-def test_topic_never_makes_a_claim_the_next_step(notes, monkeypatch):
-    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {
-        "main_ideas": ["Use skills"], "tools": [], "next_step": "Use Claude Code to be 10x faster today"})
+def test_topic_never_offers_an_action_that_repeats_a_claim(notes, monkeypatch):
+    prompts = []
+    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or
+                        {"main_ideas": ["Use skills"], "tools": [], "next_step": 1})
     sheet = p.topic_sheet("claude")[1]
-    assert sheet["next_step"] == "Check the claims below before you act on them."
+    assert "ACTION ITEMS:\n1. Install claude-mem\n\n" in prompts[0]      # the 10x action is left out
+    assert sheet["next_step"] == "Install claude-mem"
 
 
 def test_a_step_that_only_names_the_tool_is_kept():

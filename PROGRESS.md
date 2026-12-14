@@ -1,3 +1,15 @@
+# Progress - /topic: next step from action items, top 5 claims
+Branch: topic-steps-from-actions-more-claims (from main, after #93). Status: done, PR open, not merged.
+
+## Done
+- `/topic`: the next step is picked only from the open "- [ ]" action items of the source notes.
+  The AI gets a numbered list and returns a number. Key points can no longer become the next step.
+  An action that repeats a claim is left out. A bad pick falls back to the first action (/todo
+  order). No open actions means no next step line.
+- `/topic`: only the 5 most important claims are shown (the AI ranks them). A "More claims (N)"
+  button sends the rest.
+- Tests: 6 new in `tests/test_topic.py`, 2 updated in `tests/test_small_fixes.py` (1025 passed).
+
 # Progress - small fixes: /help setup lines, focus numbers, old backups, /topic claims
 Branch: small-fixes-help-focus-backup-topic (from main, after #92). Status: done, PR open, not merged.
 

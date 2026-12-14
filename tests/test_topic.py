@@ -17,8 +17,8 @@ def notes(tmp_path, monkeypatch):
     return folder
 
 
-def write(folder, name, title, tags, points="- A point"):
-    (folder / name).write_text(f"# {title}\n- Tags: {tags}\n\n## Key points\n{points}\n\n"
+def write(folder, name, title, tags, points="- A point", extra=""):
+    (folder / name).write_text(f"# {title}\n- Tags: {tags}\n\n## Key points\n{points}\n\n{extra}"
                                "## Transcript\nsecret transcript words\n", encoding="utf-8")
 
 
@@ -31,13 +31,46 @@ def test_sheet_uses_the_8_newest_notes_and_lists_sources(notes, monkeypatch):
         write(notes, f"2026-11-{day:02d}_0900_n.md", f"Note {day}", "#claude", f"- Point {day}")
     write(notes, "2026-11-20_0900_x.md", "Other", "#python")
     prompts = []
-    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or SHEET)
+    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or
+                        {**SHEET, "next_step": 0})
     status, sheet, sources = p.topic_sheet("#Claude")
-    assert status == "ok" and sheet == {**SHEET, "claims": []}
+    assert status == "ok" and sheet == {**SHEET, "next_step": "", "claims": [], "more_claims": []}
     assert [s["title"] for s in sources] == [f"Note {d}" for d in range(10, 2, -1)]   # 8, newest first
     assert sources[0]["date"] == "2026-11-10"
     assert "Point 10" in prompts[0] and "Point 2" not in prompts[0] and "Other" not in prompts[0]
     assert "secret transcript" not in prompts[0]                 # key points only, not the transcript
+
+
+def test_next_step_comes_only_from_action_items(notes, monkeypatch):
+    # The note lists codes as key points; the AI must not turn them into the next step.
+    write(notes, "2026-11-01_0900_a.md", "Codes", "#claude", "- Try the 'godmode' code in Claude",
+          "## Action items\n- [ ] [open] Read the docs\n- [ ] [open] 🔥 Make a skill\n- [x] [done] Old one\n\n")
+    prompts = []
+    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or
+                        {**SHEET, "next_step": "Try the 'godmode' code in Claude"})
+    sheet = p.topic_sheet("claude")[1]
+    assert "ACTION ITEMS:\n1. Make a skill\n2. Read the docs\n" in prompts[0]   # /todo order, open only
+    assert sheet["next_step"] == "Make a skill"           # a pick that is not a number falls back to item 1
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {**SHEET, "next_step": 2})
+    assert p.topic_sheet("claude")[1]["next_step"] == "Read the docs"
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {**SHEET, "next_step": 9})
+    assert p.topic_sheet("claude")[1]["next_step"] == "Make a skill"
+
+
+def test_no_action_items_means_no_next_step(notes, monkeypatch):
+    write(notes, "2026-11-01_0900_a.md", "Codes", "#claude", "- Try the 'godmode' code in Claude")
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {**SHEET, "next_step": 1})
+    assert p.topic_sheet("claude")[1]["next_step"] == ""
+
+
+def test_only_the_5_most_important_claims_are_shown(notes, monkeypatch):
+    claims = "".join(f'- ⚠️ "Claim {n}"\n' for n in range(1, 8))
+    write(notes, "2026-11-01_0900_a.md", "A", "#claude", extra=f"## Claims to check\n{claims}\n")
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {**SHEET, "top_claims": [7, 2, 2, 99]})
+    sheet = p.topic_sheet("claude")[1]
+    names = lambda items: [c.split('"')[1] for c in items]
+    assert names(sheet["claims"]) == ["Claim 7", "Claim 2", "Claim 1", "Claim 3", "Claim 4"]
+    assert names(sheet["more_claims"]) == ["Claim 5", "Claim 6"]
 
 
 def test_unknown_tag_does_not_ask_the_ai(notes, monkeypatch):
@@ -109,6 +142,26 @@ def test_bot_shows_sheet_sources_and_open_buttons(notes, monkeypatch, tmp_path):
 def test_bot_short_replies(notes, monkeypatch, result, words):
     msg, _ = run(["nope"], monkeypatch, result)
     assert words in msg.replies[-1]
+
+
+def test_more_claims_button_sends_the_rest(notes, monkeypatch, tmp_path):
+    sheet = {**SHEET, "claims": ['"C1" (note 1)'], "more_claims": ['"C6" (note 1)', '"C7" (note 2)']}
+    msg, ctx = run(["claude"], monkeypatch, ("ok", sheet, [{"path": tmp_path / "a.md", "title": "A",
+                                                             "date": "2026-11-01"}]))
+    more = msg.markups[-1].inline_keyboard[-1][0]
+    assert (more.text, more.callback_data) == ("More claims (2)", "topicmore")
+    assert '"C6"' not in msg.replies[-1]
+    query = types.SimpleNamespace(message=Msg(), answer=lambda: asyncio.sleep(0))
+    upd = types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.topic_more_pressed(upd, ctx))
+    assert query.message.replies == ['⚠️ More claims to check (not verified):\n• "C6" (note 1)\n• "C7" (note 2)']
+
+
+def test_no_more_claims_button_when_5_or_fewer(notes, monkeypatch, tmp_path):
+    msg, _ = run(["claude"], monkeypatch, ("ok", {**SHEET, "claims": ['"C1"'], "more_claims": []},
+                                           [{"path": tmp_path / "a.md", "title": "A", "date": "2026-11-01"}]))
+    assert all(b.callback_data.startswith("srch:") for r in msg.markups[-1].inline_keyboard for b in r)
 
 
 def test_topic_alone_shows_tag_buttons(notes, monkeypatch):
