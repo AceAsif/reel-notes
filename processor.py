@@ -2449,8 +2449,29 @@ def new_backup_folder(why: str) -> Path:
 def backup_note(path: Path, folder: Path) -> None:
     """Copy a note into the backup folder before a bulk change. A failed copy stops the change."""
     guard_write(folder / path.name)
+    first = not folder.exists()
     folder.mkdir(parents=True, exist_ok=True)
     shutil.copy2(path, folder / path.name)
+    if first:
+        prune_backups()
+
+
+BACKUP_KEEP = 10                # newest backup copies to keep; older ones are removed
+
+
+def prune_backups() -> None:
+    """Keep the newest BACKUP_KEEP backup/<time>_<why>/ folders. Only touches folders with
+    that name inside backup/, never a note. A failed removal is logged, not raised."""
+    root = NOTES_DIR / BACKUP_SUBDIR
+    old = sorted((d for d in root.iterdir()
+                  if d.is_dir() and re.match(r"\d{4}-\d{2}-\d{2}_\d{6}_\w+$", d.name)),
+                 key=lambda d: d.name, reverse=True)[BACKUP_KEEP:]
+    for folder in old:
+        try:
+            guard_write(folder)
+            shutil.rmtree(folder)
+        except (OSError, RuntimeError) as exc:
+            _log_notes(f"WARNING: old backup {folder.name} not removed: {exc!r}")
 
 
 def read_tags(path: Path) -> list[str]:
@@ -4083,12 +4104,16 @@ cheat sheet. Rules:
 - Use only facts written in these notes. Do not add outside knowledge.
 - main_ideas: 3 to 6 short bullet points. Merge points that say the same thing.
 - tools: the tools, apps, models or repos the notes name. Copy names exactly. Empty if none.
-- next_step: ONE small, concrete thing I can do today, based on these notes.
+- next_step: ONE small, concrete thing I can do today, based on these notes. It must NOT
+  act on any claim listed under UNVERIFIED CLAIMS.
 - Plain, simple English. Short sentences.
 Return ONLY a JSON object: {"main_ideas": ["..."], "tools": ["..."], "next_step": "..."}
 
 NOTES:
 <<NOTES>>
+
+UNVERIFIED CLAIMS:
+<<CLAIMS>>
 """
 TOPIC_SCHEMA = {"type": "object", "required": ["main_ideas", "tools", "next_step"], "properties": {
     "main_ideas": {"type": "array", "items": {"type": "string"}},
@@ -4107,14 +4132,20 @@ def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
     paths = notes_with_tag(tag)[:TOPIC_MAX_NOTES]
     if not paths:
         return "no_notes", {}, []
-    sources, blocks = [], []
+    sources, blocks, claims, seen = [], [], [], set()
     for n, path in enumerate(paths, start=1):
         s = note_sections(path)
         body = "\n".join(line for key in TOPIC_SECTIONS for line in s.get(key, []))
         blocks.append(f"[Note {n}] {s['title']}\n{body[:TOPIC_NOTE_CHARS]}")
         sources.append({"path": path, "title": s["title"], "date": path.name[:10]})
+        for line in s.get("Claims to check", []):
+            claim = line.lstrip("- ").replace("⚠️ ", "")
+            if claim not in seen:
+                seen.add(claim)
+                claims.append(f"{claim} (note {n})")
     prompt = (TOPIC_PROMPT.replace("<<TAG>>", clean_tags([tag])[0])
-                          .replace("<<NOTES>>", "\n\n".join(blocks)))
+                          .replace("<<NOTES>>", "\n\n".join(blocks))
+                          .replace("<<CLAIMS>>", "\n".join(claims) or "none"))
     try:
         reply = ask_ollama_json(prompt, TOPIC_SCHEMA, timeout=ASK_TIMEOUT)
     except requests.RequestException as exc:
@@ -4125,10 +4156,22 @@ def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
         items = reply.get(key) if isinstance(reply.get(key), list) else []
         return [t for t in (strip_thinking(str(i)).strip() for i in items) if t]
     sheet = {"main_ideas": texts("main_ideas")[:6], "tools": texts("tools"),
-             "next_step": strip_thinking(str(reply.get("next_step") or "")).strip()}
+             "next_step": strip_thinking(str(reply.get("next_step") or "")).strip(),
+             "claims": claims}
     if not sheet["main_ideas"]:
         return "not_found", {}, []
+    if any(acts_on_claim(sheet["next_step"], c) for c in claims):
+        sheet["next_step"] = "Check the claims below before you act on them."
     return "ok", sheet, sources
+
+
+def acts_on_claim(step: str, claim: str) -> bool:
+    """True when the next step repeats most of a claim's words (the AI ignored the rule).
+    shortcut: word overlap, not meaning; a reworded claim can slip through."""
+    said = re.match(r'"(.+?)"', claim)
+    words = {w for w in re.findall(r"[a-z0-9]+", (said.group(1) if said else claim).lower()) if len(w) > 3}
+    step_words = set(re.findall(r"[a-z0-9]+", step.lower()))
+    return bool(words) and len(words & step_words) > len(words) / 2
 
 
 # ---- reminders ------------------------------------------------------------

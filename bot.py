@@ -134,9 +134,10 @@ async def send_note_reply(status, data: dict, note_path: Path) -> None:
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    setup = "" if ALLOWED_USER_ID else (f"Your Telegram user ID is {update.effective_user.id}\n"
+                                        "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n")
     await update.message.reply_text(
-        f"Hi! Your Telegram user ID is {update.effective_user.id}\n"
-        "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n"
+        "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
         "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
@@ -1553,6 +1554,8 @@ async def send_topic(message, name: str, context: ContextTypes.DEFAULT_TYPE) -> 
         lines += ["", "Tools: " + ", ".join(sheet["tools"])]
     if sheet["next_step"]:
         lines += ["", f"👉 Next step: {sheet['next_step']}"]
+    if sheet.get("claims"):
+        lines += ["", "⚠️ Claims to check (not verified):"] + [f"• {c}" for c in sheet["claims"]]
     lines += ["", f"From {len(sources)} note(s):"]
     lines += [f"{n}. {s['title']}  ({s['date']})" for n, s in enumerate(sources, start=1)]
     opens = [InlineKeyboardButton(f"Open {n}", callback_data=f"srch:open:{n}")
@@ -2253,9 +2256,10 @@ def focus_text(old: list[dict]) -> str:
     if not focus:
         return ""
     lines = ["", "", "🎯 Focus next week:"]
-    lines += [f"{actions.index(a) + 1}. {processor.PRIORITY_ICON[a['priority']]}"
-              f"{processor.kind_icon(a['kind'])}{a['action']}" for a in focus]
-    return "\n".join(lines + ["Tick one off: /done 3 (its number). All: /todo"])
+    lines += [f"{n}. {processor.PRIORITY_ICON[a['priority']]}"
+              f"{processor.kind_icon(a['kind'])}{a['action']} (/done {actions.index(a) + 1})"
+              for n, a in enumerate(focus, start=1)]
+    return "\n".join(lines + ["Tick one off with the /done shown next to it. All: /todo"])
 
 
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
