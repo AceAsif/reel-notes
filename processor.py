@@ -4104,13 +4104,18 @@ cheat sheet. Rules:
 - Use only facts written in these notes. Do not add outside knowledge.
 - main_ideas: 3 to 6 short bullet points. Merge points that say the same thing.
 - tools: the tools, apps, models or repos the notes name. Copy names exactly. Empty if none.
-- next_step: ONE small, concrete thing I can do today, based on these notes. It must NOT
-  act on any claim listed under UNVERIFIED CLAIMS.
+- next_step: the NUMBER of ONE item from ACTION ITEMS that is the best small thing to do today.
+  Pick only from ACTION ITEMS, never from the notes' key points. 0 if ACTION ITEMS says none.
+- top_claims: the numbers of the 5 most important items in UNVERIFIED CLAIMS, most important
+  first. Empty if none.
 - Plain, simple English. Short sentences.
-Return ONLY a JSON object: {"main_ideas": ["..."], "tools": ["..."], "next_step": "..."}
+Return ONLY a JSON object: {"main_ideas": ["..."], "tools": ["..."], "next_step": 1, "top_claims": [1]}
 
 NOTES:
 <<NOTES>>
+
+ACTION ITEMS:
+<<ACTIONS>>
 
 UNVERIFIED CLAIMS:
 <<CLAIMS>>
@@ -4118,7 +4123,9 @@ UNVERIFIED CLAIMS:
 TOPIC_SCHEMA = {"type": "object", "required": ["main_ideas", "tools", "next_step"], "properties": {
     "main_ideas": {"type": "array", "items": {"type": "string"}},
     "tools": {"type": "array", "items": {"type": "string"}},
-    "next_step": {"type": "string"}}}
+    "next_step": {"type": "integer"},
+    "top_claims": {"type": "array", "items": {"type": "integer"}}}}
+TOPIC_TOP_CLAIMS = 5
 TOPIC_MAX_NOTES = 8
 TOPIC_NOTE_CHARS = 700     # per note: 8 notes stay a small, fast prompt
 TOPIC_SECTIONS = ("Summary", "Main lesson", "Key points", "Techniques", "Phrases to use", "Resources")
@@ -4127,7 +4134,8 @@ TOPIC_SECTIONS = ("Summary", "Main lesson", "Key points", "Techniques", "Phrases
 def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
     """/topic claude: the AI merges the key points of the newest notes tagged #claude.
     Returns (status, sheet, sources). status: "ok", "no_notes" (no note has this tag, AI not
-    asked), "not_found" (AI gave nothing) or "ai_off". sheet: main_ideas, tools, next_step.
+    asked), "not_found" (AI gave nothing) or "ai_off". sheet: main_ideas, tools, next_step (one
+    open action from the notes, or ""), claims (the 5 most important) and more_claims (the rest).
     A source: path, title, date."""
     paths = notes_with_tag(tag)[:TOPIC_MAX_NOTES]
     if not paths:
@@ -4143,9 +4151,20 @@ def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
             if claim not in seen:
                 seen.add(claim)
                 claims.append(f"{claim} (note {n})")
+    # The next step comes only from the notes' own "- [ ]" lines, never from key points.
+    # An action that repeats an unverified claim is never offered.
+    steps = []
+    for a in open_actions():
+        if a["path"] in paths and a["action"] not in steps and \
+                not any(acts_on_claim(a["action"], c) for c in claims):
+            steps.append(a["action"])
+
+    def numbered(items):
+        return "\n".join(f"{n}. {t}" for n, t in enumerate(items, start=1)) or "none"
     prompt = (TOPIC_PROMPT.replace("<<TAG>>", clean_tags([tag])[0])
                           .replace("<<NOTES>>", "\n\n".join(blocks))
-                          .replace("<<CLAIMS>>", "\n".join(claims) or "none"))
+                          .replace("<<ACTIONS>>", numbered(steps))
+                          .replace("<<CLAIMS>>", numbered(claims)))
     try:
         reply = ask_ollama_json(prompt, TOPIC_SCHEMA, timeout=ASK_TIMEOUT)
     except requests.RequestException as exc:
@@ -4155,18 +4174,35 @@ def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
     def texts(key):
         items = reply.get(key) if isinstance(reply.get(key), list) else []
         return [t for t in (strip_thinking(str(i)).strip() for i in items) if t]
+
+    def number(value, size):
+        """The AI's 1-based pick as a 0-based index, or None when it is not a valid number."""
+        try:
+            n = int(value)
+        except (TypeError, ValueError):
+            return None
+        return n - 1 if 1 <= n <= size else None
+    pick = number(reply.get("next_step"), len(steps))
+    if pick is None and steps:
+        pick = 0                     # a bad pick still shows a real action: the top one in /todo order
+    order = []
+    for value in reply.get("top_claims") if isinstance(reply.get("top_claims"), list) else []:
+        i = number(value, len(claims))
+        if i is not None and i not in order:
+            order.append(i)
+    order += [i for i in range(len(claims)) if i not in order]
+    top = order[:TOPIC_TOP_CLAIMS]
     sheet = {"main_ideas": texts("main_ideas")[:6], "tools": texts("tools"),
-             "next_step": strip_thinking(str(reply.get("next_step") or "")).strip(),
-             "claims": claims}
+             "next_step": steps[pick] if pick is not None else "",
+             "claims": [claims[i] for i in top],
+             "more_claims": [c for i, c in enumerate(claims) if i not in top]}
     if not sheet["main_ideas"]:
         return "not_found", {}, []
-    if any(acts_on_claim(sheet["next_step"], c) for c in claims):
-        sheet["next_step"] = "Check the claims below before you act on them."
     return "ok", sheet, sources
 
 
 def acts_on_claim(step: str, claim: str) -> bool:
-    """True when the next step repeats most of a claim's words (the AI ignored the rule).
+    """True when an action repeats most of a claim's words, so /topic never offers it.
     shortcut: word overlap, not meaning; a reworded claim can slip through."""
     said = re.match(r'"(.+?)"', claim)
     words = {w for w in re.findall(r"[a-z0-9]+", (said.group(1) if said else claim).lower()) if len(w) > 3}

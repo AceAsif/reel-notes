@@ -1548,6 +1548,7 @@ async def send_topic(message, name: str, context: ContextTypes.DEFAULT_TYPE) -> 
         return
     # Open N reuses the /search button, so it needs the same list
     context.user_data["last_results"] = [str(s["path"]) for s in sources]
+    context.user_data["topic_more_claims"] = sheet.get("more_claims", [])
     lines = [f"📚 #{name} cheat sheet (check it, AI can be wrong):", "", "Main ideas:"]
     lines += [f"• {t}" for t in sheet["main_ideas"]]
     if sheet["tools"]:
@@ -1560,13 +1561,32 @@ async def send_topic(message, name: str, context: ContextTypes.DEFAULT_TYPE) -> 
     lines += [f"{n}. {s['title']}  ({s['date']})" for n, s in enumerate(sources, start=1)]
     opens = [InlineKeyboardButton(f"Open {n}", callback_data=f"srch:open:{n}")
              for n in range(1, len(sources) + 1)]
-    buttons = InlineKeyboardMarkup([opens[i:i + 4] for i in range(0, len(opens), 4)])
+    rows = [opens[i:i + 4] for i in range(0, len(opens), 4)]
+    if sheet.get("more_claims"):
+        rows.append([InlineKeyboardButton(f"More claims ({len(sheet['more_claims'])})",
+                                          callback_data="topicmore")])
+    buttons = InlineKeyboardMarkup(rows)
     parts = processor.split_messages(lines)
     await status.edit_text(parts[0], disable_web_page_preview=True,
                            reply_markup=buttons if len(parts) == 1 else None)
     for i, part in enumerate(parts[1:], start=2):
         await message.reply_text(part, disable_web_page_preview=True,
                                  reply_markup=buttons if i == len(parts) else None)
+
+
+async def topic_more_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Runs when you tap "More claims": sends the claims past the top 5."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    claims = context.user_data.get("topic_more_claims") or []
+    if not claims:
+        await query.message.reply_text("No more claims. Run /topic again.")
+        return
+    lines = ["⚠️ More claims to check (not verified):"] + [f"• {c}" for c in claims]
+    for part in processor.split_messages(lines):
+        await query.message.reply_text(part, disable_web_page_preview=True)
 
 
 async def topic(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2465,6 +2485,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(tag_button_pressed, pattern=r"^tag:"))
     app.add_handler(CommandHandler("topic", topic))
     app.add_handler(CallbackQueryHandler(topic_button_pressed, pattern=r"^topic:"))
+    app.add_handler(CallbackQueryHandler(topic_more_pressed, pattern=r"^topicmore$"))
     app.add_handler(CallbackQueryHandler(nudge_button_pressed, pattern=r"^nudge:"))
     app.add_handler(CallbackQueryHandler(list_button_pressed, pattern=r"^(keep|drop|oldskip):"))
     app.add_handler(CallbackQueryHandler(todo_button_pressed, pattern=r"^todo:"))
