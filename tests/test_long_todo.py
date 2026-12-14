@@ -93,6 +93,19 @@ def test_third_ignored_nudge_asks_keep_or_drop():
     assert [b.text for b in kb.inline_keyboard[0]] == ["👍 Keep", "🗑 Drop"]
 
 
+def test_keep_or_drop_is_asked_once_and_keep_counts_from_zero():
+    note(1, "🔗 Look up uv")
+    fake = FakeBot()
+    asks = lambda: sum("Keep it or drop it?" in t for t, _ in fake.sent)
+    for _ in range(5):
+        asyncio.run(bot.send_nudge(fake, 1, "hi"))
+    assert asks() == 1                                    # 4th and 5th nudge: no second question
+    processor.keep_nudge(processor.action_id(processor.open_actions()[0]))
+    for _ in range(3):
+        asyncio.run(bot.send_nudge(fake, 1, "hi"))
+    assert asks() == 2                                    # after Keep: asked again 3 nudges later
+
+
 def test_a_nudge_that_was_not_sent_is_not_counted():
     note(1, "🔗 Look up uv")
     with pytest.raises(bot.NetworkError):
