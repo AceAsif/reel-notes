@@ -140,7 +140,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
         "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
-        "Tags: /tags  /tag python  /renametag old new  /retag\n"
+        "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /fixname cloud code -> Claude Code  "
         "/health  /update  /weekly (the Sunday review now)  /help\n\n"
@@ -1491,12 +1491,12 @@ def tag_results_text(name: str, context: ContextTypes.DEFAULT_TYPE) -> str:
     return "\n".join(lines)[:4000]
 
 
-def tag_buttons(limit: int = 12, per_row: int = 3) -> InlineKeyboardMarkup | None:
+def tag_buttons(limit: int = 12, per_row: int = 3, prefix: str = "tag") -> InlineKeyboardMarkup | None:
     """Buttons for your most-used tags, e.g. [#github (7)] [#claude (2)] ..."""
     top = processor.all_tags()[:limit]
     if not top:
         return None
-    buttons = [InlineKeyboardButton(f"#{t} ({n})", callback_data=f"tag:{t}"[:64])
+    buttons = [InlineKeyboardButton(f"#{t} ({n})", callback_data=f"{prefix}:{t}"[:64])
                for t, n in top]
     rows = [buttons[i:i + per_row] for i in range(0, len(buttons), per_row)]
     return InlineKeyboardMarkup(rows)
@@ -1527,6 +1527,69 @@ async def tag_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
     name = query.data.split(":", 1)[1]
     await query.message.reply_text(tag_results_text(name, context))
+
+
+async def send_topic(message, name: str, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """The /topic cheat sheet for one tag, with its source notes and Open buttons."""
+    name = name.lstrip("#").lower()
+    status = await message.reply_text(f"📚 Merging your #{name} notes...")
+    try:
+        result, sheet, sources = await asyncio.to_thread(processor.topic_sheet, name)
+    except Exception as exc:
+        await status.edit_text(f"❌ Something went wrong: {exc}")
+        return
+    if result == "no_notes":
+        await status.edit_text(f"🏷 No notes tagged #{name}.\n"
+                               "Type /topic on its own to pick a tag, or see all tags with /tags")
+        return
+    if result != "ok":
+        await status.edit_text(ASK_MESSAGES.get(result, ASK_MESSAGES["not_found"]))
+        return
+    # Open N reuses the /search button, so it needs the same list
+    context.user_data["last_results"] = [str(s["path"]) for s in sources]
+    lines = [f"📚 #{name} cheat sheet (check it, AI can be wrong):", "", "Main ideas:"]
+    lines += [f"• {t}" for t in sheet["main_ideas"]]
+    if sheet["tools"]:
+        lines += ["", "Tools: " + ", ".join(sheet["tools"])]
+    if sheet["next_step"]:
+        lines += ["", f"👉 Next step: {sheet['next_step']}"]
+    lines += ["", f"From {len(sources)} note(s):"]
+    lines += [f"{n}. {s['title']}  ({s['date']})" for n, s in enumerate(sources, start=1)]
+    opens = [InlineKeyboardButton(f"Open {n}", callback_data=f"srch:open:{n}")
+             for n in range(1, len(sources) + 1)]
+    buttons = InlineKeyboardMarkup([opens[i:i + 4] for i in range(0, len(opens), 4)])
+    parts = processor.split_messages(lines)
+    await status.edit_text(parts[0], disable_web_page_preview=True,
+                           reply_markup=buttons if len(parts) == 1 else None)
+    for i, part in enumerate(parts[1:], start=2):
+        await message.reply_text(part, disable_web_page_preview=True,
+                                 reply_markup=buttons if i == len(parts) else None)
+
+
+async def topic(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/topic claude merges your #claude notes into one page; /topic alone shows tag buttons."""
+    if not is_allowed(update):
+        return
+    name = " ".join(context.args or []).strip()
+    if name:
+        await send_topic(update.message, name, context)
+        return
+    keyboard = tag_buttons(prefix="topic")
+    if keyboard is None:
+        await update.message.reply_text(
+            "No tags yet. New reels get tags automatically; use /retag for older notes.")
+        return
+    await update.message.reply_text(
+        "📚 Pick a tag for a cheat sheet (or type /topic claude):", reply_markup=keyboard)
+
+
+async def topic_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Runs when you tap a /topic tag button."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    await send_topic(query.message, query.data.split(":", 1)[1], context)
 
 
 async def renametag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2396,6 +2459,8 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("notes", notes_list))
     app.add_handler(CommandHandler("tag", tag))
     app.add_handler(CallbackQueryHandler(tag_button_pressed, pattern=r"^tag:"))
+    app.add_handler(CommandHandler("topic", topic))
+    app.add_handler(CallbackQueryHandler(topic_button_pressed, pattern=r"^topic:"))
     app.add_handler(CallbackQueryHandler(nudge_button_pressed, pattern=r"^nudge:"))
     app.add_handler(CallbackQueryHandler(list_button_pressed, pattern=r"^(keep|drop|oldskip):"))
     app.add_handler(CallbackQueryHandler(todo_button_pressed, pattern=r"^todo:"))

@@ -80,6 +80,7 @@ def first_matching_handler(text):
     ("/newchat", "newchat"),
     ("/month", "month"),                       # added after the chat handler, still found
     ("/weekly", "weekly"),
+    ("/topic claude", "topic"),
     ("/help", "start"),
     ("/nosuchthing", "unknown_command"),
     ("/nosuchthing@test_reel_bot", "unknown_command"),

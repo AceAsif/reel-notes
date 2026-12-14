@@ -4076,6 +4076,61 @@ def answer_question(question: str, max_notes: int = ASK_MAX_NOTES) -> tuple[str,
     return "ok", groups
 
 
+# ---- /topic: one cheat sheet from all notes with one tag ---------------------
+
+TOPIC_PROMPT = """Below are my own notes on one topic: #<<TAG>>. Merge them into one short
+cheat sheet. Rules:
+- Use only facts written in these notes. Do not add outside knowledge.
+- main_ideas: 3 to 6 short bullet points. Merge points that say the same thing.
+- tools: the tools, apps, models or repos the notes name. Copy names exactly. Empty if none.
+- next_step: ONE small, concrete thing I can do today, based on these notes.
+- Plain, simple English. Short sentences.
+Return ONLY a JSON object: {"main_ideas": ["..."], "tools": ["..."], "next_step": "..."}
+
+NOTES:
+<<NOTES>>
+"""
+TOPIC_SCHEMA = {"type": "object", "required": ["main_ideas", "tools", "next_step"], "properties": {
+    "main_ideas": {"type": "array", "items": {"type": "string"}},
+    "tools": {"type": "array", "items": {"type": "string"}},
+    "next_step": {"type": "string"}}}
+TOPIC_MAX_NOTES = 8
+TOPIC_NOTE_CHARS = 700     # per note: 8 notes stay a small, fast prompt
+TOPIC_SECTIONS = ("Summary", "Main lesson", "Key points", "Techniques", "Phrases to use", "Resources")
+
+
+def topic_sheet(tag: str) -> tuple[str, dict, list[dict]]:
+    """/topic claude: the AI merges the key points of the newest notes tagged #claude.
+    Returns (status, sheet, sources). status: "ok", "no_notes" (no note has this tag, AI not
+    asked), "not_found" (AI gave nothing) or "ai_off". sheet: main_ideas, tools, next_step.
+    A source: path, title, date."""
+    paths = notes_with_tag(tag)[:TOPIC_MAX_NOTES]
+    if not paths:
+        return "no_notes", {}, []
+    sources, blocks = [], []
+    for n, path in enumerate(paths, start=1):
+        s = note_sections(path)
+        body = "\n".join(line for key in TOPIC_SECTIONS for line in s.get(key, []))
+        blocks.append(f"[Note {n}] {s['title']}\n{body[:TOPIC_NOTE_CHARS]}")
+        sources.append({"path": path, "title": s["title"], "date": path.name[:10]})
+    prompt = (TOPIC_PROMPT.replace("<<TAG>>", clean_tags([tag])[0])
+                          .replace("<<NOTES>>", "\n\n".join(blocks)))
+    try:
+        reply = ask_ollama_json(prompt, TOPIC_SCHEMA, timeout=ASK_TIMEOUT)
+    except requests.RequestException as exc:
+        _log_notes(f"/topic: AI failed: {exc!r}")
+        return "ai_off", {}, []
+
+    def texts(key):
+        items = reply.get(key) if isinstance(reply.get(key), list) else []
+        return [t for t in (strip_thinking(str(i)).strip() for i in items) if t]
+    sheet = {"main_ideas": texts("main_ideas")[:6], "tools": texts("tools"),
+             "next_step": strip_thinking(str(reply.get("next_step") or "")).strip()}
+    if not sheet["main_ideas"]:
+        return "not_found", {}, []
+    return "ok", sheet, sources
+
+
 # ---- reminders ------------------------------------------------------------
 
 REMINDERS_FILE = Path(os.getenv("REMINDERS_FILE", "reminders.json"))

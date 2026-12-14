@@ -19,6 +19,7 @@ tags - List all tags
 tools - List tools from your notes (/tools all for everything)
 dupes - Videos saved more than once (deletes nothing)
 tag - Notes with a tag, e.g. /tag python
+topic - One cheat sheet for a tag, e.g. /topic claude
 renametag - Rename a tag, e.g. /renametag claudie claude
 retag - Add tags to older notes
 start - Show help and your user ID

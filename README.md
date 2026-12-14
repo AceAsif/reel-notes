@@ -62,6 +62,7 @@ Reel video ───────────────────────
 | `/tools` | Lists the tools, models and repos in your notes: name, link (or "No repo found") and how many notes mention it. `/tools all` also shows courses, companies, languages and channels, with their type. The list is cleaned with `tool_catalog.json` (aliases, official links, a stoplist); saved notes are not changed |
 | `/dupes` | Lists videos that already have more than one note, with file names and dates. Nothing is deleted |
 | `/tag python` | Shows notes tagged `#python`. `/tag ai` also matches `#ai-tools` |
+| `/topic claude` | A cheat sheet for one tag: the local AI merges the key points of your 8 newest `#claude` notes into one short page (main ideas, tools, one next step), with the source notes and Open buttons under it. `/topic` alone shows tag buttons |
 | `/tag` | On its own: shows buttons for your 12 most-used tags; tap one to see its notes |
 | `/retag` | Adds tags to older notes saved before tags existed. A copy of each changed note goes to `backup/` in the notes folder first |
 | `/renametag claudie claude` | Renames a tag in every note (merges it if the new tag is already used). A copy of each changed note goes to `backup/` in the notes folder first |

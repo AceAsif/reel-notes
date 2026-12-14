@@ -1,3 +1,15 @@
+# Progress - /topic cheat sheet
+Branch: topic-cheat-sheet (from main, after #91). Status: done, PR open, not merged.
+
+## Done
+- `/topic claude`: the local AI merges the Summary, Key points and Resources of the 8 newest
+  `#claude` notes into one page: main ideas, tools, one next step. Source notes are listed under it
+  with Open buttons, like `/ask`. The transcript is not sent.
+- `/topic` alone shows tag buttons, like `/tag`. A tag with no notes gets a short reply and the AI is
+  not asked. AI off or empty answer reuses the `/ask` messages.
+- README, `/start` text, `botfather-commands.txt` and HANDOVER #8 updated.
+- Tests: 11 new in `tests/test_topic.py`, 1 routing case in `tests/test_bot.py`.
+
 # Progress - /weekly, no repeats in /month, reply to unknown commands
 Branch: weekly-command-month-unknown (from main, after #90). Status: done, PR open, not merged.
 
