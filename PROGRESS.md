@@ -3,12 +3,15 @@ Branch: audit-fixes-a (from main, after #97). Status: in progress.
 
 ## Done
 - #1 Nudge link: only a Resources line whose tool name is in the action. Else the reel link.
+- #2 Nudge repeat: the job is marked sent before sending. A bug is logged, not raised.
 
 ## Next step
-- #2 Nudge repeat: mark the job sent before sending, log errors.
+- #4 Skip a note that vanished mid-read.
 
 ## Decisions
 - Issues 3, 6, 7 left for a later PR (owner's choice).
+- #2: a network error still un-marks the job so it is sent at the next check (an existing
+  test pins this; losing a reminder when offline is worse than one repeat).
 
 # Progress - Pick 3 for this week
 Branch: pick-3-this-week (from main, after #96). Status: done, PR open, not merged.

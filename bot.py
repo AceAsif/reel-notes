@@ -2454,12 +2454,18 @@ async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
         if not processor.notes_ready():          # Google Drive not started yet: try again later
             due = [(kind, slot) for kind, slot in due if kind == "ytdlp"]
         for kind, slot in due:
+            old = sent.get(kind)
+            sent[kind] = slot                    # marked first: a bug must not resend it every 5 minutes
+            processor.save_sent_jobs(sent)
             try:
                 await JOB_SENDERS[kind](context)
             except (NetworkError, TimedOut):
-                return                           # no internet yet: the next check sends it
-            sent[kind] = slot
-            processor.save_sent_jobs(sent)
+                sent[kind] = old                 # no internet yet: the next check sends it
+                processor.save_sent_jobs(sent)
+                return
+            except Exception as err:
+                print(f"scheduled {kind} failed: {err!r}")
+                traceback.print_exception(err)
 
 
 def usage_name(text: str) -> str:

@@ -501,6 +501,17 @@ def test_missed_nudge_is_sent_once(tmp_path, monkeypatch):
     assert calls == ["nudge"]
 
 
+def test_failing_nudge_is_marked_sent_and_not_repeated(tmp_path, monkeypatch):
+    calls = catch_up_setup(tmp_path, monkeypatch, {"nudge": "2000-01-01"})
+    async def broken(context):
+        calls.append("nudge")
+        raise ValueError("bug after the first message")
+    monkeypatch.setitem(bot.JOB_SENDERS, "nudge", broken)
+    asyncio.run(bot.run_due_jobs(None))                  # logged, not raised
+    asyncio.run(bot.run_due_jobs(None))
+    assert calls == ["nudge"] and bot.processor.load_sent_jobs()["nudge"] != "2000-01-01"
+
+
 def test_first_run_sends_nothing(tmp_path, monkeypatch):
     calls = catch_up_setup(tmp_path, monkeypatch, {})
     asyncio.run(bot.run_due_jobs(None))
