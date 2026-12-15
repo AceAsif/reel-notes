@@ -1,3 +1,17 @@
+# Progress - Pick 3 for this week
+Branch: pick-3-this-week (from main, after #96). Status: done, PR open, not merged.
+
+## Done
+- New `/week`: the top 8 open actions as buttons (highest priority first). Tap up to 3,
+  tap again to remove. Picks are saved in the state file, so they survive a restart.
+- The Sunday review (and `/weekly`) sends the same pick buttons after the review.
+  The scheduled Sunday review clears last week's picks first.
+- Daily nudge and "Another one" use only open picks. When all picks are done or dropped,
+  the nudge goes back to normal and the brief says "Pick 3 more: /week".
+- `/todo` page 1 shows a "⭐ THIS WEEK" block with the picks and their usual /done numbers.
+- Help text, README and BotFather list updated.
+- Tests: 8 new in `tests/test_week_picks.py` (1040 passed). Chat simulator: 25/25 PASS.
+
 # Progress - fix 'charmap' error on reels with emoji or non-English text
 Branch: fix-charmap-utf8 (from main, after #95). Status: done, PR open, not merged.
 

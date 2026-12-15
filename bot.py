@@ -140,7 +140,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /stats\n"
+        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -677,6 +677,11 @@ def todo_page(page: int = 1, level: str | None = None,
              f"🔥 {counts['high']} high · ▫️ {counts['normal']} normal · 🔽 {counts['low']} low",
              " · ".join(f"{processor.KIND_ICON[k]} {kinds[k]} {processor.KIND_LABEL[k].lower()}"
                         for k in processor.KIND_ICON)]
+    picks = set(processor.week_picks())
+    picked = [(n, a) for n, a in all_actions if processor.action_id(a) in picks]
+    if picked and page == 1 and not level and not kind:
+        lines += ["", "━━ ⭐ THIS WEEK ━━"]
+        lines += [f"{n}. ☐ {processor.kind_icon(a['kind'])}{a['action']}" for n, a in picked]
     current_priority, current_title = None, None
     for n, a in shown:
         if group(a) != current_priority:        # due-soon / priority section
@@ -1833,6 +1838,8 @@ async def daily_nudge(context: ContextTypes.DEFAULT_TYPE) -> None:
                               "🎯 Today's one action:" if late else "☀️ Good morning! Today's one action:")
     if action:
         text, buttons = brief_extra(processor.action_id(action))
+        if processor.week_picks() and not processor.picked_actions():
+            text = (text + "\n\n🎉 Your picks for this week are all done. Pick 3 more: /week").strip()
         if text:
             await context.bot.send_message(context.job.chat_id, text, reply_markup=buttons)
 
@@ -2294,7 +2301,52 @@ def focus_text(old: list[dict]) -> str:
 
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = context.job.chat_id
+    await asyncio.to_thread(processor.reset_picks)          # Sunday: a new week, new picks
     await send_weekly_review(context.bot, chat_id, context.application.user_data[chat_id])
+
+
+def week_picker() -> tuple[str, InlineKeyboardMarkup | None]:
+    """'Pick 3 for this week': one button per top action, ✅ on the ones you picked."""
+    if not processor.notes_ready():
+        return processor.notes_missing_text(), None
+    choices = processor.pick_choices()
+    if not choices:
+        return "🎉 No open actions to pick from.", None
+    picks = set(processor.week_picks())
+    rows = [[InlineKeyboardButton(
+        f"{'✅' if processor.action_id(a) in picks else '☐'} {a['action'][:50]}",
+        callback_data=f"week:{processor.action_id(a)}")] for a in choices]
+    chosen = sum(processor.action_id(a) in picks for a in choices)
+    return (f"⭐ Pick {processor.PICKS_MAX} for this week ({chosen}/{processor.PICKS_MAX} picked).\n"
+            "Tap to pick, tap again to remove. The daily nudge uses only your picks.",
+            InlineKeyboardMarkup(rows))
+
+
+async def week(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/week = pick (or change) your 3 actions for this week."""
+    if is_allowed(update):
+        text, keyboard = week_picker()
+        await update.message.reply_text(text, reply_markup=keyboard)
+
+
+async def week_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A tap on a pick button: tick it, or untick it."""
+    query = update.callback_query
+    if not is_allowed(update):
+        await query.answer()
+        return
+    aid = query.data.split(":", 1)[1]
+    if processor.find_action(aid) is None:
+        await query.answer("This action is already done or skipped.")
+    elif await asyncio.to_thread(processor.toggle_pick, aid) is None:
+        await query.answer(f"You already have {processor.PICKS_MAX}. Tap one to remove it first.",
+                           show_alert=True)
+        return
+    else:
+        await query.answer()
+    text, keyboard = week_picker()
+    with contextlib.suppress(Exception):           # nothing changed: Telegram refuses the edit
+        await query.edit_message_text(text, reply_markup=keyboard)
 
 
 async def weekly(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2315,6 +2367,9 @@ async def send_weekly_review(bot, chat_id: int, user_data: dict) -> None:
               + "\n".join(["", *old_lines]) + cleanup_hint() + health_part)
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
     await bot.send_message(chat_id=chat_id, text=review[:4000], reply_markup=buttons)
+    text, keyboard = week_picker()
+    if keyboard:
+        await bot.send_message(chat_id=chat_id, text=text, reply_markup=keyboard)
 
 
 # ---- scheduled messages, with catch-up ------------------------------------------
@@ -2468,6 +2523,8 @@ def build_app() -> Application:
                     group=-2)                   # runs first; never stops the real handler
     app.add_handler(CommandHandler(["start", "help"], start))
     app.add_handler(CommandHandler("weekly", weekly))
+    app.add_handler(CommandHandler("week", week))
+    app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))
