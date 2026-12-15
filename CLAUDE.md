@@ -16,6 +16,7 @@ Follow these on every task. The owner does not repeat them in prompts.
 7. Finish with `gh pr create`. The task is not done until the PR exists.
 8. Never restart the bot. The owner does that from the tray.
 9. End with a short summary and a suggested merge title.
+10. Use the `checkpoint-and-report` and `ponytail` skills for all work in this folder.
 
 ## How to work
 
