@@ -3954,7 +3954,7 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
         i = ids.index(after) + 1 if after in ids else 0
         return actions[i % len(actions)]
     today = today or date.today()
-    due_now = [a for a in actions if a["due"] and a["due"] <= today]
+    due_now = [a for a in picks + open_actions() if a["due"] and a["due"] <= today]   # picks first
     if due_now:                     # overdue / due today beats everything
         return due_now[0]
     if picks:                       # you chose these 3: rotate through all of them

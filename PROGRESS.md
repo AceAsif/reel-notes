@@ -5,9 +5,10 @@ Branch: audit-fixes-a (from main, after #97). Status: in progress.
 - #1 Nudge link: only a Resources line whose tool name is in the action. Else the reel link.
 - #2 Nudge repeat: the job is marked sent before sending. A bug is logged, not raised.
 - #4 open_actions skips a note that was moved or deleted mid-read.
+- #5 pick_nudge looks for overdue actions in picks and all open actions (picks first).
 
 ## Next step
-- #5 Overdue actions that are not picks still get nudged.
+- #8 Tray: one lock around start and stop.
 
 ## Decisions
 - Issues 3, 6, 7 left for a later PR (owner's choice).
