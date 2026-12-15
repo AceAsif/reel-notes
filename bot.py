@@ -5,6 +5,7 @@ import datetime
 import functools
 import os
 import re
+import sys
 import tempfile
 import time
 import traceback
@@ -211,6 +212,7 @@ async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
                     processor.process_videos, [video_path],
                     link.group(0) if link else "", msg.caption or "")
     except Exception as exc:  # show the error so you can fix it
+        traceback.print_exc()        # the full error goes to the bot log
         await status.edit_text(f"❌ Something went wrong: {exc}")
         return
 
@@ -480,6 +482,7 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
         await status.edit_text(str(exc))
         return None
     except Exception as exc:
+        traceback.print_exc()        # the full error goes to the bot log
         await status.edit_text(
             f"❌ Something went wrong: {exc}\n\n"
             "If it's a login/cookies error, see COOKIES_FILE in .env, "
@@ -2581,7 +2584,16 @@ async def resume_pending_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
         context.application.create_task(note_from_link(status, job["url"], job=job))
 
 
+def utf8_console() -> None:
+    """Print as UTF-8. On Windows, output sent to the log file is cp1252, so a reel title with
+    an emoji or non-English letters made print() fail with a 'charmap' error."""
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, ValueError):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> None:
+    utf8_console()
     app = build_app()
     print("Bot is running. Press Ctrl+C to stop.")
     app.run_polling()
