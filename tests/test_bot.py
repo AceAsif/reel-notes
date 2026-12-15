@@ -685,7 +685,7 @@ def two_notes(tmp_path, monkeypatch):
     base = {"category": "tech", "summary": "About memory", "resources": [], "tags": [], "claims": [],
             "quote": "", "lesson": "", "habit": ""}
     bot.processor.save_note({**base, "title": "Memory tools", "key_points": ["Stored as Markdown", "Works offline"],
-                             "resources": [{"name": "Repo", "link": "https://github.com/a/mem"}],
+                             "resources": [{"name": "Mem", "link": "https://github.com/a/mem"}],
                              "action_items": [{"text": "Ask Claude to set up memory", "priority": "high",
                                                "kind": "ai"}]}, "t", "s", "https://x/1")
     return bot.processor.open_actions()[0]

@@ -1,3 +1,15 @@
+# Progress - audit fixes A (docs/AUDIT_2026-12-15.md #1, #2, #4, #5, #8, #9)
+Branch: audit-fixes-a (from main, after #97). Status: in progress.
+
+## Done
+- #1 Nudge link: only a Resources line whose tool name is in the action. Else the reel link.
+
+## Next step
+- #2 Nudge repeat: mark the job sent before sending, log errors.
+
+## Decisions
+- Issues 3, 6, 7 left for a later PR (owner's choice).
+
 # Progress - Pick 3 for this week
 Branch: pick-3-this-week (from main, after #96). Status: done, PR open, not merged.
 

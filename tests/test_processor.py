@@ -1119,12 +1119,21 @@ def test_undo_cleanup_leaves_ticked_actions_alone(notes):
 # ---- nudge details, "save one, do one", prompt for one action ------------------------------
 
 def test_action_details_prefers_a_real_link_and_two_points(notes):
-    path = make_note(actions=["Install the tool"], key_points=["First point", "Second point", "Third"],
-                     resources=[{"name": "Search", "link": "https://www.google.com/search?q=x"},
-                                {"name": "Repo", "link": "https://github.com/a/b."}])
+    path = make_note(actions=["Install Foobar"], key_points=["First point", "Second point", "Third"],
+                     resources=[{"name": "Foobar docs", "link": "https://www.google.com/search?q=x"},
+                                {"name": "Foobar", "link": "https://github.com/a/b."}])
     d = p.action_details(p.open_actions()[0])
     assert d["link"] == "https://github.com/a/b" and d["is_reel"] is False     # no trailing dot
     assert d["points"] == ["First point", "Second point"]
+
+
+def test_action_details_skips_another_tools_link(notes):
+    make_note(actions=["Find the Claude Code GitHub repo and read its README"],
+              source="https://www.instagram.com/reel/abc/",
+              resources=[{"name": "Higgsfield", "link": "https://github.com/higgsfield-ai/higgsfield"},
+                         {"name": "Claude Code", "link": "https://github.com/search?q=claude+code"}])
+    d = p.action_details(p.open_actions()[0])
+    assert d["link"] == "https://www.instagram.com/reel/abc/" and d["is_reel"] is True
 
 
 def test_action_details_falls_back_to_the_reel_link(notes):

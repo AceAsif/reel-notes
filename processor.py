@@ -3825,9 +3825,13 @@ URL_RE = re.compile(r"https?://[^\s)>\]]+")
 def action_details(action: dict) -> dict:
     """The main link and two key points of the action's note, for the nudge.
     {'link': url or '', 'is_reel': True if the link is the saved reel, 'points': [...]}.
-    A real link from Resources is preferred over a Google search link."""
+    A real link from a Resources line whose name is in the action is preferred over a
+    Google search link. No fitting line: the saved reel (another tool's link is wrong)."""
     s = note_sections(action["path"])
-    urls = [u.rstrip(".,;:!?") for line in s.get("Resources", []) for u in URL_RE.findall(line)]
+    want = squash(action["action"])
+    lines = [line for line in s.get("Resources", []) if (m := TOOL_LINE_RE.match(line))
+             and any(w in want for w in main_words(m.group(1)))]
+    urls = [u.rstrip(".,;:!?") for line in lines for u in URL_RE.findall(line)]
     real = [u for u in urls if "/search?" not in u]
     link, is_reel = (real[0], False) if real else (s.get("source", "").strip(), True)
     if not link.startswith("http"):
