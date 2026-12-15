@@ -6,9 +6,10 @@ Branch: audit-fixes-a (from main, after #97). Status: in progress.
 - #2 Nudge repeat: the job is marked sent before sending. A bug is logged, not raised.
 - #4 open_actions skips a note that was moved or deleted mid-read.
 - #5 pick_nudge looks for overdue actions in picks and all open actions (picks first).
+- #8 tray.py: one lock around start/stop in watch, restart, toggle and quit.
 
 ## Next step
-- #8 Tray: one lock around start and stop.
+- #9 Catch only BadRequest at bot.py ~768 and ~2235.
 
 ## Decisions
 - Issues 3, 6, 7 left for a later PR (owner's choice).
