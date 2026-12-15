@@ -7,9 +7,10 @@ Branch: audit-fixes-a (from main, after #97). Status: in progress.
 - #4 open_actions skips a note that was moved or deleted mid-read.
 - #5 pick_nudge looks for overdue actions in picks and all open actions (picks first).
 - #8 tray.py: one lock around start/stop in watch, restart, toggle and quit.
+- #9 bot.py: the two silent handlers catch only BadRequest; other bad requests are logged.
 
 ## Next step
-- #9 Catch only BadRequest at bot.py ~768 and ~2235.
+- Commit the audit doc, add the skills line to CLAUDE.md, run the chat simulator, open the PR.
 
 ## Decisions
 - Issues 3, 6, 7 left for a later PR (owner's choice).
