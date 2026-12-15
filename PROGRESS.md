@@ -1,3 +1,14 @@
+# Progress - fix 'charmap' error on reels with emoji or non-English text
+Branch: fix-charmap-utf8 (from main, after #95). Status: done, PR open, not merged.
+
+## Done
+- Cause: the tray sends the bot's output to the log file. On Windows that output is cp1252,
+  so print() of a reel title with emoji or non-English letters failed with a 'charmap' error.
+- `bot.main()` now sets stdout and stderr to UTF-8 (errors="replace") at start-up.
+- A failed reel or video now writes the full traceback to the bot log.
+- The last file write and subprocess call without an encoding now use UTF-8.
+- Tests: 3 new in `tests/test_utf8.py` (1032 passed).
+
 # Progress - /topic claims: bait line, ranking, More claims per tag; Keep or drop once
 Branch: topic-claims-bait-keep-drop (from main, after #94). Status: done, PR open, not merged.
 

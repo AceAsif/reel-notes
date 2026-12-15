@@ -5210,7 +5210,8 @@ def update_ytdlp() -> tuple[str, str, str]:
     try:
         r = subprocess.run([sys.executable, "-m", "pip", "install", "-U", "--quiet",
                             "--disable-pip-version-check", "yt-dlp"],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=300)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return old, old, str(exc)
     err = "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:]
@@ -5251,7 +5252,7 @@ def health_checks() -> list[tuple[bool, str, str]]:
         count = len(list(note_paths(NOTES_DIR)))
         try:
             probe = NOTES_DIR / ".health_check"
-            probe.write_text("ok")
+            probe.write_text("ok", encoding="utf-8")
             probe.unlink()
             checks.append((True, "Notes folder", f"{count} notes"))
         except OSError:
