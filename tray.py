@@ -129,15 +129,15 @@ class BotRunner:
                 if died:
                     log(f"Bot stopped unexpectedly, restarting in {RESTART_DELAY}s")
                     self.proc = None
-                    self.set_state("stopped")
-            if died:
-                time.sleep(RESTART_DELAY)       # not under the lock: the menu stays usable
+            if died:                            # icon and sleep outside the lock: the menu stays usable
+                self.set_state("stopped")
+                time.sleep(RESTART_DELAY)
             with self.lock:
                 start = self.should_run and not self.is_running()
                 if start:
-                    self.set_state("starting")
                     self.start_bot()
             if start:
+                self.set_state("starting")
                 time.sleep(5)
             if self.is_running():
                 self.set_state("running")

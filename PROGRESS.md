@@ -1,5 +1,5 @@
 # Progress - audit fixes A (docs/AUDIT_2026-12-15.md #1, #2, #4, #5, #8, #9)
-Branch: audit-fixes-a (from main, after #97). Status: in progress.
+Branch: audit-fixes-a (from main, after #97). Status: done, PR open, not merged.
 
 ## Done
 - #1 Nudge link: only a Resources line whose tool name is in the action. Else the reel link.
@@ -7,10 +7,13 @@ Branch: audit-fixes-a (from main, after #97). Status: in progress.
 - #4 open_actions skips a note that was moved or deleted mid-read.
 - #5 pick_nudge looks for overdue actions in picks and all open actions (picks first).
 - #8 tray.py: one lock around start/stop in watch, restart, toggle and quit.
+  The icon update and the sleeps stay outside the lock.
 - #9 bot.py: the two silent handlers catch only BadRequest; other bad requests are logged.
+- Audit doc committed. CLAUDE.md rule 10: use checkpoint-and-report and ponytail.
+- Tests: 1046 passed (5 new). Chat simulator: 25/25 PASS.
 
 ## Next step
-- Commit the audit doc, add the skills line to CLAUDE.md, run the chat simulator, open the PR.
+- Issues 3, 6 and 7 from the audit, in a later PR.
 
 ## Decisions
 - Issues 3, 6, 7 left for a later PR (owner's choice).
