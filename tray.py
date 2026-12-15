@@ -74,6 +74,7 @@ class BotRunner:
         self.state = "starting"
         self.started_at: datetime.datetime | None = None
         self.icon: pystray.Icon | None = None
+        self.lock = threading.Lock()    # menu and watch thread must not start two bots
 
     # ---- bot process -------------------------------------------------
     def is_running(self) -> bool:
@@ -123,16 +124,20 @@ class BotRunner:
         """Background loop: start after delay, restart after crashes, update icon."""
         time.sleep(STARTUP_DELAY)
         while True:
-            if self.should_run and not self.is_running():
-                if self.proc is not None:  # it was running and died
+            with self.lock:
+                died = self.should_run and not self.is_running() and self.proc is not None
+                if died:
                     log(f"Bot stopped unexpectedly, restarting in {RESTART_DELAY}s")
                     self.proc = None
-                    self.set_state("stopped")
-                    time.sleep(RESTART_DELAY)
-                    if not self.should_run:
-                        continue
+            if died:                            # icon and sleep outside the lock: the menu stays usable
+                self.set_state("stopped")
+                time.sleep(RESTART_DELAY)
+            with self.lock:
+                start = self.should_run and not self.is_running()
+                if start:
+                    self.start_bot()
+            if start:
                 self.set_state("starting")
-                self.start_bot()
                 time.sleep(5)
             if self.is_running():
                 self.set_state("running")
@@ -153,24 +158,27 @@ class BotRunner:
         os.startfile(LOG)
 
     def restart(self, *_):
-        self.stop_bot()
-        self.should_run = True
-        self.set_state("starting")
-        self.start_bot()
-
-    def toggle(self, *_):
-        if self.should_run:
-            self.should_run = False
+        with self.lock:
             self.stop_bot()
-            self.set_state("stopped")
-        else:
             self.should_run = True
             self.set_state("starting")
             self.start_bot()
 
+    def toggle(self, *_):
+        with self.lock:
+            if self.should_run:
+                self.should_run = False
+                self.stop_bot()
+                self.set_state("stopped")
+            else:
+                self.should_run = True
+                self.set_state("starting")
+                self.start_bot()
+
     def quit(self, icon, *_):
-        self.should_run = False
-        self.stop_bot()
+        with self.lock:
+            self.should_run = False
+            self.stop_bot()
         log("Tray app closed")
         icon.stop()
 

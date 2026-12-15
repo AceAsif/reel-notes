@@ -501,6 +501,17 @@ def test_missed_nudge_is_sent_once(tmp_path, monkeypatch):
     assert calls == ["nudge"]
 
 
+def test_failing_nudge_is_marked_sent_and_not_repeated(tmp_path, monkeypatch):
+    calls = catch_up_setup(tmp_path, monkeypatch, {"nudge": "2000-01-01"})
+    async def broken(context):
+        calls.append("nudge")
+        raise ValueError("bug after the first message")
+    monkeypatch.setitem(bot.JOB_SENDERS, "nudge", broken)
+    asyncio.run(bot.run_due_jobs(None))                  # logged, not raised
+    asyncio.run(bot.run_due_jobs(None))
+    assert calls == ["nudge"] and bot.processor.load_sent_jobs()["nudge"] != "2000-01-01"
+
+
 def test_first_run_sends_nothing(tmp_path, monkeypatch):
     calls = catch_up_setup(tmp_path, monkeypatch, {})
     asyncio.run(bot.run_due_jobs(None))
@@ -643,6 +654,25 @@ def test_cleanup_button_after_a_restart_skips_nothing(tmp_path, monkeypatch):
     assert "This list is old" in replies[0] and len(bot.processor.open_actions()) == 3
 
 
+def test_cleanup_button_hides_only_telegram_bad_requests(tmp_path, monkeypatch, capsys):
+    cleanup_setup(tmp_path, monkeypatch)
+    def press(err):
+        async def answer(): pass
+        async def edit_message_reply_markup(reply_markup=None): raise err
+        async def reply_text(t): pass
+        query = types.SimpleNamespace(data="cleanup:no", answer=answer,
+                                      edit_message_reply_markup=edit_message_reply_markup,
+                                      message=types.SimpleNamespace(reply_text=reply_text))
+        upd = types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1))
+        asyncio.run(bot.cleanup_button_pressed(upd, types.SimpleNamespace(user_data={})))
+    press(bot.BadRequest("Message is not modified"))
+    assert "refused" not in capsys.readouterr().out             # the normal case stays quiet
+    press(bot.BadRequest("Message is too long"))
+    assert "Telegram refused an edit: Message is too long" in capsys.readouterr().out
+    with pytest.raises(ValueError):                              # a real bug is not hidden
+        press(ValueError("bug"))
+
+
 def test_cleanup_cancel_changes_nothing(tmp_path, monkeypatch):
     cleanup_setup(tmp_path, monkeypatch)
     replies, _ = press_cleanup("cleanup:no")
@@ -685,7 +715,7 @@ def two_notes(tmp_path, monkeypatch):
     base = {"category": "tech", "summary": "About memory", "resources": [], "tags": [], "claims": [],
             "quote": "", "lesson": "", "habit": ""}
     bot.processor.save_note({**base, "title": "Memory tools", "key_points": ["Stored as Markdown", "Works offline"],
-                             "resources": [{"name": "Repo", "link": "https://github.com/a/mem"}],
+                             "resources": [{"name": "Mem", "link": "https://github.com/a/mem"}],
                              "action_items": [{"text": "Ask Claude to set up memory", "priority": "high",
                                                "kind": "ai"}]}, "t", "s", "https://x/1")
     return bot.processor.open_actions()[0]

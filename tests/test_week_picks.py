@@ -78,6 +78,13 @@ def test_nudge_uses_only_picks_and_falls_back_when_all_done():
     assert processor.pick_nudge()["action"].startswith("High")
 
 
+def test_overdue_action_beats_open_picks():
+    late = TODAY - timedelta(days=2)
+    note("🔗 My pick", f"🔗 Pay the bill 📅 {late}")
+    processor.toggle_pick(aid("My pick"))
+    assert processor.pick_nudge()["action"] == "Pay the bill"
+
+
 def test_daily_nudge_suggests_picking_again_when_all_picks_done():
     note("🔗 A0", "🔗 A1")
     processor.toggle_pick(aid("A0"))

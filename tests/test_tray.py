@@ -94,3 +94,29 @@ def test_tray_running_sees_a_held_port(monkeypatch):
         s.bind(("127.0.0.1", 0))
         monkeypatch.setattr(backfill_notes, "TRAY_LOCK", s.getsockname())
         assert backfill_notes.tray_running()
+
+
+def test_watch_does_not_start_a_bot_while_the_menu_holds_the_lock(monkeypatch):
+    import threading
+    runner = tray.BotRunner()
+    starts = []
+    monkeypatch.setattr(runner, "start_bot", lambda: starts.append(1))
+    monkeypatch.setattr(runner, "set_state", lambda state: None)
+    class Stop(Exception):
+        pass
+    def fake_sleep(seconds):
+        if starts:
+            raise Stop                                            # one start seen: end the loop
+    monkeypatch.setattr(tray.time, "sleep", fake_sleep)
+    def run():
+        try:
+            runner.watch()
+        except Stop:
+            pass
+    with runner.lock:                                             # "Restart bot" is busy
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join(0.3)
+        assert starts == []
+    thread.join(2)
+    assert starts == [1] and not thread.is_alive()

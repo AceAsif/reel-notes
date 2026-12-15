@@ -19,7 +19,7 @@ load_dotenv()  # must run before importing processor so it sees .env values
 import requests  # noqa: E402
 from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Update  # noqa: E402
 from telegram.constants import ChatAction  # noqa: E402
-from telegram.error import NetworkError, TimedOut  # noqa: E402
+from telegram.error import BadRequest, NetworkError, TimedOut  # noqa: E402
 from telegram.ext import (  # noqa: E402
     Application,
     ApplicationHandlerStop,
@@ -765,8 +765,8 @@ async def todo_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     remember_todo(getattr(context, "user_data", None))
     try:
         await query.edit_message_text(text, reply_markup=keyboard)
-    except Exception:
-        pass                                    # same page pressed again: nothing changed
+    except BadRequest as err:                   # "not modified": same page pressed again
+        log_bad_request(err)
 
 
 # ---- "What did you learn?" after a Done ---------------------------------------------------------
@@ -2232,8 +2232,8 @@ async def cleanup_button_pressed(update: Update, context: ContextTypes.DEFAULT_T
         reply = "OK, nothing changed."
     try:
         await query.edit_message_reply_markup(reply_markup=None)
-    except Exception:
-        pass
+    except BadRequest as err:                   # buttons already gone
+        log_bad_request(err)
     await query.message.reply_text(reply)
 
 
@@ -2454,12 +2454,18 @@ async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
         if not processor.notes_ready():          # Google Drive not started yet: try again later
             due = [(kind, slot) for kind, slot in due if kind == "ytdlp"]
         for kind, slot in due:
+            old = sent.get(kind)
+            sent[kind] = slot                    # marked first: a bug must not resend it every 5 minutes
+            processor.save_sent_jobs(sent)
             try:
                 await JOB_SENDERS[kind](context)
             except (NetworkError, TimedOut):
-                return                           # no internet yet: the next check sends it
-            sent[kind] = slot
-            processor.save_sent_jobs(sent)
+                sent[kind] = old                 # no internet yet: the next check sends it
+                processor.save_sent_jobs(sent)
+                return
+            except Exception as err:
+                print(f"scheduled {kind} failed: {err!r}")
+                traceback.print_exception(err)
 
 
 def usage_name(text: str) -> str:
@@ -2489,6 +2495,12 @@ async def usage(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def ignore_edited(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Editing an old message in Telegram must not run its command again."""
     raise ApplicationHandlerStop
+
+
+def log_bad_request(err: BadRequest) -> None:
+    """'Message is not modified' is normal; any other bad request (too long, bad keyboard) is logged."""
+    if "not modified" not in str(err).lower():
+        print(f"Telegram refused an edit: {err}")
 
 
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
