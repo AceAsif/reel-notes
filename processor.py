@@ -2291,7 +2291,10 @@ def open_actions() -> list[dict]:
     if not NOTES_DIR.exists():
         return results
     for note in note_paths(NOTES_DIR):
-        lines = note.read_text(encoding="utf-8").splitlines()
+        try:
+            lines = note.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:                # moved or deleted since the list (Drive, /delete)
+            continue
         title = lines[0].lstrip("# ").strip() if lines else note.stem
         category = next((ln.split(": ", 1)[1].strip() for ln in lines[:8]
                          if ln.startswith(("- Type: ", "- Category: "))), "")

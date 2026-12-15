@@ -1143,6 +1143,13 @@ def test_action_details_falls_back_to_the_reel_link(notes):
     assert d["link"] == "https://www.instagram.com/reel/abc/" and d["is_reel"] is True
 
 
+def test_open_actions_skips_a_note_that_vanished(notes, monkeypatch):
+    path = make_note(actions=["Read it"])
+    gone = path.with_name("gone.md")                         # listed, then deleted by Drive sync
+    monkeypatch.setattr(p, "note_paths", lambda folder: [gone, path])
+    assert [a["action"] for a in p.open_actions()] == ["Read it"]
+
+
 def test_action_details_trims_long_points(notes):
     make_note(actions=["Do it"], key_points=["word " * 60])
     point = p.action_details(p.open_actions()[0])["points"][0]
