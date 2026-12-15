@@ -3935,11 +3935,14 @@ def current_numbers(shown_ids: list[str] | None, numbers: list[int]) -> list[int
 def pick_nudge(after: str | None = None, today: date | None = None) -> dict | None:
     """Today's one action: from the highest priority level that has any,
     rotating day by day so an ignored action doesn't block the rest.
-    With `after`, return the next action in the list instead ('Another one')."""
-    actions = open_actions()
+    With `after`, return the next action in the list instead ('Another one').
+    While any of your 3 picks for the week is open, only those are used."""
+    picks = picked_actions()
+    actions = picks or open_actions()
     if not actions:
         return None
-    if after:
+    if after:                       # picks first, then the rest, so one pick never loops
+        actions = picks + [a for a in open_actions() if a not in picks]
         ids = [action_id(a) for a in actions]
         i = ids.index(after) + 1 if after in ids else 0
         return actions[i % len(actions)]
@@ -3947,6 +3950,8 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
     due_now = [a for a in actions if a["due"] and a["due"] <= today]
     if due_now:                     # overdue / due today beats everything
         return due_now[0]
+    if picks:                       # you chose these 3: rotate through all of them
+        return picks[today.toordinal() % len(picks)]
     top = actions[0]["priority"]
     bucket = [a for a in actions if a["priority"] == top and not a["due"]] or \
         [a for a in actions if a["priority"] == top]
@@ -4007,6 +4012,58 @@ def keep_nudge(aid: str) -> None:
     """'Keep' after ignored nudges: count from zero again."""
     state = load_state()
     if state.get("nudge_shown", {}).pop(aid, None) is not None:
+        save_state(state)
+
+
+# ---- Pick 3 for this week ------------------------------------------------------------------
+
+PICKS_MAX = 3             # how many actions you can pick for the week
+PICK_CHOICES = 8          # how many top actions the pick buttons offer
+
+
+def week_picks() -> list[str]:
+    """The action ids you picked for this week (saved, so they survive a restart)."""
+    return load_state().get("week_picks", [])
+
+
+def picked_actions() -> list[dict]:
+    """Your picks that are still open, in /todo order."""
+    picks = set(week_picks())
+    return [a for a in open_actions() if action_id(a) in picks]
+
+
+def pick_choices() -> list[dict]:
+    """The top open actions to pick from (highest priority first), plus any pick below them."""
+    picks = set(week_picks())
+    actions = open_actions()
+    return actions[:PICK_CHOICES] + [a for a in actions[PICK_CHOICES:] if action_id(a) in picks]
+
+
+@_locked(_write_lock)
+def toggle_pick(aid: str) -> bool | None:
+    """Tap = pick it, tap again = unpick it. True = now picked, False = removed,
+    None = not picked because you already have PICKS_MAX open picks."""
+    state = load_state()
+    open_ids = {action_id(a) for a in open_actions()}
+    picks = state.get("week_picks", [])
+    if aid in picks:
+        picks.remove(aid)
+        result = False
+    elif sum(p in open_ids for p in picks) >= PICKS_MAX:
+        return None
+    else:
+        picks = [p for p in picks if p in open_ids] + [aid]   # done or dropped picks free a slot
+        result = True
+    state["week_picks"] = picks
+    save_state(state)
+    return result
+
+
+@_locked(_write_lock)
+def reset_picks() -> None:
+    """A new week: forget last week's picks."""
+    state = load_state()
+    if state.pop("week_picks", None) is not None:
         save_state(state)
 
 
