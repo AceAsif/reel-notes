@@ -981,7 +981,7 @@ def test_split_actions_keeps_the_best_one_and_moves_offers_out():
     assert [a["text"] for a in kept] == ["Two"]                 # highest priority wins
     assert [a["text"] for a in extras] == ["One", "Three"]
     assert offers == ["Comment 'AI' to get the link"]
-    assert [a["text"] for a in p.limit_actions(actions)] == ["Two"]
+    assert [a["text"] for a in p.split_actions(actions)[0]] == ["Two"]
 
 
 def test_summarise_gives_one_action_other_ideas_and_offers(notes, monkeypatch):

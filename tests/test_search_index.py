@@ -106,7 +106,7 @@ def test_meaning_search_finds_note_without_the_word(notes):
     folder, calls = notes
     write(folder, "2026-11-01 a.md", "Pasta night", "A quick recipe")
     write(folder, "2026-11-02 b.md", "Python", "Coding tips")
-    found = p.meaning_search("cooking")
+    found = p.ranked_search("cooking", 5)[0]
     assert found[0]["title"] == "Pasta night"
     assert calls[-1] == ("search_query: ", ["cooking"])
     assert all(0 <= r["score"] <= 1 for r in found)
@@ -117,7 +117,7 @@ def test_exact_words_scaled_and_mixed(notes, monkeypatch):
     write(folder, "2026-11-01 a.md", "Coding coding", "coding")
     write(folder, "2026-11-02 b.md", "Coding tips", "x")      # not the title "coding" itself
     monkeypatch.setattr(p, "embed", lambda texts, prefix: [[1.0, 0.0, 0.0] for _ in texts])
-    found = p.meaning_search("coding")           # same meaning (no spread, so 0): more words wins
+    found = p.ranked_search("coding", 5)[0]           # same meaning (no spread, so 0): more words wins
     assert found[0]["path"].name == "2026-11-01 a.md"
     assert found[0]["score"] == pytest.approx(0.3) and 0 < found[1]["score"] < 0.3
 
@@ -127,7 +127,7 @@ def test_small_words_do_not_count_as_exact_matches(notes, monkeypatch):
     write(folder, "2026-11-01 a.md", "How to cook", "how to do it")
     write(folder, "2026-11-02 b.md", "Diagrams", "draw diagrams")
     monkeypatch.setattr(p, "embed", lambda texts, prefix: [[1.0, 0.0, 0.0] for _ in texts])
-    found = p.meaning_search("how to draw diagrams")
+    found = p.ranked_search("how to draw diagrams", 5)[0]
     assert found[0]["title"] == "Diagrams" and found[1]["score"] == 0.0
 
 
@@ -139,7 +139,7 @@ def test_falls_back_to_exact_words_when_ollama_is_down(notes, monkeypatch):
     def down(texts, prefix):
         raise requests.ConnectionError("no ollama")
     monkeypatch.setattr(p, "embed", down)
-    found = p.meaning_search("coding")
+    found = p.ranked_search("coding", 5)[0]
     assert [r["title"] for r in found] == ["Python"] and found[0]["score"] == 1.0
 
 
@@ -157,7 +157,7 @@ def test_meaning_scores_spread_to_0_1(notes, monkeypatch):
     folder, _ = notes
     write(folder, "2026-11-01 a.md", "Pasta", "A recipe")
     write(folder, "2026-11-02 b.md", "Python", "Coding tips")
-    found = p.meaning_search("cooking")
+    found = p.ranked_search("cooking", 5)[0]
     assert [r["score"] for r in found] == pytest.approx([0.7, 0.0])
 
 
