@@ -24,16 +24,18 @@ def test_unspoken_screen_items_go_to_one_line(monkeypatch, tmp_path):
     data, text = _note(monkeypatch, tmp_path, {
         "title": "Plan mode", "category": "tech", "summary": "s",
         "key_points": ["Review the plan before you accept it", "Write a haiku about cats",
+                       "Keep your API key in the settings file",   # shares only 'api': kept
                        "Example prompts include: Write a haiku about cats, Plan a trip to Rome"],
-        "examples_shown": ["Write a haiku about cats", "Plan a trip to Rome",
+        "examples_shown": ["Write a haiku about cats", "Plan a trip to Rome", "API",
                            "Review the plan before you accept"],   # spoken: not an example
         "resources": [], "action_items": [{"text": "Try plan mode", "priority": "high",
                                            "type": "lookup"}], "claims": []})
-    assert data["examples_shown"] == ["Write a haiku about cats", "Plan a trip to Rome"]
-    assert data["key_points"] == ["Review the plan before you accept it"]
-    assert "## Examples shown\nWrite a haiku about cats; Plan a trip to Rome\n" in text
+    assert data["examples_shown"] == ["Write a haiku about cats", "Plan a trip to Rome", "API"]
+    kept = ["Review the plan before you accept it", "Keep your API key in the settings file"]
+    assert data["key_points"] == kept
+    assert "## Examples shown\nWrite a haiku about cats; Plan a trip to Rome; API\n" in text
     assert p.note_sections(tmp_path / next(f.name for f in tmp_path.glob("*.md")))[
-        "Key points"] == ["- Review the plan before you accept it"]
+        "Key points"] == [f"- {k}" for k in kept]
 
 
 def test_no_examples_no_section(monkeypatch, tmp_path):

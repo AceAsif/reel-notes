@@ -493,9 +493,13 @@ def split_examples(data: dict, transcript: str) -> None:
         if not said(e) and squash(e) and squash(e) not in (squash(x) for x in examples):
             examples.append(e)
     data["examples_shown"] = examples[:MAX_EXAMPLES]
-    shown = [squash(e) for e in data["examples_shown"]]
-    data["key_points"] = [k for k in data["key_points"]
-                          if said(k) or not any(e in squash(k) for e in shown)]
+    shown = idea_words(" ".join(data["examples_shown"]))
+
+    def just_examples(text: str) -> bool:      # most of its words come from the examples
+        words = idea_words(text)
+        return bool(words) and len(words & shown) / len(words) > 0.5
+
+    data["key_points"] = [k for k in data["key_points"] if said(k) or not just_examples(k)]
 
 
 def examples_lines(data: dict) -> list[str]:
