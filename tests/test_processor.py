@@ -1553,3 +1553,13 @@ def test_long_on_screen_text_is_kept_up_to_the_cap_and_a_cut_is_logged(monkeypat
     assert f"ocr: on-screen text cut at {p.SCREEN_MAX} of" in capsys.readouterr().out
     monkeypatch.setattr(p.pytesseract, "image_to_string", lambda img: "A short line", raising=False)
     assert p.ocr_lines([Path("frame.png")]) == "A short line" and "cut" not in capsys.readouterr().out
+
+
+def test_same_action_twice_in_one_note_gets_its_own_id(notes):
+    (notes / "2026-01-01_0900_a.md").write_text(
+        "# A\n\n## Action items\n- [ ] Read it\n- [ ] Other\n- [ ] Read it\n", encoding="utf-8")
+    (notes / "2026-01-02_0900_b.md").write_text("# B\n\n## Action items\n- [ ] Read it\n", encoding="utf-8")
+    ids = [a["id"] for a in p.open_actions()]
+    a = p.action_key(notes / "2026-01-01_0900_a.md", "Read it")
+    assert ids == [a, p.action_key(notes / "2026-01-01_0900_a.md", "Other"), a + "-2",
+                   p.action_key(notes / "2026-01-02_0900_b.md", "Read it")]
