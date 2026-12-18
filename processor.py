@@ -180,6 +180,11 @@ Return ONLY a JSON object with these keys:
   same order, one point per step (up to 15). Do not merge steps and do not drop any.
   Bad: "Ask about favorite memories". Good: "Ask: 'What is your favourite memory?'"
   When category is "communication", these are the techniques: what to do and why it works.
+  Only what the speaker SAYS (or the caption explains). Text that is only shown on screen and
+  never talked about goes in "examples_shown", not here.
+- "examples_shown": list of up to 8 short items (a few words each) that appear ONLY in the
+  on-screen text and the speaker never talks about, e.g. sample prompts or tool names flashed
+  on screen. Use [] if none.
 - "phrases": ONLY when category is "communication" (use [] otherwise): 1-8 sentences I can
   say, copied WORD FOR WORD from the transcript or on-screen text (do not reword them).
 - "resources": list of objects {"name": "...", "link": "..."}. List only named software, apps,
@@ -469,6 +474,37 @@ def other_ideas_lines(data: dict) -> list[str]:
     return ["## Other ideas", *[f"- {i}" for i in ideas], ""]
 
 
+MAX_EXAMPLES = 8
+
+
+def split_examples(data: dict, transcript: str) -> None:
+    """On-screen items the speaker never talks about go to one 'Examples shown' line, not
+    key points. An item whose words are mostly in the transcript was spoken, so it is dropped
+    from the examples. A key point that holds an example and is mostly not spoken is removed
+    (the AI likes to add 'Example prompts include: ...' as a key point). Changes `data`."""
+    spoken = idea_words(transcript)
+
+    def said(text: str) -> bool:
+        words = idea_words(text)
+        return bool(spoken) and bool(words) and len(words & spoken) / len(words) > 0.5
+
+    examples = []
+    for e in text_list(data.get("examples_shown")):
+        if not said(e) and squash(e) and squash(e) not in (squash(x) for x in examples):
+            examples.append(e)
+    data["examples_shown"] = examples[:MAX_EXAMPLES]
+    shown = [squash(e) for e in data["examples_shown"]]
+    data["key_points"] = [k for k in data["key_points"]
+                          if said(k) or not any(e in squash(k) for e in shown)]
+
+
+def examples_lines(data: dict) -> list[str]:
+    """'## Examples shown': one line, items joined with '; '."""
+    if not data.get("examples_shown"):
+        return []
+    return ["## Examples shown", "; ".join(data["examples_shown"]), ""]
+
+
 def claims_lines(data: dict) -> list[str]:
     if not data.get("claims"):
         return []
@@ -564,6 +600,7 @@ NOTE_SCHEMA = _obj({
     "claims": {"type": "array", "items": _obj({"claim": _STR, "why": _STR})},
     "quote": _STR, "lesson": _STR, "habit": _STR,
     "phrases": {"type": "array", "items": _STR},
+    "examples_shown": {"type": "array", "items": _STR},
 }, required=["title", "category", "tags", "summary", "key_points", "resources",
              "action_items", "claims"])
 
@@ -655,6 +692,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     data["other_ideas"] = [a["text"] for a in extras]
     data["claims"] = clean_claims(data.get("claims", []))
     data["phrases"] = text_list(data.get("phrases")) if kind == "communication" else []
+    split_examples(data, transcript)
     if kind == "communication":
         for a in data["action_items"]:
             if not a["text"].lower().startswith("practi"):
@@ -664,7 +702,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     if kind == "funny":           # one-line summary and the transcript, nothing to do
         data["summary"] = " ".join(data["summary"].split())
         for key in ("action_items", "other_ideas", "claims", "creator_offers", "key_points",
-                    "resources"):
+                    "resources", "examples_shown"):
             data[key] = []
     data["tags"] = clean_tags([kind, *clean_tags(data.get("tags", []))])
     data["resources"] = drop_invented_links(data["resources"], transcript + "\n" + screen)
@@ -1604,10 +1642,11 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
     if kind == "communication":
         lines += ["## Phrases to use", *[f"- {p}" for p in data.get("phrases", [])], "",
                   "## Techniques", *[f"- {p}" for p in data["key_points"]], "",
-                  *claims_lines(data), *creator_offer_lines(data)]
+                  *examples_lines(data), *claims_lines(data), *creator_offer_lines(data)]
     elif kind != "funny":          # a funny note is the summary and the transcript only
         lines += [*claims_lines(data), *creator_offer_lines(data),
                   "## Key points", *[f"- {p}" for p in data["key_points"]], "",
+                  *examples_lines(data),
                   "## Resources", *[f"- {resource_line(r, kind)}" for r in data["resources"]], ""]
     if kind != "funny":
         lines += ["## Action items", *[action_line(a) for a in data["action_items"]], "",
@@ -2226,7 +2265,8 @@ def remember_video_key(key: str, source: str) -> None:
         _log_notes(f"could not save {VIDEO_KEYS_FILE.name}: {exc!r}")
 
 
-SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Phrases to use", "Techniques", "Resources", "Action items")
+SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Examples shown", "Phrases to use", "Techniques", "Resources",
+                       "Action items")
 
 
 def short_note(text: str) -> str:

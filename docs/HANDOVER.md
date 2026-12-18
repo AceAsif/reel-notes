@@ -123,7 +123,8 @@ timeouts and 3 retries.
 - Language: ...    - Slides: ...    - Tags: #a #b
 ## Summary / Key quote / Main lesson / Habit to try   (motivation only)
 ## Claims to check      ## From the creator (offers: "comment X", "link in bio")
-## Key points           ## Resources
+## Key points           ## Examples shown (one line, "a; b; c")   ## Resources
+   (Examples shown: on-screen items the speaker never talks about; only when there are any)
    (communication: ## Phrases to use, ## Techniques, then Claims, max 2 Practice actions)
    (funny: ## Summary (one line) then ## Transcript, no Action items)
 ## Action items         ## Transcript   ## On-screen text (fenced)   ## Post caption
