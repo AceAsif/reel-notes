@@ -180,20 +180,7 @@ def test_old_skip_button_skips_one_and_removes_only_its_button(monkeypatch):
 
 # ---- weekly review ---------------------------------------------------------------------
 
-def test_weekly_focus_is_two_high_then_a_quick_win():
-    note(5, "🔥 🔗 High one", "🔥 🔗 High two", "🔥 🔗 High three",
-         "🔗 " + "A long normal action with many words " * 3, "🤖 Ask Claude for a title")
-    focus = bot.focus_actions(processor.open_actions())
-    assert [a["action"] for a in focus] == ["High one", "High two", "Ask Claude for a title"]
-
-
-def test_weekly_focus_fills_up_to_3_and_handles_few():
-    note(5, "🔗 " + "A long normal action with many words " * 3, "🧠 Practise every day")
-    assert len(bot.focus_actions(processor.open_actions())) == 2
-    assert bot.focus_actions([]) == []
-
-
-def test_weekly_review_has_done_focus_and_old_skips():
+def test_weekly_review_has_done_and_old_skips_but_no_focus_list():
     note(40, "🔗 Old 0", name="a")
     folder = processor.NOTES_DIR
     (folder / f"{TODAY}_0900_d.md").write_text(
@@ -208,16 +195,8 @@ def test_weekly_review_has_done_focus_and_old_skips():
     asyncio.run(bot.weekly_digest(ctx))
     text, kb = sent[0]
     assert "🏆 Done this week:\n• Read the docs" in text
-    assert "🎯 Focus next week:\n1. 🔥 🔗 Ship it" in text
-    assert text.count("Old 0") == 1                     # offered to skip, not also a focus
+    assert "Focus next week" not in text                # the Pick 3 buttons replace it
+    assert text.count("Old 0") == 1
     assert "Old actions to skip?" in text and "1. Old 0 (40 days)" in text
     assert kb.inline_keyboard[0][0].callback_data.startswith("oldskip:")
-
-
-def test_weekly_focus_numbers_1_2_3_and_shows_the_done_number():
-    note(5, "🔥 🔗 High one", *[f"🔗 {'Filler action with many words ' * 3}{i}" for i in range(6)],
-         "🤖 Ask Claude for a title", name="b")
-    text = bot.focus_text([])
-    lines = text.split("🎯 Focus next week:\n")[1].splitlines()
-    assert [line[:3] for line in lines[:3]] == ["1. ", "2. ", "3. "]
-    assert lines[1] == "2. 🤖 Ask Claude for a title (/done 8)"     # its /todo number stays for /done
+    assert "Pick 3 for this week" in sent[1][0]
