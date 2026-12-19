@@ -1,4 +1,5 @@
 todo - Show open action items
+triage - Sort old actions 10 at a time: Do, Later or Drop
 nudge - One action to do now
 done - Tick off actions (/done 2), or list what you finished (/done, /done week)
 skip - Drop actions, e.g. /skip 3

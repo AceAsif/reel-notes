@@ -140,7 +140,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -1805,6 +1805,85 @@ async def count_shown(send, action: dict) -> None:
                        InlineKeyboardButton("🗑 Drop", callback_data=f"drop:{aid}")]]))
 
 
+# ---- /triage: 10 old actions at a time, Do / Later / Drop each ---------------------------
+
+TRIAGE_DONE = {"do": "🔥 Do soon", "later": "⏳ Later", "drop": "🗑 Dropped", "gone": "(already done or skipped)"}
+
+
+def triage_view(page: list[dict], results: dict) -> tuple[str, InlineKeyboardMarkup]:
+    """The page: one line per action (with what you chose), buttons for the ones left."""
+    today = datetime.date.today()
+    lines = [f"🧹 Triage: oldest first. Do = 🔥 high priority, Later = not shown here for "
+             f"{processor.TRIAGE_AGAIN_DAYS} days, Drop = skip (/undocleanup puts it back).", ""]
+    rows = []
+    for n, a in enumerate(page, start=1):
+        aid = processor.action_id(a)
+        age = (f" · {(today - datetime.date.fromisoformat(a['path'].name[:10])).days}d"
+               if processor.NOTE_NAME_RE.match(a["path"].name) else "")
+        done = f"  → {TRIAGE_DONE[results[aid]]}" if aid in results else ""
+        lines.append(f"{n}. {processor.kind_icon(a['kind'])}{a['action'][:120]}{age}{done}")
+        if aid not in results:
+            rows.append([InlineKeyboardButton(f"{n} ✅ Do", callback_data=f"tri:do:{aid}"),
+                         InlineKeyboardButton(f"{n} ⏳ Later", callback_data=f"tri:later:{aid}"),
+                         InlineKeyboardButton(f"{n} 🗑 Drop", callback_data=f"tri:drop:{aid}")])
+    rows.append([InlineKeyboardButton("➡️ Next 10", callback_data="tri:next:0")])
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
+async def show_triage(send, user_data: dict) -> None:
+    """Send the next page; the ids already shown this round are left out."""
+    page = await asyncio.to_thread(processor.triage_actions, set(user_data.get("triage_seen", [])))
+    if not page:
+        await send("🎉 Nothing left to triage. /todo shows your list.")
+        return
+    user_data["triage_seen"] = user_data.get("triage_seen", []) + [processor.action_id(a) for a in page]
+    user_data["triage_page"], user_data["triage_results"] = page, {}
+    text, keyboard = triage_view(page, {})
+    await send(text, reply_markup=keyboard)
+
+
+async def triage(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/triage = sort your open actions, 10 at a time, oldest first."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    context.user_data["triage_seen"] = []                    # a new round starts from the oldest
+    await show_triage(update.message.reply_text, context.user_data)
+
+
+async def triage_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, aid = query.data.split(":", 2)
+    data = context.user_data
+    if what == "next":
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await show_triage(query.message.reply_text, data)
+        return
+    page = data.get("triage_page", [])
+    if aid not in {processor.action_id(a) for a in page}:
+        await query.message.reply_text("This list is old. Send /triage again.")
+        return
+    found = await asyncio.to_thread(processor.find_action, aid)
+    if found is None:
+        what = "gone"
+    elif what == "do":
+        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+    elif what == "drop":
+        await asyncio.to_thread(processor.skip_with_undo, [aid], True)
+    if what in ("do", "later"):
+        await asyncio.to_thread(processor.mark_triaged, aid)
+    data["triage_results"][aid] = what
+    text, keyboard = triage_view(page, data["triage_results"])
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_text(text, reply_markup=keyboard)
+
+
 def old_actions_part(old: list[dict]) -> tuple[list[str], list[list]]:
     """Text lines and one Skip button per old action (for the brief and the weekly review)."""
     if not old:
@@ -2537,6 +2616,8 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("week", week))
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
+    app.add_handler(CommandHandler("triage", triage))
+    app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))
