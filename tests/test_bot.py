@@ -74,6 +74,9 @@ def first_matching_handler(text):
     ("https://www.instagram.com/reel/ABC/", "handle_link"),
     ("https://www.threads.com/@ann/post/AbC123", "handle_link"),
     ("https://x.com/ann/status/1234567890", "handle_link"),
+    ("https://example.com/blog/how-to-focus", "handle_link"),          # web article
+    ("  https://example.com/a?b=1  ", "handle_link"),
+    ("what does https://example.com/blog say about focus?", "chat"),   # link inside a sentence
     ("what did I save about claude?", "chat"),
     ("thanks!", "chat"),
     ("/todo", "todo"),

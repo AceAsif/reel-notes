@@ -144,6 +144,13 @@ Send a link to a Threads post (`threads.com` or `threads.net`). These work: a no
 - Threads can change its page at any time, so this may stop working one day. Private posts and posts that need a login will not work.
 - The same post on `threads.com` and `threads.net` counts as one note (the duplicate check). A Share-button link is not matched to the post, so the same post can be saved twice if you send it by two different links.
 
+## Web articles → notes
+
+Send a message that is **only a link** to any other web page (a blog post, a docs page, a news article). The bot reads the page once (no login, no cookies), keeps the article text without menus and scripts, and the local AI makes a normal note: summary, key points, resources and actions. The page text is kept in the note, so `/redo fast` works.
+- A link inside a sentence ("what does https://... say?") stays a chat message.
+- If the page can't be read (an error, a login wall, a file, or text that only appears with JavaScript), the bot says so and saves nothing.
+- At most 15,000 characters of the page are used.
+
 ## Screenshots → notes
 
 Send a screenshot (or several as one album) to the bot. It reads the text (OCR) and saves a normal note: summary, key points, resources and actions.
