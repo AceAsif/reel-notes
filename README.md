@@ -69,7 +69,7 @@ Reel video ───────────────────────
 | `/nudge` | One action to do right now, with the link, two key points and buttons: ✅ Done, ⏭ Skip, 🔁 Another one, 📖 Open note, 🤖 Get prompt (🤖 actions only) |
 | `/prompt 3` | A ready prompt for action 3 of your last `/todo`, to paste into Claude |
 | `/cleanup` | Skip junk and extra old actions (asks first). `/undocleanup` puts the last clean-up back |
-| `/usage` | How often you used each command (only the names are counted) |
+| `/usage` | How often you used each command (only the names are counted), and the ones never used |
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/weekly` | Sends the Sunday weekly review now. The Sunday review still comes as usual |
 | `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week |
@@ -198,7 +198,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 - **🤖 Get prompt:** for an action the AI can help with, one tap gives a ready prompt (ART format, built only from the note, no AI call). `/prompt 3` does the same for action 3 of your last `/todo`.
 - **Save one, do one:** when you save a new reel and you have ticked **nothing in the last 7 days**, the bot also shows ONE older action with ✅ Done / ❌ Drop it. It never blocks the new note, and it asks at most once a day.
 - **Undo:** `/undocleanup` puts back the actions the last `/cleanup` skipped (only the last one is remembered).
-- **Usage:** `/usage` shows how many times you used each command, so unused ones can be removed by fact. Only the command name is counted, never your message text. The counts are in `bot_state.json` (not in git).
+- **Usage:** `/usage` shows how many times you used each command, and lists the commands never used (candidates to hide), so unused ones can be removed by fact. Only the command name is counted, never your message text. The counts are in `bot_state.json` (not in git).
 - **Search:** "what did I save about AI and uv?" now finds short topic words like AI and uv, and ignores words like "did" and "save".
 
 ## Done, with one line of what you learned

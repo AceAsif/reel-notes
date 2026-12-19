@@ -813,6 +813,20 @@ def test_count_use_counts_the_name_only(monkeypatch):
     assert first_matching_handler("/usage") is not None
 
 
+def test_usage_lists_never_used_commands(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    bot.processor.count_usage("todo")
+    bot.TOKEN = "123:ABC"
+    sent = []
+    async def reply_text(text, **k):
+        sent.append(text)
+    upd = types.SimpleNamespace(message=types.SimpleNamespace(reply_text=reply_text),
+                                effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.usage(upd, types.SimpleNamespace(application=bot.build_app())))
+    unused = sent[0].split("candidates to hide:\n")[1].split()
+    assert "/retag" in unused and "/todo" not in unused and "/usage" in unused
+
+
 # ---- "Already saved" warning with a Save again button ------------------------------
 
 def run_link(tmp_path, monkeypatch, url):
