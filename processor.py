@@ -4559,8 +4559,9 @@ that checks I remember the most useful point. Use only facts from the key points
 Write simple English: short sentences and easy words.
 
 Return ONLY a JSON object:
-- "question": the question (one sentence)
-- "options": exactly 3 short answers; exactly one is right, the other two are wrong but sound real
+- "question": the question (one sentence) about ONE specific fact, number or step
+- "options": exactly 3 short answers; exactly one is right. The other two must be FALSE: they
+  sound real but do not match any key point (use a wrong number, step or tool)
 - "answer": the number of the right option: 0, 1 or 2
 - "why": one short sentence that explains the right answer
 
