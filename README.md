@@ -172,8 +172,9 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 
 ## One action per reel, with a type
 
-- A new note keeps **one main action** (the best one). A short list gets done.
-- Extra ideas go into a plain **Other ideas** list in the note. They are not on `/todo`.
+- A new note adds **at most one to-do** (the best action), so the list does not keep growing. A motivation reel's habit counts as that one; communication reels also keep one Practice item.
+- The new to-do starts at **normal** priority. Tap **⬆️ Make it high** under the reply if it is urgent.
+- Extra ideas go into a plain **Other ideas (not on your to-do list)** list in the note. `/note` gives each a ➕ To-do button.
 - If older notes share 2 or more tags with the new note, the reply adds one line: *📚 You already saved this topic: 3 older notes share its tags. Time to act on it? See /tag claude*. Saving the same idea again is a hint to act on it.
 - "Comment X to get the link", "DM me" and "link in bio" are **not** actions. They are saved under **From the creator** in case a link is missing.
 - Every action has a type:
