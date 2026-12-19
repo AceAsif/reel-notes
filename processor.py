@@ -3917,6 +3917,57 @@ def action_details(action: dict) -> dict:
     return {"link": link, "is_reel": is_reel and bool(link), "points": points}
 
 
+# ---- auto lookups: a "look up / set up" action, read for you ----------------------------
+# Only the page address leaves this PC (one request); the summary is made by the local AI.
+
+class LookupFailed(RuntimeError):
+    """The page of a lookup action could not be read or summed up. The message says why."""
+
+
+LOOKUP_PROMPT = """Below is the text of a web page. I saved this to-do: "<<ACTION>>".
+Sum up the page for someone deciding whether to try it, in at most 5 lines, one short sentence
+each: what it is, what it does, how to start (an install command if the page shows one), if it
+is free or paid (only if the page says), and one thing to watch out for.
+Use only facts from the page. Write simple English.
+Return ONLY a JSON object: {"lines": ["...", "..."]}
+
+PAGE:
+<<PAGE>>
+"""
+LOOKUP_SCHEMA = _obj({"lines": {"type": "array", "items": _STR}})
+REPO_PAGE_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
+
+
+def lookup_page(url: str) -> tuple[str, str]:
+    """(title, text) of the page. A GitHub repo: its README (the useful part of the page)."""
+    m = REPO_PAGE_RE.match(url)
+    if m:
+        try:
+            r = requests.get(f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/HEAD/README.md", timeout=20)
+            if r.status_code == 200 and len(r.text) >= ARTICLE_MIN:
+                return f"{m[1]}/{m[2]}", r.text[:ARTICLE_MAX]
+        except requests.RequestException:
+            pass                                   # try the normal page below
+    try:
+        return fetch_article(url)
+    except VideoNotSaved as exc:
+        raise LookupFailed(str(exc).replace("so I made no note", "so I could not look it up")) from exc
+
+
+def lookup_summary(action: dict) -> dict | None:
+    """{'link', 'title', 'lines'} for a 🔗 lookup action with a real page link (not the reel).
+    None when there is no page to read. Raises LookupFailed with a reason."""
+    details = action_details(action)
+    if not details["link"] or details["is_reel"]:
+        return None
+    title, text = lookup_page(details["link"])
+    prompt = LOOKUP_PROMPT.replace("<<ACTION>>", action["action"]).replace("<<PAGE>>", text)
+    lines = text_list(ask_ollama_json(prompt, schema=LOOKUP_SCHEMA, timeout=300).get("lines"))[:5]
+    if not lines:
+        raise LookupFailed("The AI gave no summary of that page. Open it yourself: " + details["link"])
+    return {"link": details["link"], "title": title, "lines": lines}
+
+
 @_locked(_write_lock)
 def save_one_candidate(exclude: Path | None = None, today: date | None = None) -> dict | None:
     """'Save one, do one': when a new reel is saved and you ticked nothing in the last
