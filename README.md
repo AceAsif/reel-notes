@@ -72,6 +72,7 @@ Reel video ───────────────────────
 | `/usage` | How often you used each command (only the names are counted) |
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/weekly` | Sends the Sunday weekly review now. The Sunday review still comes as usual |
+| `/quiz` | **Quiz from your notes.** The local AI makes one multiple-choice question (A / B / C) from the key points of a random note saved 3 or more days ago. Tap an answer to see if you were right, the reason, and which note it came from (`/note 1` opens it). 🧩 Next question asks another |
 | `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |

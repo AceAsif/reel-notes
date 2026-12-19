@@ -141,7 +141,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
         "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
-        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
+        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /fixname cloud code -> Claude Code  "
@@ -1870,6 +1870,63 @@ async def list_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     await query.message.reply_text(reply)
 
 
+# ---- /quiz: one question from an older note ----------------------------------------------
+
+QUIZ_LETTERS = "ABC"
+
+
+async def send_quiz(send, user_data: dict) -> None:
+    """Ask one multiple-choice question about an older note (made by the local AI)."""
+    status = await send("🧩 Making a question from one of your older notes...")
+    quiz = await asyncio.to_thread(processor.make_quiz)
+    if quiz is None:
+        await status.edit_text("I could not make a question right now (no older note with key points, "
+                               "or the AI gave no usable answer). Try /quiz again.")
+        return
+    user_data["quiz"] = quiz
+    lines = [f"🧩 {quiz['question']}", ""] + [f"{QUIZ_LETTERS[i]}. {o}" for i, o in enumerate(quiz["options"])]
+    buttons = [InlineKeyboardButton(QUIZ_LETTERS[i], callback_data=f"quiz:{i}") for i in range(3)]
+    await status.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup([buttons]))
+
+
+async def quiz(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/quiz = one question to check you remember what you saved."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    await send_quiz(update.message.reply_text, context.user_data)
+
+
+async def quiz_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A / B / C: right or wrong, the answer, and which note it came from. Or Next question."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    if query.data == "quiz:next":
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await send_quiz(query.message.reply_text, context.user_data)
+        return
+    q = context.user_data.pop("quiz", None)
+    if q is None:
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await query.message.reply_text("This question is old. Send /quiz for a new one.")
+        return
+    picked, right = int(query.data.split(":")[1]), q["answer"]
+    verdict = "✅ Right!" if picked == right else f"❌ Not quite. The answer is {QUIZ_LETTERS[right]}."
+    lines = [query.message.text, "", verdict, f"{QUIZ_LETTERS[right]}. {q['options'][right]}"]
+    if q["why"]:
+        lines.append(q["why"])
+    lines.append(f"📝 From: {q['title']}")
+    context.user_data["last_results"] = [q["path"]]        # /note 1 opens that note
+    await query.edit_message_text("\n".join(lines) + "\n/note 1 opens it.", reply_markup=InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🧩 Next question", callback_data="quiz:next")]]))
+
+
 async def nudge(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/nudge gives you one action to do right now."""
     if is_allowed(update):
@@ -2537,6 +2594,8 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("week", week))
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
+    app.add_handler(CommandHandler("quiz", quiz))
+    app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))
