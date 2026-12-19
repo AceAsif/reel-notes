@@ -2470,8 +2470,10 @@ async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 def review_card(item: dict, i: int, total: int) -> tuple[str, InlineKeyboardMarkup]:
     """One old note for /review: what it is and its open actions, with Keep / Drop / Stop."""
-    days = (datetime.date.today() - datetime.date.fromisoformat(item["date"])).days
-    lines = [f"🗂 Review {i + 1}/{total}: {item['title']}", f"📅 Saved {item['date']} ({days} days ago)"]
+    lines = [f"🗂 Review {i + 1}/{total}: {item['title']}"]
+    if item["date"]:
+        days = (datetime.date.today() - datetime.date.fromisoformat(item["date"])).days
+        lines.append(f"📅 Saved {item['date']} ({days} days ago)")
     if item["summary"]:
         lines += ["", item["summary"]]
     lines += ["", "Open actions:", *[f"• {processor.PRIORITY_ICON[a['priority']]}{a['action']}"

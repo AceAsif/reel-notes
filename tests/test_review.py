@@ -76,6 +76,14 @@ def test_review_keep_drop_and_round_end(monkeypatch):
     assert msg.replies[-1][0] == "This review is old. Send /review again."
 
 
+def test_card_of_a_note_without_a_date_name():
+    processor.NOTES_DIR.mkdir(exist_ok=True)
+    (processor.NOTES_DIR / "my own note.md").write_text("# Mine\n\n## Action items\n- [ ] Do it\n",
+                                                        encoding="utf-8")
+    text, _ = bot.review_card(processor.review_item("my own note.md"), 0, 1)
+    assert text.startswith("🗂 Review 1/1: Mine\n\nOpen actions:")
+
+
 def test_review_nothing_to_do(monkeypatch):
     monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     msg = Message()

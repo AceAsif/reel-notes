@@ -4079,7 +4079,8 @@ def review_item(name: str) -> dict | None:
     if not actions:
         return None
     summary = " ".join(note_sections(actions[0]["path"]).get("Summary", []))
-    return {"name": name, "title": actions[0]["title"], "date": name[:10],
+    return {"name": name, "title": actions[0]["title"],
+            "date": name[:10] if NOTE_NAME_RE.match(name) else "",   # an outside note not renamed yet
             "summary": summary if len(summary) <= 200 else summary[:197] + "...",
             "actions": actions}
 
