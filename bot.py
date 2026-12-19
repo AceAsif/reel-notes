@@ -140,7 +140,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
+        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /review (old notes: keep or drop)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -2468,6 +2468,88 @@ async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
                 traceback.print_exception(err)
 
 
+def review_card(item: dict, i: int, total: int) -> tuple[str, InlineKeyboardMarkup]:
+    """One old note for /review: what it is and its open actions, with Keep / Drop / Stop."""
+    lines = [f"🗂 Review {i + 1}/{total}: {item['title']}"]
+    if item["date"]:
+        days = (datetime.date.today() - datetime.date.fromisoformat(item["date"])).days
+        lines.append(f"📅 Saved {item['date']} ({days} days ago)")
+    if item["summary"]:
+        lines += ["", item["summary"]]
+    lines += ["", "Open actions:", *[f"• {processor.PRIORITY_ICON[a['priority']]}{a['action']}"
+                                     for a in item["actions"]],
+              "", "Keep them on your to-do list, or drop them?"]
+    n = len(item["actions"])
+    return "\n".join(lines), InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Keep", callback_data=f"review:keep:{i}"),
+        InlineKeyboardButton(f"🗑 Drop {n}" if n > 1 else "🗑 Drop", callback_data=f"review:drop:{i}"),
+        InlineKeyboardButton("⏹ Stop", callback_data="review:stop:0")]])
+
+
+async def send_review(send, names: list[str], i: int) -> None:
+    """Show note i of this round; skip notes whose actions were done meanwhile."""
+    while i < len(names):
+        item = await asyncio.to_thread(processor.review_item, names[i])
+        if item:
+            text, keyboard = review_card(item, i, len(names))
+            await send(text, reply_markup=keyboard)
+            return
+        i += 1
+    await send(f"🏁 Round done. Send /review for {processor.REVIEW_ROUND} more old notes.")
+
+
+async def review(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/review = old notes with open actions, one at a time, oldest first: Keep or Drop."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    names = await asyncio.to_thread(processor.review_queue)
+    if not names:
+        await update.message.reply_text("🎉 Nothing to review: no old notes with open actions "
+                                        f"(a kept note comes back after {processor.REVIEW_AGAIN_DAYS} days).")
+        return
+    context.user_data["review"] = names
+    await send_review(update.message.reply_text, names, 0)
+
+
+async def review_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Keep = the note stays and is not shown again for a while. Drop = skip its open actions
+    (/undocleanup puts them back). Then the next note of the round."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, i = query.data.split(":")
+    i, names = int(i), context.user_data.get("review", [])
+    if what == "stop":
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await query.message.reply_text("⏹ Review stopped. Send /review to go on.")
+        return
+    if i >= len(names):
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await query.message.reply_text("This review is old. Send /review again.")
+        return
+    item = await asyncio.to_thread(processor.review_item, names[i])
+    if item is None:
+        reply = "Its actions are already done or skipped."
+    elif what == "drop":
+        await asyncio.to_thread(processor.skip_with_undo,
+                                [processor.action_id(a) for a in item["actions"]], True)
+        reply = (f"🗑 Dropped {len(item['actions'])} action(s) from: {item['title']}\n"
+                 "Wrong? Send /undocleanup to put them back.")
+    else:
+        reply = f"✅ Kept: {item['title']}"
+    await asyncio.to_thread(processor.mark_reviewed, names[i])
+    with contextlib.suppress(BadRequest):           # the buttons go away
+        await query.edit_message_reply_markup(None)
+    await query.message.reply_text(reply)
+    await send_review(query.message.reply_text, names, i + 1)
+
+
 def usage_name(text: str) -> str:
     """'/todo high' -> 'todo', a reel link -> '(link)', anything else typed -> '(chat)'."""
     first = (text or "").strip().split(maxsplit=1)[0] if (text or "").strip() else ""
@@ -2537,6 +2619,8 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("week", week))
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
+    app.add_handler(CommandHandler("review", review))
+    app.add_handler(CallbackQueryHandler(review_button_pressed, pattern=r"^review:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))

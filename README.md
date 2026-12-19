@@ -72,6 +72,7 @@ Reel video ───────────────────────
 | `/usage` | How often you used each command (only the names are counted) |
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/weekly` | Sends the Sunday weekly review now. The Sunday review still comes as usual |
+| `/review` | **Old notes, Keep or Drop.** Shows your oldest notes that still have open actions, one at a time (5 per round). ✅ Keep leaves them (the note comes back after 30 days); 🗑 Drop skips all its open actions (`/undocleanup` puts them back) |
 | `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
