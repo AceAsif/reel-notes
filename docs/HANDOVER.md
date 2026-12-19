@@ -274,7 +274,7 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
 |---|---|---|---|
 | 1 | (Done 2026-12-15) **Pick 3 for this week** (`/week`). The Sunday review shows your top actions as buttons. Tap up to 3. The nudge uses only those. | 🟡 | Half of the open actions are 🔥, so priority is not a plan. Three is a plan. |
 | 2 | **Keep or drop after 3 nudges.** Count the nudges per action. After 3 with no Done, ask: Keep / Drop. | 🟢 | An action ignored 3 times will not be done by a 4th message. |
-| 3 | **`/review` old notes.** One old note at a time with Keep / Drop buttons. | 🟡 | You choose your list, 5 notes per round. |
+| 3 | (Done 2026-12-19) **`/review` old notes.** One old note at a time with Keep / Drop buttons. | 🟡 | You choose your list, 5 notes per round. |
 | 4 | (Done 2026-12-04, #62) **Bring back an "Other idea".** `/note` shows a button to move an idea into the to-do list. | 🟢 | Extra ideas are plain bullets. You cannot bring one back from Telegram. |
 | 5 | **7-day habit check** for 🧠 actions. | 🟡 | 32 of the 110 open actions are habits. A habit is not a one-time tick. |
 | 6 | (Done 2026-11-26) **`/tools` list.** All tools and repos from all notes, with the number of notes that mention each. | 🟢 | A tool in 4 reels is a strong sign to try it first. |

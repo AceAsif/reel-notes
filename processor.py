@@ -4067,6 +4067,41 @@ def toggle_pick(aid: str) -> bool | None:
     return result
 
 
+# ---- /review: old notes one at a time, Keep or Drop ----------------------------------------
+
+REVIEW_ROUND = 5          # notes per /review round
+REVIEW_AGAIN_DAYS = 30    # a kept note comes back for review after this many days
+
+
+def review_item(name: str) -> dict | None:
+    """One note's title, date, summary and open actions (None when it has none left)."""
+    actions = [a for a in open_actions() if a["path"].name == name]
+    if not actions:
+        return None
+    summary = " ".join(note_sections(actions[0]["path"]).get("Summary", []))
+    return {"name": name, "title": actions[0]["title"], "date": name[:10],
+            "summary": summary if len(summary) <= 200 else summary[:197] + "...",
+            "actions": actions}
+
+
+def review_queue(today: date | None = None) -> list[str]:
+    """Up to REVIEW_ROUND notes with open actions, oldest first, not reviewed in the last
+    REVIEW_AGAIN_DAYS days. Note file names only."""
+    today = today or date.today()
+    reviewed = load_state().get("reviewed", {})
+    names = sorted({a["path"].name for a in open_actions()})
+    fresh = [n for n in names
+             if not reviewed.get(n) or (today - date.fromisoformat(reviewed[n])).days >= REVIEW_AGAIN_DAYS]
+    return fresh[:REVIEW_ROUND]
+
+
+@_locked(_write_lock)
+def mark_reviewed(name: str, today: date | None = None) -> None:
+    state = load_state()
+    state.setdefault("reviewed", {})[name] = (today or date.today()).isoformat()
+    save_state(state)
+
+
 @_locked(_write_lock)
 def reset_picks() -> None:
     """A new week: forget last week's picks."""
