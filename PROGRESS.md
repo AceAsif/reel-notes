@@ -266,3 +266,24 @@ and a marked name gets no GitHub lookup. Alpaca was not in the catalog, and `lin
   Netlify. Left out on purpose because the name means other things too: Bolt, Gamma, Runway, Make.
 - Review fixes: main words are matched as whole words ("pro" is not in "professional"); "github" and "extension" count as generic.
 - Tests: 5 more in `tests/test_link_fits.py`. 949 passed.
+
+# Progress - 15 features, December 2026 (one branch and PR each)
+Status: all PRs open, none merged. Full details and Telegram test steps: docs/FEATURES_2026-12-REPORT.md.
+
+## Done
+- PRs #99 to #112: Examples shown, no Focus next week, /usage never-used
+  list, notes read in a thread (audit 3), open_actions one pass (audit 6), 4 unused functions
+  removed (audit 7), /review, /habit (with one habit at a time), web articles, /quiz, /triage,
+  one normal to-do per reel with Make it high, a day and time for the week's picks, auto lookups.
+- Each branch: full test suite and the chat simulator (25/25 PASS) before its PR.
+
+## Next step
+- Owner merges in the order in the report; ask for a rebase if a PR shows a conflict.
+- Then: hide the commands chosen from /usage; HANDOVER "max 2 Practice actions" line; the weekly
+  review text in a thread; pass one action list through the daily brief.
+
+## Decisions
+- This entry is at the bottom, and the feature branches (after #99) do not edit PROGRESS.md, so
+  the parallel PRs do not conflict on it.
+- /triage "Do" = high priority (do soon), not done. Auto lookups and Try it never tick done.
+- The pick time uses the TIMEZONE setting; no city name in the public repo.
