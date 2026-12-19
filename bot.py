@@ -139,7 +139,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                                         "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n")
     await update.message.reply_text(
         "Hi! " + setup +
-        "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
+        "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
         "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
@@ -331,6 +331,11 @@ LINK_PATTERN = (r"https?://\S*(instagram\.com|facebook\.com|fb\.watch|"
                 r"(?<![\w-])threads\.(?:com|net)|(?<![\w-])(?:x|twitter)\.com)\S*")
 
 
+# A message that is only a link to any other web page: the page's text becomes a note.
+# A link inside a sentence stays a chat message.
+ARTICLE_PATTERN = r"^\s*https?://\S+\s*$"
+
+
 def saved_when(path: Path, text: str) -> str:
     """When the note was saved: its Date line or file name (PC clock), else the file time in TIMEZONE."""
     saved = processor._note_date(path, text.splitlines()[:12])
@@ -413,11 +418,11 @@ async def save_again_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 
 async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """You paste a reel link; the bot downloads it and makes the note."""
+    """You paste a reel link (or a web article link); the bot makes the note."""
     if not is_allowed(update):
         return
     msg = update.message
-    url = re.search(LINK_PATTERN, msg.text).group(0)
+    url = (re.search(LINK_PATTERN, msg.text) or re.search(ARTICLE_PATTERN, msg.text)).group(0).strip()
     if processor.normalise_url(url) in _links_in_line:
         await msg.reply_text("Already in the queue.")
         return
@@ -445,6 +450,8 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
     note: a share link only shows its video ID then. /redo and Save again pass none, so they
     always make the note. The link stays in pending_jobs.json until it is done, so a restart
     resumes it (`job` is that entry when resuming)."""
+    if not re.search(LINK_PATTERN, url):         # not a video site: a web article
+        return await note_from_article(status, url)
     key = processor.normalise_url(url)
     _links_in_line.append(key)
     # getattr: test stand-ins for the status message have no chat
@@ -497,6 +504,27 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
         if not stopped:
             processor.drop_pending_job(job)
 
+    await send_note_reply(status, data, note_path)
+    return note_path
+
+
+async def note_from_article(status, url: str) -> Path | None:
+    """A web page → a note (one request, no login). Uses the same queue as videos (the AI)."""
+    key = processor.normalise_url(url)
+    _links_in_line.append(key)
+    try:
+        async with video_turn(status, "Your turn ⏳ Reading the page..."):
+            await status.edit_text("Reading the page ⏳ Making the note...")
+            note_path, data = await asyncio.to_thread(processor.article_note, url)
+    except processor.VideoNotSaved as exc:
+        await status.edit_text(str(exc))
+        return None
+    except Exception as exc:
+        traceback.print_exc()
+        await status.edit_text(f"❌ Something went wrong with that page: {exc}")
+        return None
+    finally:
+        _links_in_line.remove(key)
     await send_note_reply(status, data, note_path)
     return note_path
 
@@ -1789,7 +1817,57 @@ async def send_nudge(bot, chat_id: int, intro: str) -> dict | None:
     text, buttons = nudge_message(action, intro)
     await bot.send_message(chat_id, text, reply_markup=buttons)
     await count_shown(functools.partial(bot.send_message, chat_id), action)
+    await send_lookup(functools.partial(bot.send_message, chat_id), action)
     return action
+
+
+async def send_lookup(send, action: dict) -> None:
+    """A 🔗 "look up / set up" action with a page link: read the page, the local AI sums it up
+    in about 5 lines, then ask Try it / Drop it. Nothing is ticked without your tap."""
+    if action.get("kind") != "lookup":
+        return
+    try:
+        found = await asyncio.to_thread(processor.lookup_summary, action)
+    except processor.LookupFailed as exc:
+        await send(f"🔎 {exc}")
+        return
+    except Exception as exc:                        # a side message must never break the nudge
+        print(f"lookup failed: {exc!r}")
+        await send("🔎 I could not look that page up right now.")
+        return
+    if found is None:                               # no page link, only the reel: nothing to read
+        return
+    aid = processor.action_id(action)
+    await send("\n".join([f"🔎 I looked it up: {found['title'] or found['link']}",
+                          *[f"• {line}" for line in found["lines"]],
+                          f"🔗 {found['link']}", "", "Try it, or drop it?"]),
+               reply_markup=InlineKeyboardMarkup([[
+                   InlineKeyboardButton("✅ Try it", callback_data=f"lookup:try:{aid}"),
+                   InlineKeyboardButton("🗑 Drop it", callback_data=f"lookup:drop:{aid}")]]),
+               disable_web_page_preview=True)
+
+
+async def lookup_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Try it = 🔥 high priority, with a Done button for when you did it. Drop it = skip
+    (/undocleanup puts it back). Neither ticks the action done."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, aid = query.data.split(":", 2)
+    found = await asyncio.to_thread(processor.find_action, aid)
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_reply_markup(None)
+    if found is None:
+        await query.message.reply_text("This action is already done or skipped.")
+    elif what == "try":
+        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+        await query.message.reply_text(
+            f"🔥 Good. It is now high priority: {found[1]['action']}\nTap Done when you have tried it.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Done", callback_data=f"nudge:done:{aid}")]]))
+    else:
+        await asyncio.to_thread(processor.skip_with_undo, [aid], True)
+        await query.message.reply_text(f"🗑 Dropped: {found[1]['action']}\nWrong? Send /undocleanup to put it back.")
 
 
 async def count_shown(send, action: dict) -> None:
@@ -1891,6 +1969,7 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
         text, buttons = nudge_message(action, "🔁 How about this one?")
         await query.edit_message_text(text, reply_markup=buttons)
         await count_shown(query.message.reply_text, action)
+        await send_lookup(query.message.reply_text, action)
         return
     found = processor.find_action(aid)
     if found is None:
@@ -2537,6 +2616,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("week", week))
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
+    app.add_handler(CallbackQueryHandler(lookup_button_pressed, pattern=r"^lookup:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))
@@ -2591,7 +2671,8 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(reminder_button_pressed, pattern=r"^rem:"))
     app.add_handler(MessageHandler(filters.VIDEO | filters.Document.VIDEO, handle_video))
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo))
-    app.add_handler(MessageHandler(filters.TEXT & filters.Regex(LINK_PATTERN), handle_link))
+    app.add_handler(MessageHandler(filters.TEXT & (filters.Regex(LINK_PATTERN) | filters.Regex(ARTICLE_PATTERN)),
+                                   handle_link))
     # Everything else you type (not a /command) is a chat message about your notes.
     # Added after the link handler, so links still become notes.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))

@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -1988,6 +1989,78 @@ def process_videos(videos: list[Path], source: str = "", caption: str = "",
     return save_note(data, transcript, screen, source, language, caption), data
 
 
+# ---- web articles: a page's text becomes a note -------------------------------------------
+
+ARTICLE_MAX = 15000          # characters of page text given to the AI (like SCREEN_MAX)
+ARTICLE_MIN = 300            # less text than this: a login wall, a video page or an empty shell
+ARTICLE_SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "header", "footer", "aside",
+                     "form", "button", "template"}
+
+
+class _PageText(HTMLParser):
+    """The <title> and the readable text of a page, without menus, scripts and footers."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title, self.parts, self._skip, self._in_title = "", [], 0, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ARTICLE_SKIP_TAGS:
+            self._skip += 1
+        self._in_title = tag == "title"
+        if tag in ("p", "br", "li", "h1", "h2", "h3", "h4", "tr", "div", "pre"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ARTICLE_SKIP_TAGS and self._skip:
+            self._skip -= 1
+        self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self._skip:
+            self.parts.append(data)
+
+
+def page_text(html: str) -> tuple[str, str]:
+    """(title, text) of an HTML page: blank lines and runs of spaces squeezed."""
+    parser = _PageText()
+    parser.feed(html)
+    lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
+    return " ".join(parser.title.split()), "\n".join(line for line in lines if line)
+
+
+def fetch_article(url: str) -> tuple[str, str]:
+    """Download one web page (one request, no login) → (title, text). Raises VideoNotSaved
+    with a short reason when the page can't be read."""
+    try:
+        resp = requests.get(url, headers=threads_link.HEADERS, timeout=20)
+    except requests.RequestException as exc:
+        raise VideoNotSaved(f"❌ I could not open that page ({type(exc).__name__}). "
+                            "Check the link, or try again later.") from exc
+    if resp.status_code != 200:
+        raise VideoNotSaved(f"❌ The page answered with error {resp.status_code}, so I made no note. "
+                            "It may need a login.")
+    if "html" not in resp.headers.get("Content-Type", "html").lower():
+        raise VideoNotSaved("❌ That link is not a web page (it may be a file), so I made no note.")
+    title, text = page_text(resp.text)
+    if len(text) < ARTICLE_MIN:
+        raise VideoNotSaved("❌ That page has almost no text I can read (it may need a login or "
+                            "show its text with JavaScript), so I made no note.")
+    return title, text[:ARTICLE_MAX]
+
+
+def article_note(url: str) -> tuple[Path, dict]:
+    """A web article → one note. Its text goes where a reel's transcript goes."""
+    title, text = fetch_article(url)
+    caption = f"Web article: {title}" if title else "Web article"
+    started = time.perf_counter()
+    data = summarise(fix_names(text), "", caption)
+    data["timings"] = {"ai": time.perf_counter() - started}
+    data["language"] = "en"
+    return save_note(data, text, "", url, "en", caption), data
+
+
 YOUTUBE_ID_RE = re.compile(
     r"(?:youtube\.com/(?:shorts/|watch\?(?:.*&)?v=|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})")
 
@@ -3842,6 +3915,57 @@ def action_details(action: dict) -> dict:
     points = [line.lstrip("- ").strip() for line in s.get("Key points", [])]
     points = [x if len(x) <= 160 else x[:157].rstrip() + "..." for x in points[:2]]
     return {"link": link, "is_reel": is_reel and bool(link), "points": points}
+
+
+# ---- auto lookups: a "look up / set up" action, read for you ----------------------------
+# Only the page address leaves this PC (one request); the summary is made by the local AI.
+
+class LookupFailed(RuntimeError):
+    """The page of a lookup action could not be read or summed up. The message says why."""
+
+
+LOOKUP_PROMPT = """Below is the text of a web page. I saved this to-do: "<<ACTION>>".
+Sum up the page for someone deciding whether to try it, in at most 5 lines, one short sentence
+each: what it is, what it does, how to start (an install command if the page shows one), if it
+is free or paid (only if the page says), and one thing to watch out for.
+Use only facts from the page. Write simple English.
+Return ONLY a JSON object: {"lines": ["...", "..."]}
+
+PAGE:
+<<PAGE>>
+"""
+LOOKUP_SCHEMA = _obj({"lines": {"type": "array", "items": _STR}})
+REPO_PAGE_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
+
+
+def lookup_page(url: str) -> tuple[str, str]:
+    """(title, text) of the page. A GitHub repo: its README (the useful part of the page)."""
+    m = REPO_PAGE_RE.match(url)
+    if m:
+        try:
+            r = requests.get(f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/HEAD/README.md", timeout=20)
+            if r.status_code == 200 and len(r.text) >= ARTICLE_MIN:
+                return f"{m[1]}/{m[2]}", r.text[:ARTICLE_MAX]
+        except requests.RequestException:
+            pass                                   # try the normal page below
+    try:
+        return fetch_article(url)
+    except VideoNotSaved as exc:
+        raise LookupFailed(str(exc).replace("so I made no note", "so I could not look it up")) from exc
+
+
+def lookup_summary(action: dict) -> dict | None:
+    """{'link', 'title', 'lines'} for a 🔗 lookup action with a real page link (not the reel).
+    None when there is no page to read. Raises LookupFailed with a reason."""
+    details = action_details(action)
+    if not details["link"] or details["is_reel"]:
+        return None
+    title, text = lookup_page(details["link"])
+    prompt = LOOKUP_PROMPT.replace("<<ACTION>>", action["action"]).replace("<<PAGE>>", text)
+    lines = text_list(ask_ollama_json(prompt, schema=LOOKUP_SCHEMA, timeout=300).get("lines"))[:5]
+    if not lines:
+        raise LookupFailed("The AI gave no summary of that page. Open it yourself: " + details["link"])
+    return {"link": details["link"], "title": title, "lines": lines}
 
 
 @_locked(_write_lock)
