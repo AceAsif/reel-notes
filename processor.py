@@ -2298,7 +2298,7 @@ def open_actions() -> list[dict]:
         title = lines[0].lstrip("# ").strip() if lines else note.stem
         category = next((ln.split(": ", 1)[1].strip() for ln in lines[:8]
                          if ln.startswith(("- Type: ", "- Category: "))), "")
-        section = ""
+        section, seen = "", {}           # seen: how often each action text came before in this note
         for i, line in enumerate(lines):
             if line.startswith("## "):
                 section = line[3:].strip()
@@ -2307,7 +2307,7 @@ def open_actions() -> list[dict]:
                 priority, text = split_priority(strip_status(line[6:].strip()))
                 stored_kind, text = split_kind(text)
                 text, due = split_due(text)
-                repeat = sum(r["path"] == note and r["action"] == text for r in results) + 1
+                repeat = seen[text] = seen.get(text, 0) + 1
                 results.append({"path": note, "line": i, "title": title, "section": section,
                                 "action": text, "priority": priority, "due": due,
                                 "kind": stored_kind or guess_kind(text, category),
