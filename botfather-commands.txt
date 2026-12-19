@@ -27,6 +27,7 @@ help - Show the command list
 weekly - Send the weekly review now
 week - Pick 3 actions for this week
 ask - Ask a question about your notes
+quiz - One question to check you remember an older note
 remind - Set a reminder, e.g. /remind 3 friday
 reminders - List upcoming reminders
 unremind - Cancel a reminder, e.g. /unremind 1

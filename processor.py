@@ -11,6 +11,7 @@ import functools
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -4546,6 +4547,69 @@ def due_jobs(now: datetime, sent: dict, rules: dict) -> list[tuple[str, str]]:
         elif str(sent[kind]) < slot:
             due.append((kind, slot))
     return due
+
+
+# ---- /quiz: one question from a saved note (local AI) ------------------------------------
+
+QUIZ_MIN_DAYS = 3          # quiz notes saved at least this long ago (recalling is the point)
+QUIZ_TRIES = 30            # notes looked at before giving up
+
+QUIZ_PROMPT = """Below are the key points of a note I saved. Write ONE multiple-choice question
+that checks I remember the most useful point. Use only facts from the key points.
+Write simple English: short sentences and easy words.
+
+Return ONLY a JSON object:
+- "question": the question (one sentence)
+- "options": exactly 3 short answers; exactly one is right, the other two are wrong but sound real
+- "answer": the number of the right option: 0, 1 or 2
+- "why": one short sentence that explains the right answer
+
+KEY POINTS:
+<<POINTS>>
+"""
+
+QUIZ_SCHEMA = _obj({"question": _STR, "options": {"type": "array", "items": _STR},
+                    "answer": {"type": "integer"}, "why": _STR})
+
+
+def quiz_note(today: date | None = None, pick=random.shuffle) -> tuple[Path, list[str]] | None:
+    """A random note saved QUIZ_MIN_DAYS or more ago with at least 2 key points: (path, points)."""
+    if not NOTES_DIR.exists():
+        return None
+    cutoff = ((today or date.today()) - timedelta(days=QUIZ_MIN_DAYS)).isoformat()
+    paths = [p for p in note_paths(NOTES_DIR) if p.name[:10] <= cutoff]
+    pick(paths)
+    for path in paths[:QUIZ_TRIES]:
+        try:
+            s = note_sections(path)
+        except (OSError, UnicodeDecodeError):
+            continue
+        points = [ln.lstrip("- ").strip() for ln in s.get("Key points", []) + s.get("Techniques", [])]
+        points = [p for p in points if p and not LOW_PRIORITY_RE.search(p)]
+        if len(points) >= 2:
+            return path, points[:8]
+    return None
+
+
+def make_quiz(today: date | None = None) -> dict | None:
+    """{question, options, answer, why, path, title} from one older note, or None when there is
+    no note to ask about or the AI gave no usable question. Local AI only."""
+    found = quiz_note(today)
+    if not found:
+        return None
+    path, points = found
+    data = ask_ollama_json(QUIZ_PROMPT.replace("<<POINTS>>", "\n".join(f"- {p}" for p in points)),
+                           schema=QUIZ_SCHEMA, timeout=180)
+    options = text_list(data.get("options"))
+    answer = data.get("answer")
+    if not text_of(data.get("question")) or len(options) != 3 or isinstance(answer, bool) \
+            or answer not in (0, 1, 2) or len({o.lower() for o in options}) != 3:
+        return None
+    right = options[answer]
+    random.shuffle(options)                  # small models like to put the right answer first
+    return {"question": text_of(data["question"]), "options": options, "answer": options.index(right),
+            "why": text_of(data.get("why")), "path": str(path),
+            "title": note_sections(path)["title"]}
 
 
 # ---- chat mode: talk to the bot about your notes ----------------------------
