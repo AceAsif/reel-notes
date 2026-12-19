@@ -2305,6 +2305,15 @@ async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
     await send_weekly_review(context.bot, chat_id, context.application.user_data[chat_id])
 
 
+DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+PICK_TIMES = ("07:00", "08:00", "10:00", "12:00", "14:00", "17:00", "19:00", "21:00")
+
+
+def pick_time_rule() -> dict:
+    when = processor.pick_time()
+    return {"every": "week", "weekday": when["weekday"], "at": clock(when["at"], "pick time") or (10, 0)}
+
+
 def week_picker() -> tuple[str, InlineKeyboardMarkup | None]:
     """'Pick 3 for this week': one button per top action, ✅ on the ones you picked."""
     if not processor.notes_ready():
@@ -2317,9 +2326,56 @@ def week_picker() -> tuple[str, InlineKeyboardMarkup | None]:
         f"{'✅' if processor.action_id(a) in picks else '☐'} {a['action'][:50]}",
         callback_data=f"week:{processor.action_id(a)}")] for a in choices]
     chosen = sum(processor.action_id(a) in picks for a in choices)
+    when = processor.pick_time()
+    day = DAY_NAMES[when["weekday"]]
+    rows.append([InlineKeyboardButton(f"📅 {day[:3]} ▸", callback_data="picktime:day"),
+                 InlineKeyboardButton(f"🕙 {when['at']} ▸", callback_data="picktime:time")])
     return (f"⭐ Pick {processor.PICKS_MAX} for this week ({chosen}/{processor.PICKS_MAX} picked).\n"
-            "Tap to pick, tap again to remove. The daily nudge uses only your picks.",
+            "Tap to pick, tap again to remove. The daily nudge uses only your picks.\n"
+            f"⏰ Time for your picks: {day} at {when['at']}. I send them to you then. "
+            "Tap 📅 or 🕙 to change it.",
             InlineKeyboardMarkup(rows))
+
+
+async def pick_time_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """📅 / 🕙 under the picks: move to the next day or time. The new time counts from now:
+    a time already passed this week is not sent late."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    when = processor.pick_time()
+    if query.data == "picktime:day":
+        when["weekday"] = (when["weekday"] + 1) % 7
+    else:
+        at = when["at"]
+        when["at"] = PICK_TIMES[(PICK_TIMES.index(at) + 1) % len(PICK_TIMES)] if at in PICK_TIMES else PICK_TIMES[0]
+    await asyncio.to_thread(processor.set_pick_time, when["weekday"], when["at"])
+    sent = processor.load_sent_jobs()
+    slot = processor.last_slot(pick_time_rule(), datetime.datetime.now(TIMEZONE))
+    if slot:
+        sent["picks"] = slot.isoformat()
+        processor.save_sent_jobs(sent)
+    text, keyboard = await asyncio.to_thread(week_picker)
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_text(text, reply_markup=keyboard)
+
+
+async def picks_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """At the time you chose: your open picks, each with a Done button."""
+    if not processor.notes_ready():
+        return
+    picks = await asyncio.to_thread(processor.picked_actions)
+    if not picks:
+        await context.bot.send_message(context.job.chat_id,
+                                       "⏰ Time for your picks, but none are open. Pick 3: /week")
+        return
+    lines = ["⏰ Time for your picks this week:"] + [
+        f"{n}. {processor.kind_icon(a['kind'])}{a['action']}" for n, a in enumerate(picks, start=1)]
+    rows = [[InlineKeyboardButton(f"✅ {n} done", callback_data=f"nudge:done:{processor.action_id(a)}")]
+            for n, a in enumerate(picks, start=1)]
+    await context.bot.send_message(context.job.chat_id, "\n".join(lines),
+                                   reply_markup=InlineKeyboardMarkup(rows))
 
 
 async def week(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2400,6 +2456,7 @@ def job_rules() -> dict:
     if clock(NUDGE_TIME, "NUDGE_TIME"):
         rules["nudge"] = {"every": "day", "at": clock(NUDGE_TIME, "NUDGE_TIME")}
     rules["weekly"] = {"every": "week", "weekday": 6, "at": (9, 0)}          # Sunday 9:00 am
+    rules["picks"] = pick_time_rule()                                        # you choose it in /week
     if RESURFACE != "off":
         rules["resurface"] = {"every": "week", "weekday": 2, "at": (19, 0)}  # Wednesday 7:00 pm
     rules["monthly"] = {"every": "month", "day": 1, "at": (9, 30)}           # 1st, 9:30 am
@@ -2409,7 +2466,7 @@ def job_rules() -> dict:
 
 
 JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekly_resurface,
-               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update}
+               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "picks": picks_reminder}
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2537,6 +2594,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("week", week))
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
+    app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))

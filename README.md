@@ -72,7 +72,7 @@ Reel video ───────────────────────
 | `/usage` | How often you used each command (only the names are counted) |
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/weekly` | Sends the Sunday weekly review now. The Sunday review still comes as usual |
-| `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week |
+| `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week. The last row sets **when to do them**: 📅 day and 🕙 time (default Saturday 10:00, in your `TIMEZONE`). Each tap moves to the next day or time. At that time the bot sends your open picks, each with a ✅ Done button |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
 | `/relink 1` | Looks again for links in note 1 (from your last `/notes`): every "No link found" line gets a link from past notes or `tool_catalog.json` if one is known, else a clear GitHub match by name (only the tool name is sent). A video the note's text names gets a close YouTube match (a local AI step lists the videos; only their titles and creators are sent). A weak match keeps "(unverified)". An empty line for a tool that is already linked is removed. INDEX.md and the search index are updated |

@@ -28,7 +28,7 @@ def aid(text: str) -> str:
 def test_picker_shows_top_8_highest_first_and_ticks_picks():
     note(*[f"🔗 Normal {i}" for i in range(9)], "🔥 🔗 Urgent")
     text, kb = bot.week_picker()
-    labels = [row[0].text for row in kb.inline_keyboard]
+    labels = [row[0].text for row in kb.inline_keyboard[:-1]]     # the last row is the pick time
     assert len(labels) == 8 and labels[0] == "☐ Urgent"
     assert "0/3 picked" in text
     processor.toggle_pick(aid("Urgent"))
@@ -122,3 +122,40 @@ def test_week_button_press_ticks_and_full_shows_alert(monkeypatch):
     assert edits[-1].inline_keyboard[2][0].text == "✅ A2"
     press(f"week:{aid('A3')}")
     assert "already have 3" in answers[-1] and len(edits) == 3
+
+
+def test_pick_time_defaults_to_saturday_10_and_buttons_change_it(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    note("🔗 A0")
+    text, kb = bot.week_picker()
+    assert "Time for your picks: Saturday at 10:00" in text
+    assert [b.callback_data for b in kb.inline_keyboard[-1]] == ["picktime:day", "picktime:time"]
+    assert bot.job_rules()["picks"] == {"every": "week", "weekday": 5, "at": (10, 0)}
+    edits = []
+    async def answer(*a, **k): pass
+    async def edit(t, reply_markup=None):
+        edits.append(t)
+    for data in ("picktime:day", "picktime:time"):
+        query = types.SimpleNamespace(data=data, answer=answer, edit_message_text=edit)
+        asyncio.run(bot.pick_time_pressed(types.SimpleNamespace(
+            callback_query=query, effective_user=types.SimpleNamespace(id=1)), None))
+    assert processor.pick_time() == {"weekday": 6, "at": "12:00"}
+    assert "Sunday at 12:00" in edits[-1]
+    assert bot.job_rules()["picks"] == {"every": "week", "weekday": 6, "at": (12, 0)}
+    assert "picks" in processor.load_sent_jobs()      # a time already passed is not sent late
+
+
+def test_picks_reminder_lists_open_picks_with_done_buttons():
+    note("🔗 A0", "🔗 A1")
+    sent = []
+    async def send_message(chat_id, text, reply_markup=None):
+        sent.append((text, reply_markup))
+    ctx = types.SimpleNamespace(job=types.SimpleNamespace(chat_id=1),
+                                bot=types.SimpleNamespace(send_message=send_message))
+    asyncio.run(bot.picks_reminder(ctx))
+    assert sent[-1][0].endswith("none are open. Pick 3: /week")
+    processor.toggle_pick(aid("A1"))
+    asyncio.run(bot.picks_reminder(ctx))
+    text, kb = sent[-1]
+    assert text == "⏰ Time for your picks this week:\n1. 🔗 A1"
+    assert kb.inline_keyboard[0][0].callback_data == f"nudge:done:{aid('A1')}"
