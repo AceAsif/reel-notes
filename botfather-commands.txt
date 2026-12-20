@@ -26,6 +26,7 @@ start - Show help and your user ID
 help - Show the command list
 weekly - Send the weekly review now
 week - Pick 3 actions for this week
+review - Old notes one at a time: keep or drop
 ask - Ask a question about your notes
 remind - Set a reminder, e.g. /remind 3 friday
 reminders - List upcoming reminders
