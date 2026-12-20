@@ -27,6 +27,7 @@ help - Show the command list
 weekly - Send the weekly review now
 week - Pick 3 actions for this week
 review - Old notes one at a time: keep or drop
+habit - One habit for 7 days, checked each evening
 ask - Ask a question about your notes
 remind - Set a reminder, e.g. /remind 3 friday
 reminders - List upcoming reminders

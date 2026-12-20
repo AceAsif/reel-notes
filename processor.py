@@ -3785,6 +3785,56 @@ def skip_actions_by_id(ids: list[str]) -> list[str]:
     return complete_actions(numbers, "-") if numbers else []
 
 
+# ---- one habit at a time, checked for 7 days ---------------------------------------------
+# A 🧠 habit is not a one-time tick. You pick ONE habit action; for 7 days the bot asks each
+# evening "did you do it?". Then: it's a habit now (ticked done), one more week, or drop it.
+# Saved in the state file as {"id", "start", "log": {date: true/false}}.
+
+HABIT_DAYS = 7
+HABIT_CHOICES = 6
+
+
+def habit_choices() -> list[dict]:
+    """The open 🧠 habit actions to pick from, highest priority first."""
+    return [a for a in open_actions() if a["kind"] == "habit"][:HABIT_CHOICES]
+
+
+def active_habit(today: date | None = None) -> dict | None:
+    """The habit you picked, with its action, day number (1-7, more when the week is over)
+    and log. None when there is none, or its action was done or skipped meanwhile."""
+    habit = load_state().get("habit")
+    if not habit:
+        return None
+    found = find_action(habit["id"])
+    if found is None:
+        return None
+    day = ((today or date.today()) - date.fromisoformat(habit["start"])).days + 1
+    return dict(habit, action=found[1], number=found[0], day=day)
+
+
+@_locked(_write_lock)
+def start_habit(aid: str, today: date | None = None) -> None:
+    """Pick this habit for the next 7 days. It replaces any other: one habit at a time."""
+    state = load_state()
+    state["habit"] = {"id": aid, "start": (today or date.today()).isoformat(), "log": {}}
+    save_state(state)
+
+
+@_locked(_write_lock)
+def log_habit(did: bool, today: date | None = None) -> None:
+    state = load_state()
+    if state.get("habit"):
+        state["habit"]["log"][(today or date.today()).isoformat()] = did
+        save_state(state)
+
+
+@_locked(_write_lock)
+def end_habit() -> None:
+    state = load_state()
+    state.pop("habit", None)
+    save_state(state)
+
+
 # ---- small private state (what was shown when, counters) ---------------------------------
 
 STATE_FILE = Path(os.getenv("BOT_STATE_FILE", "bot_state.json"))

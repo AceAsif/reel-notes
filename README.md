@@ -73,6 +73,7 @@ Reel video ───────────────────────
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/weekly` | Sends the Sunday weekly review now. The Sunday review still comes as usual |
 | `/review` | **Old notes, Keep or Drop.** Shows your oldest notes that still have open actions, one at a time (5 per round). ✅ Keep leaves them (the note comes back after 30 days); 🗑 Drop skips all its open actions (`/undocleanup` puts them back) |
+| `/habit` | **One habit at a time.** Pick ONE 🧠 habit action. For 7 days the bot asks each evening (`HABIT_TIME`, default 20:00) "Did you do it today?". After 7 days: ✅ It's a habit now (ticked done), 🔁 One more week, or 🗑 Drop it. Picking another habit replaces the current one |
 | `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
@@ -374,6 +375,7 @@ The bot only works while it is running. Messages sent while it's off wait on Tel
 | `FRAME_EVERY_SECONDS` | `2` | How often a frame is read for on-screen text |
 | `MAX_MINUTES` | `10` | Longest video accepted (for YouTube links) |
 | `ASK_LEARNING` | `on` | Ask "What did you learn?" after a Done; `off` to disable |
+| `HABIT_TIME` | `20:00` | Evening "did you do your habit?" check (`/habit`); `off` to disable |
 | `RESURFACE` | `on` | Weekly "remember this?" message; `off` to disable |
 | `NUDGE_TIME` | `08:00` | Time for the daily nudge (24-hour), or `off` |
 | `COOKIES_FILE` | — | Only if Instagram/Facebook downloads need a login |

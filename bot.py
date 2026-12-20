@@ -142,7 +142,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /review (old notes: keep or drop)  /stats\n"
+        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -1915,6 +1915,115 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
         await ask_learning(query.message, context, action)
 
 
+# ---- one habit at a time: a 7-day check ----------------------------------------
+
+HABIT_TIME = os.getenv("HABIT_TIME", "20:00").strip().lower()   # evening check; "off" to disable
+
+
+def habit_picker() -> tuple[str, InlineKeyboardMarkup | None]:
+    """Buttons for the open 🧠 habit actions: tap ONE to work on for 7 days."""
+    choices = processor.habit_choices()
+    if not choices:
+        return "No open 🧠 habit actions to pick from. Habits come from motivation reels.", None
+    rows = [[InlineKeyboardButton(a["action"][:60], callback_data=f"habit:pick:{processor.action_id(a)}")]
+            for a in choices]
+    when = f"Each evening at {HABIT_TIME}" if clock(HABIT_TIME, "HABIT_TIME") else "With /habit"
+    return (f"🧠 Pick ONE habit for the next {processor.HABIT_DAYS} days. "
+            f"{when} I ask if you did it.", InlineKeyboardMarkup(rows))
+
+
+def habit_status(habit: dict) -> tuple[str, InlineKeyboardMarkup]:
+    """Day N of 7 with Yes / Not today; after 7 days: habit now, one more week, or drop."""
+    did, text = sum(habit["log"].values()), habit["action"]["action"]
+    if habit["day"] > processor.HABIT_DAYS:
+        return (f"🏁 {processor.HABIT_DAYS} days of: {text}\nYou did it {did} of "
+                f"{processor.HABIT_DAYS} days. What now?",
+                InlineKeyboardMarkup([[InlineKeyboardButton("✅ It's a habit now", callback_data="habit:done")],
+                                      [InlineKeyboardButton("🔁 One more week", callback_data="habit:again")],
+                                      [InlineKeyboardButton("🗑 Drop it", callback_data="habit:drop")]]))
+    rows = []
+    if datetime.date.today().isoformat() not in habit["log"]:
+        rows.append([InlineKeyboardButton("✅ Did it today", callback_data="habit:yes"),
+                     InlineKeyboardButton("❌ Not today", callback_data="habit:no")])
+    rows.append([InlineKeyboardButton("🔁 Change habit", callback_data="habit:change")])
+    return (f"🧠 Your habit, day {habit['day']}/{processor.HABIT_DAYS}: {text}\n"
+            f"Done {did} of {len(habit['log'])} days so far.", InlineKeyboardMarkup(rows))
+
+
+async def habit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/habit = your one habit this week (or pick one)."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    habit = await asyncio.to_thread(processor.active_habit)
+    text, keyboard = await asyncio.to_thread(habit_status, habit) if habit else \
+        await asyncio.to_thread(habit_picker)
+    await update.message.reply_text(text, reply_markup=keyboard)
+
+
+async def habit_check(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Each evening: did you do your habit today? Nothing when no habit is picked."""
+    if not processor.notes_ready():
+        return
+    habit = await asyncio.to_thread(processor.active_habit)
+    if habit is None or datetime.date.today().isoformat() in habit["log"]:
+        return
+    text, keyboard = habit_status(habit)
+    await context.bot.send_message(context.job.chat_id, text, reply_markup=keyboard)
+
+
+async def habit_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    parts = query.data.split(":")                           # habit:<what>[:<action id>]
+    what, aid = parts[1], parts[2] if len(parts) > 2 else ""
+    if what in ("pick", "change"):
+        if what == "pick":
+            await asyncio.to_thread(processor.start_habit, aid)
+            habit = await asyncio.to_thread(processor.active_habit)
+            text, keyboard = (habit_status(habit) if habit
+                              else ("That action is already done or skipped. /habit", None))
+        else:
+            text, keyboard = await asyncio.to_thread(habit_picker)
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_text(text, reply_markup=keyboard)
+        return
+    habit = await asyncio.to_thread(processor.active_habit)
+    if habit is None:
+        await query.edit_message_text("No habit picked right now. Send /habit to pick one.")
+        return
+    name = habit["action"]["action"]
+    if what in ("yes", "no"):
+        await asyncio.to_thread(processor.log_habit, what == "yes")
+        habit = await asyncio.to_thread(processor.active_habit)
+        word = "💪 Done" if what == "yes" else "👌 Not today. Tomorrow is a new try"
+        await query.edit_message_text(f"{word}: {name}\nDay {habit['day']}/{processor.HABIT_DAYS}, "
+                                      f"done {sum(habit['log'].values())} of {len(habit['log'])} days.")
+        if habit["day"] >= processor.HABIT_DAYS:            # last day answered: what now?
+            text, keyboard = habit_status(dict(habit, day=processor.HABIT_DAYS + 1))
+            await query.message.reply_text(text, reply_markup=keyboard)
+        return
+    if what == "again":
+        await asyncio.to_thread(processor.start_habit, habit["id"])
+        await query.edit_message_text(f"🔁 One more week of: {name}")
+        return
+    if what == "done":
+        await asyncio.to_thread(processor.complete_actions, [habit["number"]], "x")
+        reply = f"🎉 {name} is a habit now. Ticked as done."
+    else:                                                   # drop
+        await asyncio.to_thread(processor.skip_with_undo, [habit["id"]], True)
+        reply = f"🗑 Dropped: {name}\nWrong? Send /undocleanup to put it back."
+    await asyncio.to_thread(processor.end_habit)
+    await query.edit_message_text(reply)
+    text, keyboard = await asyncio.to_thread(habit_picker)
+    if keyboard:
+        await query.message.reply_text("Next one? " + text, reply_markup=keyboard)
+
+
 # ---- reminders --------------------------------------------------------------
 
 REMIND_EXAMPLES = ("Examples:\n/remind 3 friday\n/remind 3 tomorrow 5pm\n"
@@ -2377,6 +2486,8 @@ def job_rules() -> dict:
     if clock(NUDGE_TIME, "NUDGE_TIME"):
         rules["nudge"] = {"every": "day", "at": clock(NUDGE_TIME, "NUDGE_TIME")}
     rules["weekly"] = {"every": "week", "weekday": 6, "at": (9, 0)}          # Sunday 9:00 am
+    if clock(HABIT_TIME, "HABIT_TIME"):
+        rules["habit"] = {"every": "day", "at": clock(HABIT_TIME, "HABIT_TIME")}
     if RESURFACE != "off":
         rules["resurface"] = {"every": "week", "weekday": 2, "at": (19, 0)}  # Wednesday 7:00 pm
     rules["monthly"] = {"every": "month", "day": 1, "at": (9, 30)}           # 1st, 9:30 am
@@ -2386,7 +2497,7 @@ def job_rules() -> dict:
 
 
 JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekly_resurface,
-               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update}
+               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "habit": habit_check}
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2600,6 +2711,8 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
     app.add_handler(CommandHandler("review", review))
     app.add_handler(CallbackQueryHandler(review_button_pressed, pattern=r"^review:"))
+    app.add_handler(CommandHandler("habit", habit_cmd))
+    app.add_handler(CallbackQueryHandler(habit_button_pressed, pattern=r"^habit:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))
