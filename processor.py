@@ -3822,8 +3822,9 @@ def count_usage(name: str) -> None:
     save_state(state)
 
 
-def usage_text() -> str:
-    """The counts for /usage, most used first."""
+def usage_text(commands=()) -> str:
+    """The counts for /usage, most used first. Then the `commands` never used: candidates
+    to hide from the help text and the BotFather list."""
     state = load_state()
     usage = state.get("usage", {})
     if not usage:
@@ -3831,6 +3832,10 @@ def usage_text() -> str:
     lines = [f"📊 What you used since {state.get('usage_since', '?')}:"]
     lines += [f"{n}× {name if name.startswith('(') else '/' + name}"
               for name, n in sorted(usage.items(), key=lambda kv: (-kv[1], kv[0]))]
+    unused = sorted(set(commands) - set(usage))
+    if unused:
+        lines += ["", f"😴 Never used ({len(unused)}), candidates to hide:",
+                  " ".join(f"/{c}" for c in unused)]
     return "\n".join(lines)
 
 

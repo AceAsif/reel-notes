@@ -2466,7 +2466,9 @@ async def count_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def usage(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/usage = how often you used each command."""
     if is_allowed(update):
-        await update.message.reply_text(processor.usage_text())
+        commands = {c for group in context.application.handlers.values() for h in group
+                    if isinstance(h, CommandHandler) for c in h.commands}
+        await update.message.reply_text(processor.usage_text(commands))
 
 
 async def ignore_edited(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

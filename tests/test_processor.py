@@ -1211,6 +1211,9 @@ def test_usage_counter_and_text():
     text = p.usage_text()
     assert text.splitlines()[1] == "2× /todo" and "1× (chat)" in text and "1× /ask" in text
     assert "since" in text.splitlines()[0]
+    assert "Never used" not in text
+    text = p.usage_text({"todo", "ask", "tags", "retag"})
+    assert text.splitlines()[-1] == "/retag /tags" and "Never used (2)" in text
 
 
 # ---- /tools: tools and plugins found in the notes ----------------------------------
