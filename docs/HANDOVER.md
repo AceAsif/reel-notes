@@ -301,7 +301,7 @@ open ones, 56 are ðŸ”¥ high (so "high" tells very little) and 32 are habits (ðŸ§
 
 ### Later (after the do-features)
 
-Voice note to action, web articles, quiz from notes, projects (group actions under one goal).
+Voice note to action, web articles, quiz from notes (quiz done 2026-12-19: `/quiz`), projects (group actions under one goal).
 These add more things to save or are about remembering. They do not fix "I do not act".
 
 ### Not now
