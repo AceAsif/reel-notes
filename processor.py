@@ -543,7 +543,6 @@ def clean_tags(tags) -> list[str]:
 
 # The video type. Saved as "- Type:" (older notes have "- Category:", read the same way).
 NOTE_CATEGORIES = ("tech", "motivation", "communication", "funny", "other")
-MAX_PRACTICE = 2        # a communication note keeps up to two "Practice" actions
 
 
 def text_of(value) -> str:
@@ -687,8 +686,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     clean_note_fields(data)       # wrong types can't crash the note any more
     kind = data["category"]       # the video type
     data["action_items"], extras, data["creator_offers"] = split_actions(
-        clean_actions(data.get("action_items", [])),
-        MAX_PRACTICE if kind == "communication" else MAX_ACTIONS)
+        clean_actions(data.get("action_items", [])))
     data["other_ideas"] = [a["text"] for a in extras]
     data["claims"] = clean_claims(data.get("claims", []))
     data["phrases"] = text_list(data.get("phrases")) if kind == "communication" else []
@@ -720,7 +718,23 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
         a["text"] = add_watch_link(a["text"], data["resources"])
     data["resources"] = drop_linkless_repeats(data["resources"])
     ensure_action(data)
+    one_new_action(data)
     return data
+
+
+def one_new_action(data: dict) -> None:
+    """Stop the pile growing: a new reel adds at most ONE to-do, at normal priority (the reply
+    has a "Make it high" button). A habit is that one to-do. Other actions go to Other ideas
+    (not on the to-do list). Changes `data`."""
+    actions = data.get("action_items", [])
+    keep = [] if data.get("habit") else actions[:1]
+    for a in keep:
+        a["priority"] = "normal"
+    if "habit_priority" in data:
+        data["habit_priority"] = "normal"
+    data["action_items"] = keep
+    data["other_ideas"] = drop_repeats([a["text"] for a in actions if a not in keep]
+                                       + data.get("other_ideas", []))
 
 
 ACTION_RETRY_PROMPT = """A note about a short video has no action yet. Give one or two concrete

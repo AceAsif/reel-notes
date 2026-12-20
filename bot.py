@@ -115,8 +115,12 @@ def format_reply(data: dict, note_path: Path) -> str:
 
 async def send_note_reply(status, data: dict, note_path: Path) -> None:
     """Show the finished note. If you have ticked nothing for a week, also ask about
-    ONE older action ("save one, do one"). That never blocks or delays the note."""
-    await status.edit_text(format_reply(data, note_path))
+    ONE older action ("save one, do one"). That never blocks or delays the note.
+    The new note's one to-do starts at normal priority: "Make it high" raises it."""
+    mine = [a for a in await asyncio.to_thread(processor.open_actions) if a["path"] == note_path]
+    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
+        "⬆️ Make it high", callback_data=f"high:{processor.action_id(mine[0])}")]]) if mine else None
+    await status.edit_text(format_reply(data, note_path), reply_markup=keyboard)
     reply = getattr(status, "reply_text", None)
     if reply is None or not processor.notes_ready():
         return
@@ -942,6 +946,22 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def high(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await change_priority(update, context, "high")
+
+
+async def make_high_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """"Make it high" under a new note: its one to-do becomes 🔥 high priority."""
+    query = update.callback_query
+    if not is_allowed(update):
+        await query.answer()
+        return
+    found = await asyncio.to_thread(processor.find_action, query.data.split(":", 1)[1])
+    if found is None:
+        await query.answer("This action is already done or skipped.")
+    else:
+        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+        await query.answer(f"🔥 Now high priority: {found[1]['action'][:150]}")
+    with contextlib.suppress(BadRequest):            # the button goes away
+        await query.edit_message_reply_markup(None)
 
 
 async def normal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2855,6 +2875,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
     app.add_handler(CommandHandler("triage", triage))
     app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
+    app.add_handler(CallbackQueryHandler(make_high_pressed, pattern=r"^high:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))

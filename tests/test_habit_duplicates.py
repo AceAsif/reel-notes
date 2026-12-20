@@ -70,29 +70,30 @@ def test_different_ideas(a, b):
 
 # ---- new notes: one entry --------------------------------------------------------------------
 
-def test_new_note_keeps_one_entry_with_the_actions_priority(notes, monkeypatch):
+def test_new_note_keeps_one_entry_at_normal_priority(notes, monkeypatch):
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema=None: model_answer(
         actions=[(ACTION, "high")]))
     data = p.summarise("words", "", "")
-    assert data["action_items"] == [] and data["habit"] == HABIT and data["habit_priority"] == "high"
+    assert data["action_items"] == [] and data["habit"] == HABIT and data["habit_priority"] == "normal"
     save(data)
     text = p.note_paths(notes)[0].read_text(encoding="utf-8")
-    assert f"## Habit to try\n- [ ] [open] 🔥 🧠 {HABIT}\n" in text
+    assert f"## Habit to try\n- [ ] [open] 🧠 {HABIT}\n" in text   # a new to-do starts normal
     open_now = p.open_actions()
     assert len(open_now) == 1                                      # ONE to-do, not two
-    assert (open_now[0]["priority"], open_now[0]["kind"], open_now[0]["action"]) == ("high", "habit", HABIT)
+    assert (open_now[0]["priority"], open_now[0]["kind"], open_now[0]["action"]) == ("normal", "habit", HABIT)
     assert open_now[0]["section"] == "Habit to try"
 
 
-def test_a_different_action_stays_next_to_the_habit(notes, monkeypatch):
+def test_a_different_action_goes_to_other_ideas_next_to_the_habit(notes, monkeypatch):
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema=None: model_answer(
         actions=[("Read the first chapter of Atomic Habits", "normal")]))
     data = p.summarise("words", "", "")
-    assert [a["text"] for a in data["action_items"]] == ["Read the first chapter of Atomic Habits"]
+    assert data["action_items"] == []                              # one new to-do per reel: the habit
+    assert data["other_ideas"][0] == "Read the first chapter of Atomic Habits"
     assert "habit_priority" not in data
     save(data)
     assert "- [ ] [open] " + HABIT + "\n" in p.note_paths(notes)[0].read_text(encoding="utf-8")   # no icons
-    assert len(p.open_actions()) == 2
+    assert len(p.open_actions()) == 1
 
 
 def test_best_priority_wins_and_a_repeated_other_idea_is_dropped(notes):

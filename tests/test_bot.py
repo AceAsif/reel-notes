@@ -240,7 +240,7 @@ class FakeShot:
         return types.SimpleNamespace(download_to_drive=dl)
     async def reply_text(self, t):
         self.replies.append(t)
-        async def edit(x): self.replies.append(x)
+        async def edit(x, **k): self.replies.append(x)
         return types.SimpleNamespace(edit_text=edit)
 
 
@@ -552,7 +552,7 @@ def saved_note(tmp_path, monkeypatch, actions, other_ideas=()):
     return bot.processor.save_note(data, "", "", "https://x/1"), data
 
 
-def test_new_note_reply_shows_type_icon_and_other_ideas_but_no_buttons(tmp_path, monkeypatch):
+def test_new_note_reply_shows_type_icon_other_ideas_and_a_make_it_high_button(tmp_path, monkeypatch):
     path, data = saved_note(tmp_path, monkeypatch, ["Ask Claude to plan it"], ["Try the demo"])
     text = bot.format_reply(data, path)
     assert "☐ 🤖 Ask Claude to plan it" in text
@@ -561,7 +561,19 @@ def test_new_note_reply_shows_type_icon_and_other_ideas_but_no_buttons(tmp_path,
     sent = {}
     async def edit_text(t, **kw): sent.update(text=t, kw=kw)
     asyncio.run(bot.send_note_reply(types.SimpleNamespace(edit_text=edit_text), data, path))
-    assert sent["text"] == text and "reply_markup" not in sent["kw"]
+    button = sent["kw"]["reply_markup"].inline_keyboard[0][0]
+    assert sent["text"] == text and button.text == "⬆️ Make it high"
+    aid = button.callback_data.split(":")[1]
+    assert bot.processor.find_action(aid)[1]["priority"] == "normal"
+    answers, edits = [], []
+    async def answer(t=None, **k): answers.append(t)
+    async def edit_markup(m): edits.append(m)
+    query = types.SimpleNamespace(data=button.callback_data, answer=answer,
+                                  edit_message_reply_markup=edit_markup)
+    asyncio.run(bot.make_high_pressed(types.SimpleNamespace(
+        callback_query=query, effective_user=types.SimpleNamespace(id=1)), None))
+    assert bot.processor.find_action(aid)[1]["priority"] == "high"
+    assert answers == ["🔥 Now high priority: Ask Claude to plan it"] and edits == [None]
 
 
 def test_note_without_actions_has_no_action_section_in_reply(tmp_path, monkeypatch):
