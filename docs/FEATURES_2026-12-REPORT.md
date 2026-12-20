@@ -4,44 +4,78 @@
 restarted. Each PR was tested on its own branch: the full test suite (`pytest -q`) and the chat
 simulator with the real local model (`tools/chat_sim.py --file tests/chat_scenarios.txt`).
 
-## Before you test
+## What you need to do (Monday)
 
-1. Merge the PRs you want (squash). Suggested order is below.
+1. **Merge ONE pull request: #114** ("All December features together"). It holds all 15 PRs
+   below, with the conflicts between them already fixed and tested. Then close #99 to #113
+   (their code is inside #114).
+   - Why not one by one: each PR merges cleanly on its own, but after #105 is merged, 7 others
+     (#106 to #112) conflict on GitHub (they add lines at the same places). If you still want
+     to merge them one by one, tell me after each conflict and I will rebase the next one.
 2. **Restart the bot from the tray** (right-click the tray icon, Restart). The bot only loads new
    code after a restart.
-3. New commands (`/review`, `/habit`, `/quiz`, `/triage`): paste `botfather-commands.txt` into
-   BotFather (`/setcommands`) so they show in the menu. They work without this too.
+3. Paste `botfather-commands.txt` into BotFather (`/setcommands`) so `/review`, `/habit`, `/quiz`
+   and `/triage` show in the menu. They work without this too.
+4. Do the Telegram tests: each feature section below has numbered steps. Only you can do these
+   (they need the real bot, your real notes and Telegram).
+5. Tell me which commands to hide (see `/usage`, feature 3) and anything that looked wrong.
 
-## Merge order and conflicts
+## Test status (re-run 2026-12-20/21, after you came back)
 
-All PRs start from the same `main`. Some touch the same files (`bot.py`, `README.md`,
-`botfather-commands.txt`), so after one is merged, a later one may show a conflict on GitHub.
-I placed new code in different spots to keep this rare. Suggested order:
+Everything I can test without you, re-run on every PR branch as it is on GitHub now:
 
-1. #99, #100, #101, #102, #103, #104 (small changes first)
-2. #105, #106, #108, #109, #110, #111 (new commands)
-3. #107 (web articles), then #112 (auto lookups: it is built on top of #107 and contains its commit)
+| PR | Feature | Full test suite | Chat simulator (real local AI) | Live check (real local AI) |
+|---|---|---|---|---|
+| #99 | Examples shown line | ✅ 1048 passed | ✅ 25/25 | ✅ 3 on-screen prompts went to Examples shown, not key points |
+| #100 | Remove "Focus next week" | ✅ 1043 passed (3 old tests removed) | ✅ 25/25 | — |
+| #101 | `/usage` never-used list | ✅ 1047 passed | ✅ 25/25 | — |
+| #102 | Notes read in a thread (audit #3) | ✅ 1047 passed | ✅ 25/25 | — |
+| #103 | `open_actions` one pass (audit #6) | ✅ 1047 passed | ✅ 25/25 | — |
+| #104 | Remove 4 unused functions (audit #7) | ✅ 1046 passed | ✅ 25/25 (first re-run showed 24 PASS, 0 FAIL; full output not kept; second re-run 25/25) | — |
+| #105 | `/review` | ✅ 1050 passed | ✅ 25/25 | — |
+| #106 | `/habit` (with one habit at a time) | ✅ 1050 passed | ✅ 25/25 | — |
+| #107 | Web article → note | ✅ 1055 passed | ✅ 25/25 | ✅ a Wikipedia article became a note (3 key points, 1 to-do) |
+| #108 | `/quiz` | ✅ 1050 passed | ✅ 25/25 | ✅ "How long should your first break be?" 20 / 10 / 5 minutes, right = 5 |
+| #109 | `/triage` | ✅ 1048 passed | ✅ 25/25 | — |
+| #110 | One normal to-do per reel | ✅ 1046 passed | ✅ 25/25 | ✅ a reel with 3 ideas gave 1 normal to-do + 1 other idea |
+| #111 | Time for picks | ✅ 1048 passed | ✅ 25/25 | — |
+| #112 | Auto lookups | ✅ 1060 passed | ✅ 25/25 | ✅ the Strix README became 5 clear lines |
+| #113 | This report (docs only) | ✅ 1046 passed | not needed (no code) | — |
+| #114 | **All of the above together** | ✅ 1078 passed | ✅ 25/25 | ✅ all 4 live checks above, on the combined code |
 
-If GitHub says a PR has a conflict, tell me the PR number and I will rebase it.
+**Failed:** nothing.
+
+**Found and fixed while re-testing:**
+- The merge conflicts between the PRs (see step 1 above). While joining them I also fixed 4
+  spots where a simple "keep both" would have been wrong: the `/start` help text (3 copies of
+  the same lines), the list of scheduled jobs, the `/week` row in the README, and one test.
+  No test caught the help-text one, so I checked the combined code by hand for repeated
+  commands, handlers and functions: none left.
+- PR #102's own text says 1046 tests; the right number is 1047.
+
+**Not tested by me (needs you):** anything in real Telegram (buttons, messages, the menu), your
+real notes folder (I never open it), the evening habit message at 20:00 and the picks reminder at
+the time you choose (they need the real bot running), and Google Drive being slow (#102).
 
 ## Summary
 
-| # | Feature | PR | Tests | Simulator |
-|---|---|---|---|---|
-| 1 | Examples shown line | #99 | 1048 passed | 25/25 PASS |
-| 2 | Remove "Focus next week" | #100 | 1043 passed (3 old tests removed) | 25/25 PASS |
-| 3 | `/usage` lists never-used commands | #101 | 1047 passed | 25/25 PASS |
-| 4 | Notes read in a thread (audit #3) | #102 | 1046 passed | 25/25 PASS |
-| 5 | `open_actions` one pass (audit #6) | #103 | 1047 passed | 25/25 PASS |
-| 6 | Remove 4 unused functions (audit #7) | #104 | 1046 passed | 25/25 PASS |
-| 7 | `/review` old notes, Keep or Drop | #105 | 1050 passed | 25/25 PASS |
-| 8 + 14 | `/habit`: one habit, 7-day check | #106 | 1050 passed | 25/25 PASS |
-| 9 | Web article link → note | #107 | 1055 passed | 25/25 PASS |
-| 10 | `/quiz` from saved notes | #108 | 1050 passed | 25/25 PASS |
-| 11 | Auto lookups for 🔗 actions | #112 | 1060 passed | 25/25 PASS |
-| 12 | `/triage` 10 at a time | #109 | 1048 passed | 25/25 PASS |
-| 13 | One normal to-do per new reel | #110 | 1046 passed | 25/25 PASS |
-| 15 | Time for picks (`/week`) | #111 | 1048 passed | 25/25 PASS |
+| # | Feature | PR |
+|---|---|---|
+| 1 | Examples shown line | #99 |
+| 2 | Remove "Focus next week" | #100 |
+| 3 | `/usage` lists never-used commands | #101 |
+| 4 | Notes read in a thread (audit #3) | #102 |
+| 5 | `open_actions` one pass (audit #6) | #103 |
+| 6 | Remove 4 unused functions (audit #7) | #104 |
+| 7 | `/review` old notes, Keep or Drop | #105 |
+| 8 + 14 | `/habit`: one habit, 7-day check | #106 |
+| 9 | Web article link → note | #107 |
+| 10 | `/quiz` from saved notes | #108 |
+| 11 | Auto lookups for 🔗 actions | #112 |
+| 12 | `/triage` 10 at a time | #109 |
+| 13 | One normal to-do per new reel | #110 |
+| 15 | Time for picks (`/week`) | #111 |
+| all | All of the above together | #114 |
 
 The test counts differ because each branch adds its own tests to the same base of 1046.
 
