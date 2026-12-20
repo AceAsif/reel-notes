@@ -2276,31 +2276,6 @@ def done_week_text() -> str:
     return "\n".join(["", "", "🏆 Done this week:", *[f"• {d}" for d in done[:5]], *more])
 
 
-def focus_actions(actions: list[dict], old: list[dict] = ()) -> list[dict]:
-    """Up to 3 actions for next week: 🔥 high first (at most 2), then a quick win,
-    then the next ones in /todo order. Not the old ones the review offers to skip."""
-    actions = [a for a in actions if a not in old]
-    win = processor.quick_win(exclude={processor.action_id(a) for a in old})
-    picked = [a for a in actions if a["priority"] == "high"][:2]
-    if win and win not in picked:
-        picked.append(win)
-    picked += [a for a in actions if a not in picked]
-    return picked[:3]
-
-
-def focus_text(old: list[dict]) -> str:
-    """The 3 actions to focus on, with their /todo numbers ('' if none are open)."""
-    actions = processor.open_actions()
-    focus = focus_actions(actions, old)
-    if not focus:
-        return ""
-    lines = ["", "", "🎯 Focus next week:"]
-    lines += [f"{n}. {processor.PRIORITY_ICON[a['priority']]}"
-              f"{processor.kind_icon(a['kind'])}{a['action']} (/done {actions.index(a) + 1})"
-              for n, a in enumerate(focus, start=1)]
-    return "\n".join(lines + ["Tick one off with the /done shown next to it. All: /todo"])
-
-
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = context.job.chat_id
     await asyncio.to_thread(processor.reset_picks)          # Sunday: a new week, new picks
@@ -2365,7 +2340,7 @@ async def send_weekly_review(bot, chat_id: int, user_data: dict) -> None:
     old_lines, rows = old_actions_part(old)
     buttons = InlineKeyboardMarkup(rows) if rows else None
     health_part = await asyncio.to_thread(health_line)
-    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text(old)
+    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text()
               + "\n".join(["", *old_lines]) + cleanup_hint() + health_part)
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
     await bot.send_message(chat_id=chat_id, text=review[:4000], reply_markup=buttons)
