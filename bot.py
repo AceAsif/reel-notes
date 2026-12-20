@@ -1843,7 +1843,57 @@ async def send_nudge(bot, chat_id: int, intro: str) -> dict | None:
     text, buttons = await asyncio.to_thread(nudge_message, action, intro)
     await bot.send_message(chat_id, text, reply_markup=buttons)
     await count_shown(functools.partial(bot.send_message, chat_id), action)
+    await send_lookup(functools.partial(bot.send_message, chat_id), action)
     return action
+
+
+async def send_lookup(send, action: dict) -> None:
+    """A 🔗 "look up / set up" action with a page link: read the page, the local AI sums it up
+    in about 5 lines, then ask Try it / Drop it. Nothing is ticked without your tap."""
+    if action.get("kind") != "lookup":
+        return
+    try:
+        found = await asyncio.to_thread(processor.lookup_summary, action)
+    except processor.LookupFailed as exc:
+        await send(f"🔎 {exc}")
+        return
+    except Exception as exc:                        # a side message must never break the nudge
+        print(f"lookup failed: {exc!r}")
+        await send("🔎 I could not look that page up right now.")
+        return
+    if found is None:                               # no page link, only the reel: nothing to read
+        return
+    aid = processor.action_id(action)
+    await send("\n".join([f"🔎 I looked it up: {found['title'] or found['link']}",
+                          *[f"• {line}" for line in found["lines"]],
+                          f"🔗 {found['link']}", "", "Try it, or drop it?"]),
+               reply_markup=InlineKeyboardMarkup([[
+                   InlineKeyboardButton("✅ Try it", callback_data=f"lookup:try:{aid}"),
+                   InlineKeyboardButton("🗑 Drop it", callback_data=f"lookup:drop:{aid}")]]),
+               disable_web_page_preview=True)
+
+
+async def lookup_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Try it = 🔥 high priority, with a Done button for when you did it. Drop it = skip
+    (/undocleanup puts it back). Neither ticks the action done."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, aid = query.data.split(":", 2)
+    found = await asyncio.to_thread(processor.find_action, aid)
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_reply_markup(None)
+    if found is None:
+        await query.message.reply_text("This action is already done or skipped.")
+    elif what == "try":
+        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+        await query.message.reply_text(
+            f"🔥 Good. It is now high priority: {found[1]['action']}\nTap Done when you have tried it.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Done", callback_data=f"nudge:done:{aid}")]]))
+    else:
+        await asyncio.to_thread(processor.skip_with_undo, [aid], True)
+        await query.message.reply_text(f"🗑 Dropped: {found[1]['action']}\nWrong? Send /undocleanup to put it back.")
 
 
 async def count_shown(send, action: dict) -> None:
@@ -2081,6 +2131,7 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
         text, buttons = await asyncio.to_thread(nudge_message, action, "🔁 How about this one?")
         await query.edit_message_text(text, reply_markup=buttons)
         await count_shown(query.message.reply_text, action)
+        await send_lookup(query.message.reply_text, action)
         return
     found = await asyncio.to_thread(processor.find_action, aid)
     if found is None:
@@ -2964,6 +3015,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
     app.add_handler(CallbackQueryHandler(make_high_pressed, pattern=r"^high:"))
     app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
+    app.add_handler(CallbackQueryHandler(lookup_button_pressed, pattern=r"^lookup:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))

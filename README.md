@@ -156,6 +156,13 @@ Send a message that is **only a link** to any other web page (a blog post, a doc
 - If the page can't be read (an error, a login wall, a file, or text that only appears with JavaScript), the bot says so and saves nothing.
 - At most 15,000 characters of the page are used.
 
+## Auto lookups for 🔗 actions
+
+When the nudge (`/nudge`, the morning nudge, or 🔁 Another one) shows a 🔗 "look up / set up" action whose note has a page link for that tool, the bot reads the page for you. For a GitHub repo it reads the README. The local AI sums it up in about 5 lines, then asks **✅ Try it** or **🗑 Drop it**.
+- Try it makes the action 🔥 high priority and gives a ✅ Done button for when you have tried it. Drop it skips it (`/undocleanup` puts it back). Nothing is ticked done without your tap.
+- Only the page address leaves this PC (one request). The summary is made by the local AI.
+- No page link (only the reel): no lookup. A page that can't be read: the bot says so.
+
 ## Screenshots → notes
 
 Send a screenshot (or several as one album) to the bot. It reads the text (OCR) and saves a normal note: summary, key points, resources and actions.
