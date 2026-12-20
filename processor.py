@@ -364,11 +364,6 @@ def split_actions(actions: list[dict], keep: int = MAX_ACTIONS) -> tuple[list[di
     return ranked[:keep], ranked[keep:], offers
 
 
-def limit_actions(actions: list[dict]) -> list[dict]:
-    """Just the kept actions of split_actions()."""
-    return split_actions(actions)[0]
-
-
 # Actions/points that only send you to the creator: "comment 'MEMORY' to get the link",
 # "DM me", "link in bio", "follow the creator", "check my broadcast channel"...
 LOW_PRIORITY_RE = re.compile(
@@ -987,11 +982,6 @@ def github_request(path: str, params: dict | None = None) -> tuple[int, dict | N
         return r.status_code, (r.json() if r.status_code == 200 else None)
     except (requests.RequestException, ValueError):
         return 0, None
-
-
-def github_get(path: str, params: dict | None = None) -> dict | None:
-    """Call the GitHub API. Returns None on any problem, so notes never fail."""
-    return github_request(path, params)[1]
 
 
 def repo_fields(d: dict) -> dict:
@@ -3125,11 +3115,6 @@ def ranked_search(query: str, limit: int = 10) -> tuple[list[dict], bool]:
     return results[:limit], used
 
 
-def meaning_search(query: str, limit: int = 5) -> list[dict]:
-    """Mix meaning (0.7) and exact words (0.3), both scaled to 0-1. Exact words only if Ollama is down."""
-    return ranked_search(query, limit)[0]
-
-
 def _meaning_ranked(query: str) -> tuple[list[dict], bool]:
     keywords = " ".join(w for w in query.split() if w.lower() not in STOPWORDS | SEARCH_STOPWORDS)
     exact = {r["path"].name: r for r in search_notes(keywords, limit=10_000, match_all=False)}
@@ -3754,13 +3739,6 @@ def find_action(aid: str) -> tuple[int, dict] | None:
         if action_id(a) == aid or (old_style and legacy_action_id(a) == aid):
             return n, a
     return None
-
-
-def note_actions(path: Path) -> list[dict]:
-    """A note's open actions under '## Action items', in the order they are written."""
-    mine = [a for a in open_actions()
-            if a["path"] == path and a["section"] == "Action items"]
-    return sorted(mine, key=lambda a: a["line"])
 
 
 def cleanup_plan() -> dict:
