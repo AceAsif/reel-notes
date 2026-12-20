@@ -147,6 +147,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
         "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)  /stats\n"
+        "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
+        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
         "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
@@ -339,6 +341,11 @@ LINK_PATTERN = (r"https?://\S*(instagram\.com|facebook\.com|fb\.watch|"
                 r"(?<![\w-])threads\.(?:com|net)|(?<![\w-])(?:x|twitter)\.com)\S*")
 
 
+# A message that is only a link to any other web page: the page's text becomes a note.
+# A link inside a sentence stays a chat message.
+ARTICLE_PATTERN = r"^\s*https?://\S+\s*$"
+
+
 def saved_when(path: Path, text: str) -> str:
     """When the note was saved: its Date line or file name (PC clock), else the file time in TIMEZONE."""
     saved = processor._note_date(path, text.splitlines()[:12])
@@ -421,11 +428,11 @@ async def save_again_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 
 async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """You paste a reel link; the bot downloads it and makes the note."""
+    """You paste a reel link (or a web article link); the bot makes the note."""
     if not is_allowed(update):
         return
     msg = update.message
-    url = re.search(LINK_PATTERN, msg.text).group(0)
+    url = (re.search(LINK_PATTERN, msg.text) or re.search(ARTICLE_PATTERN, msg.text)).group(0).strip()
     if processor.normalise_url(url) in _links_in_line:
         await msg.reply_text("Already in the queue.")
         return
@@ -453,6 +460,8 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
     note: a share link only shows its video ID then. /redo and Save again pass none, so they
     always make the note. The link stays in pending_jobs.json until it is done, so a restart
     resumes it (`job` is that entry when resuming)."""
+    if not re.search(LINK_PATTERN, url):         # not a video site: a web article
+        return await note_from_article(status, url)
     key = processor.normalise_url(url)
     _links_in_line.append(key)
     # getattr: test stand-ins for the status message have no chat
@@ -505,6 +514,27 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
         if not stopped:
             processor.drop_pending_job(job)
 
+    await send_note_reply(status, data, note_path)
+    return note_path
+
+
+async def note_from_article(status, url: str) -> Path | None:
+    """A web page → a note (one request, no login). Uses the same queue as videos (the AI)."""
+    key = processor.normalise_url(url)
+    _links_in_line.append(key)
+    try:
+        async with video_turn(status, "Your turn ⏳ Reading the page..."):
+            await status.edit_text("Reading the page ⏳ Making the note...")
+            note_path, data = await asyncio.to_thread(processor.article_note, url)
+    except processor.VideoNotSaved as exc:
+        await status.edit_text(str(exc))
+        return None
+    except Exception as exc:
+        traceback.print_exc()
+        await status.edit_text(f"❌ Something went wrong with that page: {exc}")
+        return None
+    finally:
+        _links_in_line.remove(key)
     await send_note_reply(status, data, note_path)
     return note_path
 
@@ -2988,7 +3018,8 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(reminder_button_pressed, pattern=r"^rem:"))
     app.add_handler(MessageHandler(filters.VIDEO | filters.Document.VIDEO, handle_video))
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo))
-    app.add_handler(MessageHandler(filters.TEXT & filters.Regex(LINK_PATTERN), handle_link))
+    app.add_handler(MessageHandler(filters.TEXT & (filters.Regex(LINK_PATTERN) | filters.Regex(ARTICLE_PATTERN)),
+                                   handle_link))
     # Everything else you type (not a /command) is a chat message about your notes.
     # Added after the link handler, so links still become notes.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
