@@ -145,12 +145,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                                         "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n")
     await update.message.reply_text(
         "Hi! " + setup +
-        "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)  /stats\n"
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
-        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -2793,7 +2789,8 @@ def job_rules() -> dict:
 
 
 JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekly_resurface,
-   "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "picks": picks_reminder}               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "habit": habit_check}
+               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "habit": habit_check,
+               "picks": picks_reminder}
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
