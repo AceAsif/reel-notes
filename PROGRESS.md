@@ -1,3 +1,18 @@
+# Progress - Examples shown line
+Branch: feature/examples-shown (from main, after #98). Status: done, PR open, not merged.
+
+## Done
+- The AI gets a new field "examples_shown": on-screen items the speaker never talks about.
+- `split_examples`: an item that is mostly in the transcript is not an example. A key point
+  that holds an example and is mostly not spoken is removed from key points.
+- The note gets `## Examples shown` (one line, "a; b; c") after Key points. The Telegram reply
+  shows "🖼 Examples shown: ...". `/note` short view shows it too.
+- Live check with qwen3:8b: 3 sample prompts went to Examples shown, not key points.
+- Tests: 2 new in `tests/test_examples_shown.py` (1048 passed). Chat simulator: all PASS.
+
+## Decisions
+- A separate section, so no parser reads the examples as key points (the note format is a contract).
+
 # Progress - audit fixes A (docs/AUDIT_2026-12-15.md #1, #2, #4, #5, #8, #9)
 Branch: audit-fixes-a (from main, after #97). Status: done, PR open, not merged.
 

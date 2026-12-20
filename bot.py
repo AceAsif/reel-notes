@@ -81,6 +81,8 @@ def format_reply(data: dict, note_path: Path) -> str:
     if data["key_points"]:
         label = "Techniques:" if data["category"] == "communication" else "Key points:"
         parts += ["", label, *[f"• {p}" for p in data["key_points"]]]
+    if data.get("examples_shown"):
+        parts += ["", "🖼 Examples shown: " + "; ".join(data["examples_shown"])]
     if data["resources"]:
         parts += ["", "Resources:"]
         parts += [f"• {processor.resource_line(r, data['category'])}" for r in data["resources"]]
