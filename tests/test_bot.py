@@ -536,6 +536,7 @@ def test_job_rules_follow_settings(monkeypatch):
     monkeypatch.setattr(bot, "YTDLP_UPDATE_TIME", "25:99")          # wrong value = off
     monkeypatch.setattr(bot, "HABIT_TIME", "off")
     assert set(bot.job_rules()) == {"weekly", "monthly"}
+    assert set(bot.job_rules()) == {"weekly", "monthly", "picks"}
     monkeypatch.setattr(bot, "NUDGE_TIME", "07:30")
     assert bot.job_rules()["nudge"] == {"every": "day", "at": (7, 30)}
 

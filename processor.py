@@ -4227,6 +4227,21 @@ def reset_picks() -> None:
         save_state(state)
 
 
+PICK_TIME_DEFAULT = {"weekday": 5, "at": "10:00"}   # Saturday 10:00 in the bot's TIMEZONE
+
+
+def pick_time() -> dict:
+    """When the bot reminds you of your picks: {"weekday": 0-6 (Monday = 0), "at": "HH:MM"}."""
+    return {**PICK_TIME_DEFAULT, **load_state().get("pick_time", {})}
+
+
+@_locked(_write_lock)
+def set_pick_time(weekday: int, at: str) -> None:
+    state = load_state()
+    state["pick_time"] = {"weekday": weekday, "at": at}
+    save_state(state)
+
+
 # ---- /ask: answer questions from your notes --------------------------------
 
 STOPWORDS = set("""a an and are as at be but by can could do does for from had has have how
