@@ -2356,6 +2356,30 @@ def open_actions() -> list[dict]:
     return results
 
 
+# ---- /triage: sort the pile, 10 old actions at a time ------------------------------------
+
+TRIAGE_PAGE = 10           # actions per /triage page
+TRIAGE_AGAIN_DAYS = 30     # an action you said "Later" to comes back to /triage after this
+
+
+def triage_actions(skip=(), today: date | None = None) -> list[dict]:
+    """The next TRIAGE_PAGE open actions, oldest note first, leaving out the ids in `skip`
+    and the ones triaged in the last TRIAGE_AGAIN_DAYS days."""
+    today = today or date.today()
+    triaged = load_state().get("triaged", {})
+    fresh = [a for a in open_actions() if action_id(a) not in skip and not (
+        triaged.get(action_id(a))
+        and (today - date.fromisoformat(triaged[action_id(a)])).days < TRIAGE_AGAIN_DAYS)]
+    return sorted(fresh, key=lambda a: (a["path"].name, a["line"]))[:TRIAGE_PAGE]
+
+
+@_locked(_write_lock)
+def mark_triaged(aid: str, today: date | None = None) -> None:
+    state = load_state()
+    state.setdefault("triaged", {})[aid] = (today or date.today()).isoformat()
+    save_state(state)
+
+
 # ---- Due dates (Obsidian Tasks style: "📅 2026-11-20" at the end) -------------
 
 DUE_RE = re.compile(r"\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$")
