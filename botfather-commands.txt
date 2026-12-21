@@ -1,4 +1,5 @@
 todo - Show open action items
+triage - Sort old actions 10 at a time: Do, Later or Drop
 nudge - One action to do now
 done - Tick off actions (/done 2), or list what you finished (/done, /done week)
 skip - Drop actions, e.g. /skip 3
@@ -26,7 +27,10 @@ start - Show help and your user ID
 help - Show the command list
 weekly - Send the weekly review now
 week - Pick 3 actions for this week
+review - Old notes one at a time: keep or drop
+habit - One habit for 7 days, checked each evening
 ask - Ask a question about your notes
+quiz - One question to check you remember an older note
 remind - Set a reminder, e.g. /remind 3 friday
 reminders - List upcoming reminders
 unremind - Cancel a reminder, e.g. /unremind 1

@@ -64,7 +64,7 @@ def test_tech_motivation_and_other_keep_the_usual_note(folder, monkeypatch, kind
     assert p.open_actions()[0]["action"] == "Try the main idea"
 
 
-def test_communication_note_has_phrases_techniques_and_two_practice_items(folder, monkeypatch):
+def test_communication_note_has_phrases_techniques_and_one_practice_item(folder, monkeypatch):
     reply = answer("communication", phrases=["Tell me more about that.", "What made you pick it?"])
     data, path, text = make_note(monkeypatch, reply)
     assert "- Type: communication" in text and "#communication" in text
@@ -73,7 +73,8 @@ def test_communication_note_has_phrases_techniques_and_two_practice_items(folder
     assert "- Tell me more about that." in text and "- Point one" in text
     assert "## Key points" not in text and "## Resources" not in text
     todo = [a["action"] for a in p.open_actions()]
-    assert len(todo) == 2 and all(a.startswith("Practice") for a in todo)
+    assert len(todo) == 1 and todo[0].startswith("Practice")       # the 2nd is an other idea
+    assert data["other_ideas"][0] == "Say it to a friend"
     assert blank_before_headings(text)
     assert p.plan_parts(path)["key_points"] == ["Point one"]       # /plan still reads it
     reply_text = bot.format_reply(data, path)

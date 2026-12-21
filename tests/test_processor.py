@@ -981,7 +981,7 @@ def test_split_actions_keeps_the_best_one_and_moves_offers_out():
     assert [a["text"] for a in kept] == ["Two"]                 # highest priority wins
     assert [a["text"] for a in extras] == ["One", "Three"]
     assert offers == ["Comment 'AI' to get the link"]
-    assert [a["text"] for a in p.limit_actions(actions)] == ["Two"]
+    assert [a["text"] for a in p.split_actions(actions)[0]] == ["Two"]
 
 
 def test_summarise_gives_one_action_other_ideas_and_offers(notes, monkeypatch):
@@ -1211,6 +1211,9 @@ def test_usage_counter_and_text():
     text = p.usage_text()
     assert text.splitlines()[1] == "2× /todo" and "1× (chat)" in text and "1× /ask" in text
     assert "since" in text.splitlines()[0]
+    assert "Never used" not in text
+    text = p.usage_text({"todo", "ask", "tags", "retag"})
+    assert text.splitlines()[-1] == "/retag /tags" and "Never used (2)" in text
 
 
 # ---- /tools: tools and plugins found in the notes ----------------------------------
@@ -1553,3 +1556,13 @@ def test_long_on_screen_text_is_kept_up_to_the_cap_and_a_cut_is_logged(monkeypat
     assert f"ocr: on-screen text cut at {p.SCREEN_MAX} of" in capsys.readouterr().out
     monkeypatch.setattr(p.pytesseract, "image_to_string", lambda img: "A short line", raising=False)
     assert p.ocr_lines([Path("frame.png")]) == "A short line" and "cut" not in capsys.readouterr().out
+
+
+def test_same_action_twice_in_one_note_gets_its_own_id(notes):
+    (notes / "2026-01-01_0900_a.md").write_text(
+        "# A\n\n## Action items\n- [ ] Read it\n- [ ] Other\n- [ ] Read it\n", encoding="utf-8")
+    (notes / "2026-01-02_0900_b.md").write_text("# B\n\n## Action items\n- [ ] Read it\n", encoding="utf-8")
+    ids = [a["id"] for a in p.open_actions()]
+    a = p.action_key(notes / "2026-01-01_0900_a.md", "Read it")
+    assert ids == [a, p.action_key(notes / "2026-01-01_0900_a.md", "Other"), a + "-2",
+                   p.action_key(notes / "2026-01-02_0900_b.md", "Read it")]

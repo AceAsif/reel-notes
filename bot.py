@@ -81,6 +81,8 @@ def format_reply(data: dict, note_path: Path) -> str:
     if data["key_points"]:
         label = "Techniques:" if data["category"] == "communication" else "Key points:"
         parts += ["", label, *[f"• {p}" for p in data["key_points"]]]
+    if data.get("examples_shown"):
+        parts += ["", "🖼 Examples shown: " + "; ".join(data["examples_shown"])]
     if data["resources"]:
         parts += ["", "Resources:"]
         parts += [f"• {processor.resource_line(r, data['category'])}" for r in data["resources"]]
@@ -113,8 +115,12 @@ def format_reply(data: dict, note_path: Path) -> str:
 
 async def send_note_reply(status, data: dict, note_path: Path) -> None:
     """Show the finished note. If you have ticked nothing for a week, also ask about
-    ONE older action ("save one, do one"). That never blocks or delays the note."""
-    await status.edit_text(format_reply(data, note_path))
+    ONE older action ("save one, do one"). That never blocks or delays the note.
+    The new note's one to-do starts at normal priority: "Make it high" raises it."""
+    mine = [a for a in await asyncio.to_thread(processor.open_actions) if a["path"] == note_path]
+    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
+        "⬆️ Make it high", callback_data=f"high:{processor.action_id(mine[0])}")]]) if mine else None
+    await status.edit_text(format_reply(data, note_path), reply_markup=keyboard)
     reply = getattr(status, "reply_text", None)
     if reply is None or not processor.notes_ready():
         return
@@ -139,9 +145,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                                         "Put it in .env as ALLOWED_USER_ID, then restart me.\n\n")
     await update.message.reply_text(
         "Hi! " + setup +
-        "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /stats\n"
-        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /search strix  /tools  /tools all  /dupes\n"
+        "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)  /stats\n"
+        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /fixname cloud code -> Claude Code  "
@@ -331,6 +337,11 @@ LINK_PATTERN = (r"https?://\S*(instagram\.com|facebook\.com|fb\.watch|"
                 r"(?<![\w-])threads\.(?:com|net)|(?<![\w-])(?:x|twitter)\.com)\S*")
 
 
+# A message that is only a link to any other web page: the page's text becomes a note.
+# A link inside a sentence stays a chat message.
+ARTICLE_PATTERN = r"^\s*https?://\S+\s*$"
+
+
 def saved_when(path: Path, text: str) -> str:
     """When the note was saved: its Date line or file name (PC clock), else the file time in TIMEZONE."""
     saved = processor._note_date(path, text.splitlines()[:12])
@@ -413,11 +424,11 @@ async def save_again_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 
 async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """You paste a reel link; the bot downloads it and makes the note."""
+    """You paste a reel link (or a web article link); the bot makes the note."""
     if not is_allowed(update):
         return
     msg = update.message
-    url = re.search(LINK_PATTERN, msg.text).group(0)
+    url = (re.search(LINK_PATTERN, msg.text) or re.search(ARTICLE_PATTERN, msg.text)).group(0).strip()
     if processor.normalise_url(url) in _links_in_line:
         await msg.reply_text("Already in the queue.")
         return
@@ -445,6 +456,8 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
     note: a share link only shows its video ID then. /redo and Save again pass none, so they
     always make the note. The link stays in pending_jobs.json until it is done, so a restart
     resumes it (`job` is that entry when resuming)."""
+    if not re.search(LINK_PATTERN, url):         # not a video site: a web article
+        return await note_from_article(status, url)
     key = processor.normalise_url(url)
     _links_in_line.append(key)
     # getattr: test stand-ins for the status message have no chat
@@ -497,6 +510,27 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
         if not stopped:
             processor.drop_pending_job(job)
 
+    await send_note_reply(status, data, note_path)
+    return note_path
+
+
+async def note_from_article(status, url: str) -> Path | None:
+    """A web page → a note (one request, no login). Uses the same queue as videos (the AI)."""
+    key = processor.normalise_url(url)
+    _links_in_line.append(key)
+    try:
+        async with video_turn(status, "Your turn ⏳ Reading the page..."):
+            await status.edit_text("Reading the page ⏳ Making the note...")
+            note_path, data = await asyncio.to_thread(processor.article_note, url)
+    except processor.VideoNotSaved as exc:
+        await status.edit_text(str(exc))
+        return None
+    except Exception as exc:
+        traceback.print_exc()
+        await status.edit_text(f"❌ Something went wrong with that page: {exc}")
+        return None
+    finally:
+        _links_in_line.remove(key)
     await send_note_reply(status, data, note_path)
     return note_path
 
@@ -746,8 +780,8 @@ async def todo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     level = next((a for a in args if a in LEVELS), None)
     kind = next((a for a in args if a in processor.KIND_ICON), None)
     page = next((int(a) for a in args if a.isdigit()), 1)
-    text, keyboard = todo_page(page, level, kind)
-    remember_todo(getattr(context, "user_data", None))
+    text, keyboard = await asyncio.to_thread(todo_page, page, level, kind)
+    await asyncio.to_thread(remember_todo, getattr(context, "user_data", None))
     await update.message.reply_text(text, reply_markup=keyboard)
 
 
@@ -761,8 +795,8 @@ async def todo_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     parts = tag.split(",")
     level = next((x for x in parts if x in LEVELS), None)
     kind = next((x for x in parts if x in processor.KIND_ICON), None)
-    text, keyboard = todo_page(int(page), level, kind)
-    remember_todo(getattr(context, "user_data", None))
+    text, keyboard = await asyncio.to_thread(todo_page, int(page), level, kind)
+    await asyncio.to_thread(remember_todo, getattr(context, "user_data", None))
     try:
         await query.edit_message_text(text, reply_markup=keyboard)
     except BadRequest as err:                   # "not modified": same page pressed again
@@ -827,13 +861,13 @@ async def mark_actions(update: Update, context: ContextTypes.DEFAULT_TYPE,
             f"Usage: /{command} 2  or  /{command} 1 3 4  (numbers come from /todo)")
         return
     now_numbers = shown_numbers(context, numbers)
-    before = processor.open_actions()
+    before = await asyncio.to_thread(processor.open_actions)
     picked = [before[n - 1] for n in sorted(set(now_numbers)) if 1 <= n <= len(before)]
     changed = await asyncio.to_thread(processor.complete_actions, now_numbers, mark)
     if not changed:
         await update.message.reply_text("No matching numbers. Send /todo to see the list.")
         return
-    remaining = len(processor.open_actions())
+    remaining = len(await asyncio.to_thread(processor.open_actions))
     reply = [heading, *[f"• {t}" for t in changed], "",
              f"{remaining} open items left. Your numbers stay the same until you "
              "send /todo again."]
@@ -902,7 +936,7 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     when = " ".join(args).strip()
     if not numbers:
         overdue, coming = processor.dated_actions()
-        later = [(n, a) for n, a in enumerate(processor.open_actions(), start=1)
+        later = [(n, a) for n, a in enumerate(await asyncio.to_thread(processor.open_actions), start=1)
                  if a["due"] and (n, a) not in overdue and (n, a) not in coming]
         if not (overdue or coming or later):
             await update.message.reply_text(
@@ -911,7 +945,7 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         lines = ["📅 Actions with a due date:"]
         lines += [f"{n}. {a['action']}  {processor.due_label(a['due'])}"
                   for n, a in overdue + coming + later]
-        remember_todo(getattr(context, "user_data", None))          # these numbers are the newest ones shown
+        await asyncio.to_thread(remember_todo, getattr(context, "user_data", None))          # these numbers are the newest ones shown
         await update.message.reply_text("\n".join(lines)[:4000])
         return
     if not when:
@@ -938,6 +972,22 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def high(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await change_priority(update, context, "high")
+
+
+async def make_high_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """"Make it high" under a new note: its one to-do becomes 🔥 high priority."""
+    query = update.callback_query
+    if not is_allowed(update):
+        await query.answer()
+        return
+    found = await asyncio.to_thread(processor.find_action, query.data.split(":", 1)[1])
+    if found is None:
+        await query.answer("This action is already done or skipped.")
+    else:
+        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+        await query.answer(f"🔥 Now high priority: {found[1]['action'][:150]}")
+    with contextlib.suppress(BadRequest):            # the button goes away
+        await query.edit_message_reply_markup(None)
 
 
 async def normal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1346,7 +1396,7 @@ async def chat_action_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
     if query.data.startswith("chatact:pick:"):          # a button from the list: confirm it first
         k = int(query.data.rsplit(":", 1)[1])
-        found = processor.find_action(offer["ids"][k]) if 0 <= k < len(offer["ids"]) else None
+        found = await asyncio.to_thread(processor.find_action, offer["ids"][k]) if 0 <= k < len(offer["ids"]) else None
         if not found:
             await query.edit_message_text("That action is already done or gone. Nothing changed.")
             return
@@ -1357,7 +1407,7 @@ async def chat_action_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     if query.data == "chatact:next":
         offer["i"] += 1
         while offer["i"] < len(offer["ids"]):
-            found = processor.find_action(offer["ids"][offer["i"]])
+            found = await asyncio.to_thread(processor.find_action, offer["ids"][offer["i"]])
             if found:
                 await query.edit_message_text(chat_action_text(offer["mark"], found[1]),
                                               reply_markup=chat_action_buttons(offer["mark"]))
@@ -1367,7 +1417,7 @@ async def chat_action_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.edit_message_text("No other match. Nothing changed. Send /todo to see the list.")
         return
     context.user_data.pop("chat_action", None)
-    found = processor.find_action(offer["ids"][offer["i"]])
+    found = await asyncio.to_thread(processor.find_action, offer["ids"][offer["i"]])
     if not found:
         await query.edit_message_text("That action is already done or gone. Nothing changed.")
         return
@@ -1769,7 +1819,7 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if not numbers:
         await update.message.reply_text("Use /todo, then /prompt 3 (the action's number).")
         return
-    actions = processor.open_actions()
+    actions = await asyncio.to_thread(processor.open_actions)
     now = shown_numbers(context, numbers[:1])
     if not now or not 1 <= now[0] <= len(actions):
         await update.message.reply_text("I can't find that action. Send /todo again.")
@@ -1782,14 +1832,64 @@ async def send_nudge(bot, chat_id: int, intro: str) -> dict | None:
     if not processor.notes_ready():
         await bot.send_message(chat_id, processor.notes_missing_text())
         return None
-    action = processor.pick_nudge()
+    action = await asyncio.to_thread(processor.pick_nudge)
     if action is None:
         await bot.send_message(chat_id, "🎉 No open actions. Send me a reel to get new ideas!")
         return None
-    text, buttons = nudge_message(action, intro)
+    text, buttons = await asyncio.to_thread(nudge_message, action, intro)
     await bot.send_message(chat_id, text, reply_markup=buttons)
     await count_shown(functools.partial(bot.send_message, chat_id), action)
+    await send_lookup(functools.partial(bot.send_message, chat_id), action)
     return action
+
+
+async def send_lookup(send, action: dict) -> None:
+    """A 🔗 "look up / set up" action with a page link: read the page, the local AI sums it up
+    in about 5 lines, then ask Try it / Drop it. Nothing is ticked without your tap."""
+    if action.get("kind") != "lookup":
+        return
+    try:
+        found = await asyncio.to_thread(processor.lookup_summary, action)
+    except processor.LookupFailed as exc:
+        await send(f"🔎 {exc}")
+        return
+    except Exception as exc:                        # a side message must never break the nudge
+        print(f"lookup failed: {exc!r}")
+        await send("🔎 I could not look that page up right now.")
+        return
+    if found is None:                               # no page link, only the reel: nothing to read
+        return
+    aid = processor.action_id(action)
+    await send("\n".join([f"🔎 I looked it up: {found['title'] or found['link']}",
+                          *[f"• {line}" for line in found["lines"]],
+                          f"🔗 {found['link']}", "", "Try it, or drop it?"]),
+               reply_markup=InlineKeyboardMarkup([[
+                   InlineKeyboardButton("✅ Try it", callback_data=f"lookup:try:{aid}"),
+                   InlineKeyboardButton("🗑 Drop it", callback_data=f"lookup:drop:{aid}")]]),
+               disable_web_page_preview=True)
+
+
+async def lookup_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Try it = 🔥 high priority, with a Done button for when you did it. Drop it = skip
+    (/undocleanup puts it back). Neither ticks the action done."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, aid = query.data.split(":", 2)
+    found = await asyncio.to_thread(processor.find_action, aid)
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_reply_markup(None)
+    if found is None:
+        await query.message.reply_text("This action is already done or skipped.")
+    elif what == "try":
+        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+        await query.message.reply_text(
+            f"🔥 Good. It is now high priority: {found[1]['action']}\nTap Done when you have tried it.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Done", callback_data=f"nudge:done:{aid}")]]))
+    else:
+        await asyncio.to_thread(processor.skip_with_undo, [aid], True)
+        await query.message.reply_text(f"🗑 Dropped: {found[1]['action']}\nWrong? Send /undocleanup to put it back.")
 
 
 async def count_shown(send, action: dict) -> None:
@@ -1803,6 +1903,85 @@ async def count_shown(send, action: dict) -> None:
                    reply_markup=InlineKeyboardMarkup([[
                        InlineKeyboardButton("👍 Keep", callback_data=f"keep:{aid}"),
                        InlineKeyboardButton("🗑 Drop", callback_data=f"drop:{aid}")]]))
+
+
+# ---- /triage: 10 old actions at a time, Do / Later / Drop each ---------------------------
+
+TRIAGE_DONE = {"do": "🔥 Do soon", "later": "⏳ Later", "drop": "🗑 Dropped", "gone": "(already done or skipped)"}
+
+
+def triage_view(page: list[dict], results: dict) -> tuple[str, InlineKeyboardMarkup]:
+    """The page: one line per action (with what you chose), buttons for the ones left."""
+    today = datetime.date.today()
+    lines = [f"🧹 Triage: oldest first. Do = 🔥 high priority, Later = not shown here for "
+             f"{processor.TRIAGE_AGAIN_DAYS} days, Drop = skip (/undocleanup puts it back).", ""]
+    rows = []
+    for n, a in enumerate(page, start=1):
+        aid = processor.action_id(a)
+        age = (f" · {(today - datetime.date.fromisoformat(a['path'].name[:10])).days}d"
+               if processor.NOTE_NAME_RE.match(a["path"].name) else "")
+        done = f"  → {TRIAGE_DONE[results[aid]]}" if aid in results else ""
+        lines.append(f"{n}. {processor.kind_icon(a['kind'])}{a['action'][:120]}{age}{done}")
+        if aid not in results:
+            rows.append([InlineKeyboardButton(f"{n} ✅ Do", callback_data=f"tri:do:{aid}"),
+                         InlineKeyboardButton(f"{n} ⏳ Later", callback_data=f"tri:later:{aid}"),
+                         InlineKeyboardButton(f"{n} 🗑 Drop", callback_data=f"tri:drop:{aid}")])
+    rows.append([InlineKeyboardButton("➡️ Next 10", callback_data="tri:next:0")])
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
+async def show_triage(send, user_data: dict) -> None:
+    """Send the next page; the ids already shown this round are left out."""
+    page = await asyncio.to_thread(processor.triage_actions, set(user_data.get("triage_seen", [])))
+    if not page:
+        await send("🎉 Nothing left to triage. /todo shows your list.")
+        return
+    user_data["triage_seen"] = user_data.get("triage_seen", []) + [processor.action_id(a) for a in page]
+    user_data["triage_page"], user_data["triage_results"] = page, {}
+    text, keyboard = triage_view(page, {})
+    await send(text, reply_markup=keyboard)
+
+
+async def triage(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/triage = sort your open actions, 10 at a time, oldest first."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    context.user_data["triage_seen"] = []                    # a new round starts from the oldest
+    await show_triage(update.message.reply_text, context.user_data)
+
+
+async def triage_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, aid = query.data.split(":", 2)
+    data = context.user_data
+    if what == "next":
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await show_triage(query.message.reply_text, data)
+        return
+    page = data.get("triage_page", [])
+    if aid not in {processor.action_id(a) for a in page}:
+        await query.message.reply_text("This list is old. Send /triage again.")
+        return
+    found = await asyncio.to_thread(processor.find_action, aid)
+    if found is None:
+        what = "gone"
+    elif what == "do":
+        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+    elif what == "drop":
+        await asyncio.to_thread(processor.skip_with_undo, [aid], True)
+    if what in ("do", "later"):
+        await asyncio.to_thread(processor.mark_triaged, aid)
+    data["triage_results"][aid] = what
+    text, keyboard = triage_view(page, data["triage_results"])
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_text(text, reply_markup=keyboard)
 
 
 def old_actions_part(old: list[dict]) -> tuple[list[str], list[list]]:
@@ -1837,8 +2016,8 @@ async def daily_nudge(context: ContextTypes.DEFAULT_TYPE) -> None:
     action = await send_nudge(context.bot, context.job.chat_id,
                               "🎯 Today's one action:" if late else "☀️ Good morning! Today's one action:")
     if action:
-        text, buttons = brief_extra(processor.action_id(action))
-        if processor.week_picks() and not processor.picked_actions():
+        text, buttons = await asyncio.to_thread(brief_extra, processor.action_id(action))
+        if processor.week_picks() and not await asyncio.to_thread(processor.picked_actions):
             text = (text + "\n\n🎉 Your picks for this week are all done. Pick 3 more: /week").strip()
         if text:
             await context.bot.send_message(context.job.chat_id, text, reply_markup=buttons)
@@ -1856,7 +2035,7 @@ async def list_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         await asyncio.to_thread(processor.keep_nudge, aid)
         await query.edit_message_text("👍 Kept. I'll count from zero again.")
         return
-    found = processor.find_action(aid)
+    found = await asyncio.to_thread(processor.find_action, aid)
     if found is None:
         reply = "This action is already done or skipped."
     else:
@@ -1868,6 +2047,63 @@ async def list_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     with contextlib.suppress(Exception):           # the pressed button goes away
         await query.edit_message_reply_markup(InlineKeyboardMarkup([r for r in rows if r]))
     await query.message.reply_text(reply)
+
+
+# ---- /quiz: one question from an older note ----------------------------------------------
+
+QUIZ_LETTERS = "ABC"
+
+
+async def send_quiz(send, user_data: dict) -> None:
+    """Ask one multiple-choice question about an older note (made by the local AI)."""
+    status = await send("🧩 Making a question from one of your older notes...")
+    quiz = await asyncio.to_thread(processor.make_quiz)
+    if quiz is None:
+        await status.edit_text("I could not make a question right now (no older note with key points, "
+                               "or the AI gave no usable answer). Try /quiz again.")
+        return
+    user_data["quiz"] = quiz
+    lines = [f"🧩 {quiz['question']}", ""] + [f"{QUIZ_LETTERS[i]}. {o}" for i, o in enumerate(quiz["options"])]
+    buttons = [InlineKeyboardButton(QUIZ_LETTERS[i], callback_data=f"quiz:{i}") for i in range(3)]
+    await status.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup([buttons]))
+
+
+async def quiz(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/quiz = one question to check you remember what you saved."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    await send_quiz(update.message.reply_text, context.user_data)
+
+
+async def quiz_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A / B / C: right or wrong, the answer, and which note it came from. Or Next question."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    if query.data == "quiz:next":
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await send_quiz(query.message.reply_text, context.user_data)
+        return
+    q = context.user_data.pop("quiz", None)
+    if q is None:
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await query.message.reply_text("This question is old. Send /quiz for a new one.")
+        return
+    picked, right = int(query.data.split(":")[1]), q["answer"]
+    verdict = "✅ Right!" if picked == right else f"❌ Not quite. The answer is {QUIZ_LETTERS[right]}."
+    lines = [query.message.text, "", verdict, f"{QUIZ_LETTERS[right]}. {q['options'][right]}"]
+    if q["why"]:
+        lines.append(q["why"])
+    lines.append(f"📝 From: {q['title']}")
+    context.user_data["last_results"] = [q["path"]]        # /note 1 opens that note
+    await query.edit_message_text("\n".join(lines) + "\n/note 1 opens it.", reply_markup=InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🧩 Next question", callback_data="quiz:next")]]))
 
 
 async def nudge(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1884,15 +2120,16 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
         return
     _, what, aid = query.data.split(":", 2)
     if what == "next":
-        action = processor.pick_nudge(after=aid)
+        action = await asyncio.to_thread(processor.pick_nudge, after=aid)
         if action is None:
             await query.edit_message_text("🎉 No open actions left!")
             return
-        text, buttons = nudge_message(action, "🔁 How about this one?")
+        text, buttons = await asyncio.to_thread(nudge_message, action, "🔁 How about this one?")
         await query.edit_message_text(text, reply_markup=buttons)
         await count_shown(query.message.reply_text, action)
+        await send_lookup(query.message.reply_text, action)
         return
-    found = processor.find_action(aid)
+    found = await asyncio.to_thread(processor.find_action, aid)
     if found is None:
         await query.edit_message_text("This action is already done or skipped. Try /nudge")
         return
@@ -1905,12 +2142,121 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
         return
     await asyncio.to_thread(processor.complete_actions, [number], "x" if what == "done" else "-")
     await asyncio.to_thread(processor.remove_reminder, aid)   # no reminder needed for a finished action
-    left = len(processor.open_actions())
+    left = len(await asyncio.to_thread(processor.open_actions))
     verb = "✅ Done" if what == "done" else "⏭ Skipped"
     await query.edit_message_text(f"{verb}: {action['action']}\n\n{left} open items left. "
                                   "Want another? /nudge")
     if what == "done":
         await ask_learning(query.message, context, action)
+
+
+# ---- one habit at a time: a 7-day check ----------------------------------------
+
+HABIT_TIME = os.getenv("HABIT_TIME", "20:00").strip().lower()   # evening check; "off" to disable
+
+
+def habit_picker() -> tuple[str, InlineKeyboardMarkup | None]:
+    """Buttons for the open 🧠 habit actions: tap ONE to work on for 7 days."""
+    choices = processor.habit_choices()
+    if not choices:
+        return "No open 🧠 habit actions to pick from. Habits come from motivation reels.", None
+    rows = [[InlineKeyboardButton(a["action"][:60], callback_data=f"habit:pick:{processor.action_id(a)}")]
+            for a in choices]
+    when = f"Each evening at {HABIT_TIME}" if clock(HABIT_TIME, "HABIT_TIME") else "With /habit"
+    return (f"🧠 Pick ONE habit for the next {processor.HABIT_DAYS} days. "
+            f"{when} I ask if you did it.", InlineKeyboardMarkup(rows))
+
+
+def habit_status(habit: dict) -> tuple[str, InlineKeyboardMarkup]:
+    """Day N of 7 with Yes / Not today; after 7 days: habit now, one more week, or drop."""
+    did, text = sum(habit["log"].values()), habit["action"]["action"]
+    if habit["day"] > processor.HABIT_DAYS:
+        return (f"🏁 {processor.HABIT_DAYS} days of: {text}\nYou did it {did} of "
+                f"{processor.HABIT_DAYS} days. What now?",
+                InlineKeyboardMarkup([[InlineKeyboardButton("✅ It's a habit now", callback_data="habit:done")],
+                                      [InlineKeyboardButton("🔁 One more week", callback_data="habit:again")],
+                                      [InlineKeyboardButton("🗑 Drop it", callback_data="habit:drop")]]))
+    rows = []
+    if datetime.date.today().isoformat() not in habit["log"]:
+        rows.append([InlineKeyboardButton("✅ Did it today", callback_data="habit:yes"),
+                     InlineKeyboardButton("❌ Not today", callback_data="habit:no")])
+    rows.append([InlineKeyboardButton("🔁 Change habit", callback_data="habit:change")])
+    return (f"🧠 Your habit, day {habit['day']}/{processor.HABIT_DAYS}: {text}\n"
+            f"Done {did} of {len(habit['log'])} days so far.", InlineKeyboardMarkup(rows))
+
+
+async def habit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/habit = your one habit this week (or pick one)."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    habit = await asyncio.to_thread(processor.active_habit)
+    text, keyboard = await asyncio.to_thread(habit_status, habit) if habit else \
+        await asyncio.to_thread(habit_picker)
+    await update.message.reply_text(text, reply_markup=keyboard)
+
+
+async def habit_check(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Each evening: did you do your habit today? Nothing when no habit is picked."""
+    if not processor.notes_ready():
+        return
+    habit = await asyncio.to_thread(processor.active_habit)
+    if habit is None or datetime.date.today().isoformat() in habit["log"]:
+        return
+    text, keyboard = habit_status(habit)
+    await context.bot.send_message(context.job.chat_id, text, reply_markup=keyboard)
+
+
+async def habit_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    parts = query.data.split(":")                           # habit:<what>[:<action id>]
+    what, aid = parts[1], parts[2] if len(parts) > 2 else ""
+    if what in ("pick", "change"):
+        if what == "pick":
+            await asyncio.to_thread(processor.start_habit, aid)
+            habit = await asyncio.to_thread(processor.active_habit)
+            text, keyboard = (habit_status(habit) if habit
+                              else ("That action is already done or skipped. /habit", None))
+        else:
+            text, keyboard = await asyncio.to_thread(habit_picker)
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_text(text, reply_markup=keyboard)
+        return
+    habit = await asyncio.to_thread(processor.active_habit)
+    if habit is None:
+        await query.edit_message_text("No habit picked right now. Send /habit to pick one.")
+        return
+    name = habit["action"]["action"]
+    if what in ("yes", "no"):
+        await asyncio.to_thread(processor.log_habit, what == "yes")
+        habit = await asyncio.to_thread(processor.active_habit)
+        word = "💪 Done" if what == "yes" else "👌 Not today. Tomorrow is a new try"
+        await query.edit_message_text(f"{word}: {name}\nDay {habit['day']}/{processor.HABIT_DAYS}, "
+                                      f"done {sum(habit['log'].values())} of {len(habit['log'])} days.")
+        if habit["day"] >= processor.HABIT_DAYS:            # last day answered: what now?
+            text, keyboard = habit_status(dict(habit, day=processor.HABIT_DAYS + 1))
+            await query.message.reply_text(text, reply_markup=keyboard)
+        return
+    if what == "again":
+        await asyncio.to_thread(processor.start_habit, habit["id"])
+        await query.edit_message_text(f"🔁 One more week of: {name}")
+        return
+    if what == "done":
+        await asyncio.to_thread(processor.complete_actions, [habit["number"]], "x")
+        reply = f"🎉 {name} is a habit now. Ticked as done."
+    else:                                                   # drop
+        await asyncio.to_thread(processor.skip_with_undo, [habit["id"]], True)
+        reply = f"🗑 Dropped: {name}\nWrong? Send /undocleanup to put it back."
+    await asyncio.to_thread(processor.end_habit)
+    await query.edit_message_text(reply)
+    text, keyboard = await asyncio.to_thread(habit_picker)
+    if keyboard:
+        await query.message.reply_text("Next one? " + text, reply_markup=keyboard)
 
 
 # ---- reminders --------------------------------------------------------------
@@ -1940,7 +2286,7 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
     if reminder is None:
         return                                  # cancelled with /unremind
     await asyncio.to_thread(processor.remove_reminder, aid)
-    found = processor.find_action(aid)
+    found = await asyncio.to_thread(processor.find_action, aid)
     if found is None:
         if processor.action_finished(reminder["text"]):
             return                              # already done or skipped
@@ -1972,7 +2318,7 @@ async def remind(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("Usage: /remind <number from /todo> <when>\n\n"
                                         + REMIND_EXAMPLES)
         return
-    actions = processor.open_actions()
+    actions = await asyncio.to_thread(processor.open_actions)
     now_numbers = shown_numbers(context, [int(args[0])])
     n = now_numbers[0] if now_numbers else 0
     if not 1 <= n <= len(actions):
@@ -2003,7 +2349,7 @@ async def reminders(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/reminders lists upcoming reminders."""
     if not is_allowed(update):
         return
-    items = reminders_list()
+    items = await asyncio.to_thread(reminders_list)
     if not items:
         await update.message.reply_text("🔔 No reminders set. Add one: /remind 3 friday")
         return
@@ -2019,7 +2365,7 @@ async def unremind(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/unremind 1 cancels reminder 1 from /reminders."""
     if not is_allowed(update):
         return
-    items = reminders_list()
+    items = await asyncio.to_thread(reminders_list)
     nums = re.findall(r"\d+", " ".join(context.args or []))
     if not nums or not 1 <= int(nums[0]) <= len(items):
         await update.message.reply_text("Usage: /unremind 1  (numbers come from /reminders)")
@@ -2038,7 +2384,7 @@ async def reminder_button_pressed(update: Update, context: ContextTypes.DEFAULT_
     if not is_allowed(update):
         return
     aid = query.data.split(":", 2)[2]
-    found = processor.find_action(aid)
+    found = await asyncio.to_thread(processor.find_action, aid)
     if found is None:
         await query.edit_message_text("This action is already done or skipped.")
         return
@@ -2173,7 +2519,7 @@ async def monthly_summary(context: ContextTypes.DEFAULT_TYPE) -> None:
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/stats shows the last 7 days."""
     if is_allowed(update):
-        await update.message.reply_text(stats_text())
+        await update.message.reply_text(await asyncio.to_thread(stats_text))
 
 
 CLEANUP_HINT_OVER = 30          # the Sunday review suggests /cleanup above this many open actions
@@ -2223,7 +2569,7 @@ async def cleanup_button_pressed(update: Update, context: ContextTypes.DEFAULT_T
         # only the to-dos this list showed, and only those still open (skip ignores the rest)
         shown = context.user_data.pop("cleanup_ids", None) or []
         skipped = await asyncio.to_thread(processor.skip_with_undo, shown) if shown else []
-        left = len(processor.open_actions())
+        left = len(await asyncio.to_thread(processor.open_actions))
         reply = (f"🧹 Skipped {len(skipped)}. {left} open actions left. "
                  "Send /todo to see them.\nWrong? Send /undocleanup to put them back."
                  ) if skipped else ("Nothing left to clean up." if shown
@@ -2274,35 +2620,19 @@ def done_week_text() -> str:
     return "\n".join(["", "", "🏆 Done this week:", *[f"• {d}" for d in done[:5]], *more])
 
 
-def focus_actions(actions: list[dict], old: list[dict] = ()) -> list[dict]:
-    """Up to 3 actions for next week: 🔥 high first (at most 2), then a quick win,
-    then the next ones in /todo order. Not the old ones the review offers to skip."""
-    actions = [a for a in actions if a not in old]
-    win = processor.quick_win(exclude={processor.action_id(a) for a in old})
-    picked = [a for a in actions if a["priority"] == "high"][:2]
-    if win and win not in picked:
-        picked.append(win)
-    picked += [a for a in actions if a not in picked]
-    return picked[:3]
-
-
-def focus_text(old: list[dict]) -> str:
-    """The 3 actions to focus on, with their /todo numbers ('' if none are open)."""
-    actions = processor.open_actions()
-    focus = focus_actions(actions, old)
-    if not focus:
-        return ""
-    lines = ["", "", "🎯 Focus next week:"]
-    lines += [f"{n}. {processor.PRIORITY_ICON[a['priority']]}"
-              f"{processor.kind_icon(a['kind'])}{a['action']} (/done {actions.index(a) + 1})"
-              for n, a in enumerate(focus, start=1)]
-    return "\n".join(lines + ["Tick one off with the /done shown next to it. All: /todo"])
-
-
 async def weekly_digest(context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = context.job.chat_id
     await asyncio.to_thread(processor.reset_picks)          # Sunday: a new week, new picks
     await send_weekly_review(context.bot, chat_id, context.application.user_data[chat_id])
+
+
+DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+PICK_TIMES = ("07:00", "08:00", "10:00", "12:00", "14:00", "17:00", "19:00", "21:00")
+
+
+def pick_time_rule() -> dict:
+    when = processor.pick_time()
+    return {"every": "week", "weekday": when["weekday"], "at": clock(when["at"], "pick time") or (10, 0)}
 
 
 def week_picker() -> tuple[str, InlineKeyboardMarkup | None]:
@@ -2317,15 +2647,62 @@ def week_picker() -> tuple[str, InlineKeyboardMarkup | None]:
         f"{'✅' if processor.action_id(a) in picks else '☐'} {a['action'][:50]}",
         callback_data=f"week:{processor.action_id(a)}")] for a in choices]
     chosen = sum(processor.action_id(a) in picks for a in choices)
+    when = processor.pick_time()
+    day = DAY_NAMES[when["weekday"]]
+    rows.append([InlineKeyboardButton(f"📅 {day[:3]} ▸", callback_data="picktime:day"),
+                 InlineKeyboardButton(f"🕙 {when['at']} ▸", callback_data="picktime:time")])
     return (f"⭐ Pick {processor.PICKS_MAX} for this week ({chosen}/{processor.PICKS_MAX} picked).\n"
-            "Tap to pick, tap again to remove. The daily nudge uses only your picks.",
+            "Tap to pick, tap again to remove. The daily nudge uses only your picks.\n"
+            f"⏰ Time for your picks: {day} at {when['at']}. I send them to you then. "
+            "Tap 📅 or 🕙 to change it.",
             InlineKeyboardMarkup(rows))
+
+
+async def pick_time_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """📅 / 🕙 under the picks: move to the next day or time. The new time counts from now:
+    a time already passed this week is not sent late."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    when = processor.pick_time()
+    if query.data == "picktime:day":
+        when["weekday"] = (when["weekday"] + 1) % 7
+    else:
+        at = when["at"]
+        when["at"] = PICK_TIMES[(PICK_TIMES.index(at) + 1) % len(PICK_TIMES)] if at in PICK_TIMES else PICK_TIMES[0]
+    await asyncio.to_thread(processor.set_pick_time, when["weekday"], when["at"])
+    sent = processor.load_sent_jobs()
+    slot = processor.last_slot(pick_time_rule(), datetime.datetime.now(TIMEZONE))
+    if slot:
+        sent["picks"] = slot.isoformat()
+        processor.save_sent_jobs(sent)
+    text, keyboard = await asyncio.to_thread(week_picker)
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_text(text, reply_markup=keyboard)
+
+
+async def picks_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """At the time you chose: your open picks, each with a Done button."""
+    if not processor.notes_ready():
+        return
+    picks = await asyncio.to_thread(processor.picked_actions)
+    if not picks:
+        await context.bot.send_message(context.job.chat_id,
+                                       "⏰ Time for your picks, but none are open. Pick 3: /week")
+        return
+    lines = ["⏰ Time for your picks this week:"] + [
+        f"{n}. {processor.kind_icon(a['kind'])}{a['action']}" for n, a in enumerate(picks, start=1)]
+    rows = [[InlineKeyboardButton(f"✅ {n} done", callback_data=f"nudge:done:{processor.action_id(a)}")]
+            for n, a in enumerate(picks, start=1)]
+    await context.bot.send_message(context.job.chat_id, "\n".join(lines),
+                                   reply_markup=InlineKeyboardMarkup(rows))
 
 
 async def week(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/week = pick (or change) your 3 actions for this week."""
     if is_allowed(update):
-        text, keyboard = week_picker()
+        text, keyboard = await asyncio.to_thread(week_picker)
         await update.message.reply_text(text, reply_markup=keyboard)
 
 
@@ -2336,7 +2713,7 @@ async def week_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.answer()
         return
     aid = query.data.split(":", 1)[1]
-    if processor.find_action(aid) is None:
+    if await asyncio.to_thread(processor.find_action, aid) is None:
         await query.answer("This action is already done or skipped.")
     elif await asyncio.to_thread(processor.toggle_pick, aid) is None:
         await query.answer(f"You already have {processor.PICKS_MAX}. Tap one to remove it first.",
@@ -2344,7 +2721,7 @@ async def week_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
     else:
         await query.answer()
-    text, keyboard = week_picker()
+    text, keyboard = await asyncio.to_thread(week_picker)
     with contextlib.suppress(Exception):           # nothing changed: Telegram refuses the edit
         await query.edit_message_text(text, reply_markup=keyboard)
 
@@ -2358,16 +2735,16 @@ async def weekly(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def send_weekly_review(bot, chat_id: int, user_data: dict) -> None:
     old = []
     if processor.notes_ready():       # the review shows /todo numbers: remember them
-        remember_todo(user_data)
-        old = processor.old_actions(5)
+        await asyncio.to_thread(remember_todo, user_data)
+        old = await asyncio.to_thread(processor.old_actions, 5)
     old_lines, rows = old_actions_part(old)
     buttons = InlineKeyboardMarkup(rows) if rows else None
     health_part = await asyncio.to_thread(health_line)
-    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + focus_text(old)
+    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text()
               + "\n".join(["", *old_lines]) + cleanup_hint() + health_part)
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
     await bot.send_message(chat_id=chat_id, text=review[:4000], reply_markup=buttons)
-    text, keyboard = week_picker()
+    text, keyboard = await asyncio.to_thread(week_picker)
     if keyboard:
         await bot.send_message(chat_id=chat_id, text=text, reply_markup=keyboard)
 
@@ -2400,6 +2777,9 @@ def job_rules() -> dict:
     if clock(NUDGE_TIME, "NUDGE_TIME"):
         rules["nudge"] = {"every": "day", "at": clock(NUDGE_TIME, "NUDGE_TIME")}
     rules["weekly"] = {"every": "week", "weekday": 6, "at": (9, 0)}          # Sunday 9:00 am
+    if clock(HABIT_TIME, "HABIT_TIME"):
+        rules["habit"] = {"every": "day", "at": clock(HABIT_TIME, "HABIT_TIME")}
+    rules["picks"] = pick_time_rule()                                        # you choose it in /week
     if RESURFACE != "off":
         rules["resurface"] = {"every": "week", "weekday": 2, "at": (19, 0)}  # Wednesday 7:00 pm
     rules["monthly"] = {"every": "month", "day": 1, "at": (9, 30)}           # 1st, 9:30 am
@@ -2409,7 +2789,8 @@ def job_rules() -> dict:
 
 
 JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekly_resurface,
-               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update}
+               "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "habit": habit_check,
+               "picks": picks_reminder}
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2468,6 +2849,88 @@ async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
                 traceback.print_exception(err)
 
 
+def review_card(item: dict, i: int, total: int) -> tuple[str, InlineKeyboardMarkup]:
+    """One old note for /review: what it is and its open actions, with Keep / Drop / Stop."""
+    lines = [f"🗂 Review {i + 1}/{total}: {item['title']}"]
+    if item["date"]:
+        days = (datetime.date.today() - datetime.date.fromisoformat(item["date"])).days
+        lines.append(f"📅 Saved {item['date']} ({days} days ago)")
+    if item["summary"]:
+        lines += ["", item["summary"]]
+    lines += ["", "Open actions:", *[f"• {processor.PRIORITY_ICON[a['priority']]}{a['action']}"
+                                     for a in item["actions"]],
+              "", "Keep them on your to-do list, or drop them?"]
+    n = len(item["actions"])
+    return "\n".join(lines), InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Keep", callback_data=f"review:keep:{i}"),
+        InlineKeyboardButton(f"🗑 Drop {n}" if n > 1 else "🗑 Drop", callback_data=f"review:drop:{i}"),
+        InlineKeyboardButton("⏹ Stop", callback_data="review:stop:0")]])
+
+
+async def send_review(send, names: list[str], i: int) -> None:
+    """Show note i of this round; skip notes whose actions were done meanwhile."""
+    while i < len(names):
+        item = await asyncio.to_thread(processor.review_item, names[i])
+        if item:
+            text, keyboard = review_card(item, i, len(names))
+            await send(text, reply_markup=keyboard)
+            return
+        i += 1
+    await send(f"🏁 Round done. Send /review for {processor.REVIEW_ROUND} more old notes.")
+
+
+async def review(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/review = old notes with open actions, one at a time, oldest first: Keep or Drop."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    names = await asyncio.to_thread(processor.review_queue)
+    if not names:
+        await update.message.reply_text("🎉 Nothing to review: no old notes with open actions "
+                                        f"(a kept note comes back after {processor.REVIEW_AGAIN_DAYS} days).")
+        return
+    context.user_data["review"] = names
+    await send_review(update.message.reply_text, names, 0)
+
+
+async def review_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Keep = the note stays and is not shown again for a while. Drop = skip its open actions
+    (/undocleanup puts them back). Then the next note of the round."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    _, what, i = query.data.split(":")
+    i, names = int(i), context.user_data.get("review", [])
+    if what == "stop":
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await query.message.reply_text("⏹ Review stopped. Send /review to go on.")
+        return
+    if i >= len(names):
+        with contextlib.suppress(BadRequest):
+            await query.edit_message_reply_markup(None)
+        await query.message.reply_text("This review is old. Send /review again.")
+        return
+    item = await asyncio.to_thread(processor.review_item, names[i])
+    if item is None:
+        reply = "Its actions are already done or skipped."
+    elif what == "drop":
+        await asyncio.to_thread(processor.skip_with_undo,
+                                [processor.action_id(a) for a in item["actions"]], True)
+        reply = (f"🗑 Dropped {len(item['actions'])} action(s) from: {item['title']}\n"
+                 "Wrong? Send /undocleanup to put them back.")
+    else:
+        reply = f"✅ Kept: {item['title']}"
+    await asyncio.to_thread(processor.mark_reviewed, names[i])
+    with contextlib.suppress(BadRequest):           # the buttons go away
+        await query.edit_message_reply_markup(None)
+    await query.message.reply_text(reply)
+    await send_review(query.message.reply_text, names, i + 1)
+
+
 def usage_name(text: str) -> str:
     """'/todo high' -> 'todo', a reel link -> '(link)', anything else typed -> '(chat)'."""
     first = (text or "").strip().split(maxsplit=1)[0] if (text or "").strip() else ""
@@ -2489,7 +2952,9 @@ async def count_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def usage(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/usage = how often you used each command."""
     if is_allowed(update):
-        await update.message.reply_text(processor.usage_text())
+        commands = {c for group in context.application.handlers.values() for h in group
+                    if isinstance(h, CommandHandler) for c in h.commands}
+        await update.message.reply_text(processor.usage_text(commands))
 
 
 async def ignore_edited(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2537,6 +3002,17 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("week", week))
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
+    app.add_handler(CommandHandler("review", review))
+    app.add_handler(CallbackQueryHandler(review_button_pressed, pattern=r"^review:"))
+    app.add_handler(CommandHandler("habit", habit_cmd))
+    app.add_handler(CallbackQueryHandler(habit_button_pressed, pattern=r"^habit:"))
+    app.add_handler(CommandHandler("quiz", quiz))
+    app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
+    app.add_handler(CommandHandler("triage", triage))
+    app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
+    app.add_handler(CallbackQueryHandler(make_high_pressed, pattern=r"^high:"))
+    app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
+    app.add_handler(CallbackQueryHandler(lookup_button_pressed, pattern=r"^lookup:"))
     app.add_handler(CommandHandler("todo", todo))
     app.add_handler(CommandHandler("usage", usage))
     app.add_handler(CommandHandler("cleanup", cleanup))
@@ -2591,7 +3067,8 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(reminder_button_pressed, pattern=r"^rem:"))
     app.add_handler(MessageHandler(filters.VIDEO | filters.Document.VIDEO, handle_video))
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo))
-    app.add_handler(MessageHandler(filters.TEXT & filters.Regex(LINK_PATTERN), handle_link))
+    app.add_handler(MessageHandler(filters.TEXT & (filters.Regex(LINK_PATTERN) | filters.Regex(ARTICLE_PATTERN)),
+                                   handle_link))
     # Everything else you type (not a /command) is a chat message about your notes.
     # Added after the link handler, so links still become notes.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))

@@ -131,3 +131,15 @@ def test_two_writes_at_once_lose_nothing(monkeypatch):
     for t in threads:
         t.join()
     assert processor.load_state()["usage"]["todo"] == 40
+
+
+def test_nudge_reads_notes_off_the_main_loop(monkeypatch):
+    """A slow notes folder (Drive syncing) must not freeze the bot: notes are read in a thread."""
+    seen = []
+    def pick_nudge(**k):
+        seen.append(threading.current_thread() is threading.main_thread())
+    monkeypatch.setattr(processor, "notes_ready", lambda: True)
+    monkeypatch.setattr(processor, "pick_nudge", pick_nudge)
+    async def send_message(*a, **k): pass
+    asyncio.run(bot.send_nudge(types.SimpleNamespace(send_message=send_message), 1, "hi"))
+    assert seen == [False]

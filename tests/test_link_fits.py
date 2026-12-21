@@ -136,7 +136,7 @@ def test_past_note_link_with_one_fitting_word_is_dropped():
 
 def test_find_repo_takes_a_shown_repo_with_one_main_word(monkeypatch):
     monkeypatch.setattr(p, "repo_info", lambda o, r: {"link": f"https://github.com/{o}/{r}", "stars": 3})
-    monkeypatch.setattr(p, "github_get", lambda *a, **k: None)
+    monkeypatch.setattr(p, "github_request", lambda *a, **k: (0, None))
     assert p.find_repo("Claude Trader Skill Repo", SHOWN)["link"] == "https://github.com/someone/trader-skill"
     assert p.find_repo("Google Summer of Code", "github.com/someone/trader-skill") is None
     # the owner does not count: 'someone' is not a word of the repo's name

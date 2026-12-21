@@ -69,16 +69,20 @@ Reel video ───────────────────────
 | `/nudge` | One action to do right now, with the link, two key points and buttons: ✅ Done, ⏭ Skip, 🔁 Another one, 📖 Open note, 🤖 Get prompt (🤖 actions only) |
 | `/prompt 3` | A ready prompt for action 3 of your last `/todo`, to paste into Claude |
 | `/cleanup` | Skip junk and extra old actions (asks first). `/undocleanup` puts the last clean-up back |
-| `/usage` | How often you used each command (only the names are counted) |
+| `/usage` | How often you used each command (only the names are counted), and the ones never used |
 | `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/weekly` | Sends the Sunday weekly review now. The Sunday review still comes as usual |
-| `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week |
+| `/review` | **Old notes, Keep or Drop.** Shows your oldest notes that still have open actions, one at a time (5 per round). ✅ Keep leaves them (the note comes back after 30 days); 🗑 Drop skips all its open actions (`/undocleanup` puts them back) |
+| `/habit` | **One habit at a time.** Pick ONE 🧠 habit action. For 7 days the bot asks each evening (`HABIT_TIME`, default 20:00) "Did you do it today?". After 7 days: ✅ It's a habit now (ticked done), 🔁 One more week, or 🗑 Drop it. Picking another habit replaces the current one |
+| `/quiz` | **Quiz from your notes.** The local AI makes one multiple-choice question (A / B / C) from the key points of a random note saved 3 or more days ago. Tap an answer to see if you were right, the reason, and which note it came from (`/note 1` opens it). 🧩 Next question asks another |
+| `/triage` | **Sort the pile, 10 at a time.** Shows your 10 oldest open actions, each with ✅ Do, ⏳ Later and 🗑 Drop. Do makes it 🔥 high priority (so the nudge and `/todo` put it first). Later keeps it and hides it from `/triage` for 30 days. Drop skips it (`/undocleanup` puts it back). ➡️ Next 10 shows the next ones |
+| `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (highest priority first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week. The last row sets **when to do them**: 📅 day and 🕙 time (default Saturday 10:00, in your `TIMEZONE`). Each tap moves to the next day or time. At that time the bot sends your open picks, each with a ✅ Done button |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts the last one back |
 | `/relink 1` | Looks again for links in note 1 (from your last `/notes`): every "No link found" line gets a link from past notes or `tool_catalog.json` if one is known, else a clear GitHub match by name (only the tool name is sent). A video the note's text names gets a close YouTube match (a local AI step lists the videos; only their titles and creators are sent). A weak match keeps "(unverified)". An empty line for a tool that is already linked is removed. INDEX.md and the search index are updated |
 | `/fixname cloud code -> Claude Code` | Fixes a name that speech-to-text mishears. The pair is saved in `name_fixes.local.json` (not in git) and fixed in the transcript of every new note before the AI reads it. The newest note is fixed now too |
 
-**Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, 🔥 high priority first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Below it come one **⚡ quick win** (a short action, one the AI can do first) and up to 3 **old actions to skip?** (open 30+ days, no due date, never reminded), each with a ⏭ Skip button. Every Sunday at 9:00 a **weekly review** sends your stats, what you finished this week, 3 actions to focus on next week (🔥 high first, plus a quick win) and up to 5 old actions to skip. Then it asks you to **pick 3 for this week** (same buttons as `/week`); last week's picks are cleared first. While any pick is open, the morning nudge uses only your picks. When all are done or dropped, the nudge goes back to normal and suggests `/week`. Nothing is skipped without a button press, and `/undocleanup` puts the last skip back. When the nudge has shown you the same action 3 times and it is still open, the bot asks **Keep or drop?** once (Keep counts from zero again; Drop skips it, and `/undocleanup` puts it back). Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
+**Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, 🔥 high priority first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Below it come one **⚡ quick win** (a short action, one the AI can do first) and up to 3 **old actions to skip?** (open 30+ days, no due date, never reminded), each with a ⏭ Skip button. Every Sunday at 9:00 a **weekly review** sends your stats, what you finished this week and up to 5 old actions to skip. Then it asks you to **pick 3 for this week** (same buttons as `/week`); last week's picks are cleared first. While any pick is open, the morning nudge uses only your picks. When all are done or dropped, the nudge goes back to normal and suggests `/week`. Nothing is skipped without a button press, and `/undocleanup` puts the last skip back. When the nudge has shown you the same action 3 times and it is still open, the bot asks **Keep or drop?** once (Keep counts from zero again; Drop skips it, and `/undocleanup` puts it back). Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
 
 **Action priorities.** The AI marks each action 🔥 high (specific, quick, clearly useful), normal, or 🔽 low (optional, vague, or "follow the creator"). The icon is saved in the note (`- [ ] 🔥 ...`), and you can change it with `/high`, `/normal` and `/low`.
 
@@ -144,6 +148,20 @@ Send a link to a Threads post (`threads.com` or `threads.net`). These work: a no
 - Threads can change its page at any time, so this may stop working one day. Private posts and posts that need a login will not work.
 - The same post on `threads.com` and `threads.net` counts as one note (the duplicate check). A Share-button link is not matched to the post, so the same post can be saved twice if you send it by two different links.
 
+## Web articles → notes
+
+Send a message that is **only a link** to any other web page (a blog post, a docs page, a news article). The bot reads the page once (no login, no cookies), keeps the article text without menus and scripts, and the local AI makes a normal note: summary, key points, resources and actions. The page text is kept in the note, so `/redo fast` works.
+- A link inside a sentence ("what does https://... say?") stays a chat message.
+- If the page can't be read (an error, a login wall, a file, or text that only appears with JavaScript), the bot says so and saves nothing.
+- At most 15,000 characters of the page are used.
+
+## Auto lookups for 🔗 actions
+
+When the nudge (`/nudge`, the morning nudge, or 🔁 Another one) shows a 🔗 "look up / set up" action whose note has a page link for that tool, the bot reads the page for you. For a GitHub repo it reads the README. The local AI sums it up in about 5 lines, then asks **✅ Try it** or **🗑 Drop it**.
+- Try it makes the action 🔥 high priority and gives a ✅ Done button for when you have tried it. Drop it skips it (`/undocleanup` puts it back). Nothing is ticked done without your tap.
+- Only the page address leaves this PC (one request). The summary is made by the local AI.
+- No page link (only the reel): no lookup. A page that can't be read: the bot says so.
+
 ## Screenshots → notes
 
 Send a screenshot (or several as one album) to the bot. It reads the text (OCR) and saves a normal note: summary, key points, resources and actions.
@@ -172,8 +190,9 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 
 ## One action per reel, with a type
 
-- A new note keeps **one main action** (the best one). A short list gets done.
-- Extra ideas go into a plain **Other ideas** list in the note. They are not on `/todo`.
+- A new note adds **at most one to-do** (the best action), so the list does not keep growing. A motivation reel's habit counts as that one; communication reels also keep one Practice item.
+- The new to-do starts at **normal** priority. Tap **⬆️ Make it high** under the reply if it is urgent.
+- Extra ideas go into a plain **Other ideas (not on your to-do list)** list in the note. `/note` gives each a ➕ To-do button.
 - If older notes share 2 or more tags with the new note, the reply adds one line: *📚 You already saved this topic: 3 older notes share its tags. Time to act on it? See /tag claude*. Saving the same idea again is a hint to act on it.
 - "Comment X to get the link", "DM me" and "link in bio" are **not** actions. They are saved under **From the creator** in case a link is missing.
 - Every action has a type:
@@ -198,7 +217,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 - **🤖 Get prompt:** for an action the AI can help with, one tap gives a ready prompt (ART format, built only from the note, no AI call). `/prompt 3` does the same for action 3 of your last `/todo`.
 - **Save one, do one:** when you save a new reel and you have ticked **nothing in the last 7 days**, the bot also shows ONE older action with ✅ Done / ❌ Drop it. It never blocks the new note, and it asks at most once a day.
 - **Undo:** `/undocleanup` puts back the actions the last `/cleanup` skipped (only the last one is remembered).
-- **Usage:** `/usage` shows how many times you used each command, so unused ones can be removed by fact. Only the command name is counted, never your message text. The counts are in `bot_state.json` (not in git).
+- **Usage:** `/usage` shows how many times you used each command, and lists the commands never used (candidates to hide), so unused ones can be removed by fact. Only the command name is counted, never your message text. The counts are in `bot_state.json` (not in git).
 - **Search:** "what did I save about AI and uv?" now finds short topic words like AI and uv, and ignores words like "did" and "save".
 
 ## Done, with one line of what you learned
@@ -373,6 +392,7 @@ The bot only works while it is running. Messages sent while it's off wait on Tel
 | `FRAME_EVERY_SECONDS` | `2` | How often a frame is read for on-screen text |
 | `MAX_MINUTES` | `10` | Longest video accepted (for YouTube links) |
 | `ASK_LEARNING` | `on` | Ask "What did you learn?" after a Done; `off` to disable |
+| `HABIT_TIME` | `20:00` | Evening "did you do your habit?" check (`/habit`); `off` to disable |
 | `RESURFACE` | `on` | Weekly "remember this?" message; `off` to disable |
 | `NUDGE_TIME` | `08:00` | Time for the daily nudge (24-hour), or `off` |
 | `COOKIES_FILE` | — | Only if Instagram/Facebook downloads need a login |

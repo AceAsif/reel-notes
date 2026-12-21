@@ -11,6 +11,7 @@ import functools
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ import tempfile
 import threading
 import time
 from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -180,6 +182,11 @@ Return ONLY a JSON object with these keys:
   same order, one point per step (up to 15). Do not merge steps and do not drop any.
   Bad: "Ask about favorite memories". Good: "Ask: 'What is your favourite memory?'"
   When category is "communication", these are the techniques: what to do and why it works.
+  Only what the speaker SAYS (or the caption explains). Text that is only shown on screen and
+  never talked about goes in "examples_shown", not here.
+- "examples_shown": list of up to 8 short items (a few words each) that appear ONLY in the
+  on-screen text and the speaker never talks about, e.g. sample prompts or tool names flashed
+  on screen. Use [] if none.
 - "phrases": ONLY when category is "communication" (use [] otherwise): 1-8 sentences I can
   say, copied WORD FOR WORD from the transcript or on-screen text (do not reword them).
 - "resources": list of objects {"name": "...", "link": "..."}. List only named software, apps,
@@ -359,11 +366,6 @@ def split_actions(actions: list[dict], keep: int = MAX_ACTIONS) -> tuple[list[di
     return ranked[:keep], ranked[keep:], offers
 
 
-def limit_actions(actions: list[dict]) -> list[dict]:
-    """Just the kept actions of split_actions()."""
-    return split_actions(actions)[0]
-
-
 # Actions/points that only send you to the creator: "comment 'MEMORY' to get the link",
 # "DM me", "link in bio", "follow the creator", "check my broadcast channel"...
 LOW_PRIORITY_RE = re.compile(
@@ -469,6 +471,41 @@ def other_ideas_lines(data: dict) -> list[str]:
     return ["## Other ideas", *[f"- {i}" for i in ideas], ""]
 
 
+MAX_EXAMPLES = 8
+
+
+def split_examples(data: dict, transcript: str) -> None:
+    """On-screen items the speaker never talks about go to one 'Examples shown' line, not
+    key points. An item whose words are mostly in the transcript was spoken, so it is dropped
+    from the examples. A key point that holds an example and is mostly not spoken is removed
+    (the AI likes to add 'Example prompts include: ...' as a key point). Changes `data`."""
+    spoken = idea_words(transcript)
+
+    def said(text: str) -> bool:
+        words = idea_words(text)
+        return bool(spoken) and bool(words) and len(words & spoken) / len(words) > 0.5
+
+    examples = []
+    for e in text_list(data.get("examples_shown")):
+        if not said(e) and squash(e) and squash(e) not in (squash(x) for x in examples):
+            examples.append(e)
+    data["examples_shown"] = examples[:MAX_EXAMPLES]
+    shown = idea_words(" ".join(data["examples_shown"]))
+
+    def just_examples(text: str) -> bool:      # most of its words come from the examples
+        words = idea_words(text)
+        return bool(words) and len(words & shown) / len(words) > 0.5
+
+    data["key_points"] = [k for k in data["key_points"] if said(k) or not just_examples(k)]
+
+
+def examples_lines(data: dict) -> list[str]:
+    """'## Examples shown': one line, items joined with '; '."""
+    if not data.get("examples_shown"):
+        return []
+    return ["## Examples shown", "; ".join(data["examples_shown"]), ""]
+
+
 def claims_lines(data: dict) -> list[str]:
     if not data.get("claims"):
         return []
@@ -507,7 +544,6 @@ def clean_tags(tags) -> list[str]:
 
 # The video type. Saved as "- Type:" (older notes have "- Category:", read the same way).
 NOTE_CATEGORIES = ("tech", "motivation", "communication", "funny", "other")
-MAX_PRACTICE = 2        # a communication note keeps up to two "Practice" actions
 
 
 def text_of(value) -> str:
@@ -564,6 +600,7 @@ NOTE_SCHEMA = _obj({
     "claims": {"type": "array", "items": _obj({"claim": _STR, "why": _STR})},
     "quote": _STR, "lesson": _STR, "habit": _STR,
     "phrases": {"type": "array", "items": _STR},
+    "examples_shown": {"type": "array", "items": _STR},
 }, required=["title", "category", "tags", "summary", "key_points", "resources",
              "action_items", "claims"])
 
@@ -650,11 +687,11 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     clean_note_fields(data)       # wrong types can't crash the note any more
     kind = data["category"]       # the video type
     data["action_items"], extras, data["creator_offers"] = split_actions(
-        clean_actions(data.get("action_items", [])),
-        MAX_PRACTICE if kind == "communication" else MAX_ACTIONS)
+        clean_actions(data.get("action_items", [])))
     data["other_ideas"] = [a["text"] for a in extras]
     data["claims"] = clean_claims(data.get("claims", []))
     data["phrases"] = text_list(data.get("phrases")) if kind == "communication" else []
+    split_examples(data, transcript)
     if kind == "communication":
         for a in data["action_items"]:
             if not a["text"].lower().startswith("practi"):
@@ -664,7 +701,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     if kind == "funny":           # one-line summary and the transcript, nothing to do
         data["summary"] = " ".join(data["summary"].split())
         for key in ("action_items", "other_ideas", "claims", "creator_offers", "key_points",
-                    "resources"):
+                    "resources", "examples_shown"):
             data[key] = []
     data["tags"] = clean_tags([kind, *clean_tags(data.get("tags", []))])
     data["resources"] = drop_invented_links(data["resources"], transcript + "\n" + screen)
@@ -682,7 +719,23 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
         a["text"] = add_watch_link(a["text"], data["resources"])
     data["resources"] = drop_linkless_repeats(data["resources"])
     ensure_action(data)
+    one_new_action(data)
     return data
+
+
+def one_new_action(data: dict) -> None:
+    """Stop the pile growing: a new reel adds at most ONE to-do, at normal priority (the reply
+    has a "Make it high" button). A habit is that one to-do. Other actions go to Other ideas
+    (not on the to-do list). Changes `data`."""
+    actions = data.get("action_items", [])
+    keep = [] if data.get("habit") else actions[:1]
+    for a in keep:
+        a["priority"] = "normal"
+    if "habit_priority" in data:
+        data["habit_priority"] = "normal"
+    data["action_items"] = keep
+    data["other_ideas"] = drop_repeats([a["text"] for a in actions if a not in keep]
+                                       + data.get("other_ideas", []))
 
 
 ACTION_RETRY_PROMPT = """A note about a short video has no action yet. Give one or two concrete
@@ -945,11 +998,6 @@ def github_request(path: str, params: dict | None = None) -> tuple[int, dict | N
         return r.status_code, (r.json() if r.status_code == 200 else None)
     except (requests.RequestException, ValueError):
         return 0, None
-
-
-def github_get(path: str, params: dict | None = None) -> dict | None:
-    """Call the GitHub API. Returns None on any problem, so notes never fail."""
-    return github_request(path, params)[1]
 
 
 def repo_fields(d: dict) -> dict:
@@ -1604,10 +1652,11 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
     if kind == "communication":
         lines += ["## Phrases to use", *[f"- {p}" for p in data.get("phrases", [])], "",
                   "## Techniques", *[f"- {p}" for p in data["key_points"]], "",
-                  *claims_lines(data), *creator_offer_lines(data)]
+                  *examples_lines(data), *claims_lines(data), *creator_offer_lines(data)]
     elif kind != "funny":          # a funny note is the summary and the transcript only
         lines += [*claims_lines(data), *creator_offer_lines(data),
                   "## Key points", *[f"- {p}" for p in data["key_points"]], "",
+                  *examples_lines(data),
                   "## Resources", *[f"- {resource_line(r, kind)}" for r in data["resources"]], ""]
     if kind != "funny":
         lines += ["## Action items", *[action_line(a) for a in data["action_items"]], "",
@@ -1988,6 +2037,78 @@ def process_videos(videos: list[Path], source: str = "", caption: str = "",
     return save_note(data, transcript, screen, source, language, caption), data
 
 
+# ---- web articles: a page's text becomes a note -------------------------------------------
+
+ARTICLE_MAX = 15000          # characters of page text given to the AI (like SCREEN_MAX)
+ARTICLE_MIN = 300            # less text than this: a login wall, a video page or an empty shell
+ARTICLE_SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "header", "footer", "aside",
+                     "form", "button", "template"}
+
+
+class _PageText(HTMLParser):
+    """The <title> and the readable text of a page, without menus, scripts and footers."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title, self.parts, self._skip, self._in_title = "", [], 0, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ARTICLE_SKIP_TAGS:
+            self._skip += 1
+        self._in_title = tag == "title"
+        if tag in ("p", "br", "li", "h1", "h2", "h3", "h4", "tr", "div", "pre"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ARTICLE_SKIP_TAGS and self._skip:
+            self._skip -= 1
+        self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self._skip:
+            self.parts.append(data)
+
+
+def page_text(html: str) -> tuple[str, str]:
+    """(title, text) of an HTML page: blank lines and runs of spaces squeezed."""
+    parser = _PageText()
+    parser.feed(html)
+    lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
+    return " ".join(parser.title.split()), "\n".join(line for line in lines if line)
+
+
+def fetch_article(url: str) -> tuple[str, str]:
+    """Download one web page (one request, no login) → (title, text). Raises VideoNotSaved
+    with a short reason when the page can't be read."""
+    try:
+        resp = requests.get(url, headers=threads_link.HEADERS, timeout=20)
+    except requests.RequestException as exc:
+        raise VideoNotSaved(f"❌ I could not open that page ({type(exc).__name__}). "
+                            "Check the link, or try again later.") from exc
+    if resp.status_code != 200:
+        raise VideoNotSaved(f"❌ The page answered with error {resp.status_code}, so I made no note. "
+                            "It may need a login.")
+    if "html" not in resp.headers.get("Content-Type", "html").lower():
+        raise VideoNotSaved("❌ That link is not a web page (it may be a file), so I made no note.")
+    title, text = page_text(resp.text)
+    if len(text) < ARTICLE_MIN:
+        raise VideoNotSaved("❌ That page has almost no text I can read (it may need a login or "
+                            "show its text with JavaScript), so I made no note.")
+    return title, text[:ARTICLE_MAX]
+
+
+def article_note(url: str) -> tuple[Path, dict]:
+    """A web article → one note. Its text goes where a reel's transcript goes."""
+    title, text = fetch_article(url)
+    caption = f"Web article: {title}" if title else "Web article"
+    started = time.perf_counter()
+    data = summarise(fix_names(text), "", caption)
+    data["timings"] = {"ai": time.perf_counter() - started}
+    data["language"] = "en"
+    return save_note(data, text, "", url, "en", caption), data
+
+
 YOUTUBE_ID_RE = re.compile(
     r"(?:youtube\.com/(?:shorts/|watch\?(?:.*&)?v=|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})")
 
@@ -2226,7 +2347,8 @@ def remember_video_key(key: str, source: str) -> None:
         _log_notes(f"could not save {VIDEO_KEYS_FILE.name}: {exc!r}")
 
 
-SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Phrases to use", "Techniques", "Resources", "Action items")
+SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Examples shown", "Phrases to use", "Techniques", "Resources",
+                       "Action items")
 
 
 def short_note(text: str) -> str:
@@ -2298,7 +2420,7 @@ def open_actions() -> list[dict]:
         title = lines[0].lstrip("# ").strip() if lines else note.stem
         category = next((ln.split(": ", 1)[1].strip() for ln in lines[:8]
                          if ln.startswith(("- Type: ", "- Category: "))), "")
-        section = ""
+        section, seen = "", {}           # seen: how often each action text came before in this note
         for i, line in enumerate(lines):
             if line.startswith("## "):
                 section = line[3:].strip()
@@ -2307,7 +2429,7 @@ def open_actions() -> list[dict]:
                 priority, text = split_priority(strip_status(line[6:].strip()))
                 stored_kind, text = split_kind(text)
                 text, due = split_due(text)
-                repeat = sum(r["path"] == note and r["action"] == text for r in results) + 1
+                repeat = seen[text] = seen.get(text, 0) + 1
                 results.append({"path": note, "line": i, "title": title, "section": section,
                                 "action": text, "priority": priority, "due": due,
                                 "kind": stored_kind or guess_kind(text, category),
@@ -2319,6 +2441,30 @@ def open_actions() -> list[dict]:
     results.sort(key=lambda a: (0, a["due"]) if is_due_soon(a, today)
                  else (1, date.max, PRIORITY_ORDER[a["priority"]]))
     return results
+
+
+# ---- /triage: sort the pile, 10 old actions at a time ------------------------------------
+
+TRIAGE_PAGE = 10           # actions per /triage page
+TRIAGE_AGAIN_DAYS = 30     # an action you said "Later" to comes back to /triage after this
+
+
+def triage_actions(skip=(), today: date | None = None) -> list[dict]:
+    """The next TRIAGE_PAGE open actions, oldest note first, leaving out the ids in `skip`
+    and the ones triaged in the last TRIAGE_AGAIN_DAYS days."""
+    today = today or date.today()
+    triaged = load_state().get("triaged", {})
+    fresh = [a for a in open_actions() if action_id(a) not in skip and not (
+        triaged.get(action_id(a))
+        and (today - date.fromisoformat(triaged[action_id(a)])).days < TRIAGE_AGAIN_DAYS)]
+    return sorted(fresh, key=lambda a: (a["path"].name, a["line"]))[:TRIAGE_PAGE]
+
+
+@_locked(_write_lock)
+def mark_triaged(aid: str, today: date | None = None) -> None:
+    state = load_state()
+    state.setdefault("triaged", {})[aid] = (today or date.today()).isoformat()
+    save_state(state)
 
 
 # ---- Due dates (Obsidian Tasks style: "📅 2026-11-20" at the end) -------------
@@ -3081,11 +3227,6 @@ def ranked_search(query: str, limit: int = 10) -> tuple[list[dict], bool]:
     return results[:limit], used
 
 
-def meaning_search(query: str, limit: int = 5) -> list[dict]:
-    """Mix meaning (0.7) and exact words (0.3), both scaled to 0-1. Exact words only if Ollama is down."""
-    return ranked_search(query, limit)[0]
-
-
 def _meaning_ranked(query: str) -> tuple[list[dict], bool]:
     keywords = " ".join(w for w in query.split() if w.lower() not in STOPWORDS | SEARCH_STOPWORDS)
     exact = {r["path"].name: r for r in search_notes(keywords, limit=10_000, match_all=False)}
@@ -3712,13 +3853,6 @@ def find_action(aid: str) -> tuple[int, dict] | None:
     return None
 
 
-def note_actions(path: Path) -> list[dict]:
-    """A note's open actions under '## Action items', in the order they are written."""
-    mine = [a for a in open_actions()
-            if a["path"] == path and a["section"] == "Action items"]
-    return sorted(mine, key=lambda a: a["line"])
-
-
 def cleanup_plan() -> dict:
     """What /cleanup would skip. Nothing is changed here.
 
@@ -3763,6 +3897,56 @@ def skip_actions_by_id(ids: list[str]) -> list[str]:
     return complete_actions(numbers, "-") if numbers else []
 
 
+# ---- one habit at a time, checked for 7 days ---------------------------------------------
+# A 🧠 habit is not a one-time tick. You pick ONE habit action; for 7 days the bot asks each
+# evening "did you do it?". Then: it's a habit now (ticked done), one more week, or drop it.
+# Saved in the state file as {"id", "start", "log": {date: true/false}}.
+
+HABIT_DAYS = 7
+HABIT_CHOICES = 6
+
+
+def habit_choices() -> list[dict]:
+    """The open 🧠 habit actions to pick from, highest priority first."""
+    return [a for a in open_actions() if a["kind"] == "habit"][:HABIT_CHOICES]
+
+
+def active_habit(today: date | None = None) -> dict | None:
+    """The habit you picked, with its action, day number (1-7, more when the week is over)
+    and log. None when there is none, or its action was done or skipped meanwhile."""
+    habit = load_state().get("habit")
+    if not habit:
+        return None
+    found = find_action(habit["id"])
+    if found is None:
+        return None
+    day = ((today or date.today()) - date.fromisoformat(habit["start"])).days + 1
+    return dict(habit, action=found[1], number=found[0], day=day)
+
+
+@_locked(_write_lock)
+def start_habit(aid: str, today: date | None = None) -> None:
+    """Pick this habit for the next 7 days. It replaces any other: one habit at a time."""
+    state = load_state()
+    state["habit"] = {"id": aid, "start": (today or date.today()).isoformat(), "log": {}}
+    save_state(state)
+
+
+@_locked(_write_lock)
+def log_habit(did: bool, today: date | None = None) -> None:
+    state = load_state()
+    if state.get("habit"):
+        state["habit"]["log"][(today or date.today()).isoformat()] = did
+        save_state(state)
+
+
+@_locked(_write_lock)
+def end_habit() -> None:
+    state = load_state()
+    state.pop("habit", None)
+    save_state(state)
+
+
 # ---- small private state (what was shown when, counters) ---------------------------------
 
 STATE_FILE = Path(os.getenv("BOT_STATE_FILE", "bot_state.json"))
@@ -3778,8 +3962,9 @@ def count_usage(name: str) -> None:
     save_state(state)
 
 
-def usage_text() -> str:
-    """The counts for /usage, most used first."""
+def usage_text(commands=()) -> str:
+    """The counts for /usage, most used first. Then the `commands` never used: candidates
+    to hide from the help text and the BotFather list."""
     state = load_state()
     usage = state.get("usage", {})
     if not usage:
@@ -3787,6 +3972,10 @@ def usage_text() -> str:
     lines = [f"📊 What you used since {state.get('usage_since', '?')}:"]
     lines += [f"{n}× {name if name.startswith('(') else '/' + name}"
               for name, n in sorted(usage.items(), key=lambda kv: (-kv[1], kv[0]))]
+    unused = sorted(set(commands) - set(usage))
+    if unused:
+        lines += ["", f"😴 Never used ({len(unused)}), candidates to hide:",
+                  " ".join(f"/{c}" for c in unused)]
     return "\n".join(lines)
 
 
@@ -3842,6 +4031,57 @@ def action_details(action: dict) -> dict:
     points = [line.lstrip("- ").strip() for line in s.get("Key points", [])]
     points = [x if len(x) <= 160 else x[:157].rstrip() + "..." for x in points[:2]]
     return {"link": link, "is_reel": is_reel and bool(link), "points": points}
+
+
+# ---- auto lookups: a "look up / set up" action, read for you ----------------------------
+# Only the page address leaves this PC (one request); the summary is made by the local AI.
+
+class LookupFailed(RuntimeError):
+    """The page of a lookup action could not be read or summed up. The message says why."""
+
+
+LOOKUP_PROMPT = """Below is the text of a web page. I saved this to-do: "<<ACTION>>".
+Sum up the page for someone deciding whether to try it, in at most 5 lines, one short sentence
+each: what it is, what it does, how to start (an install command if the page shows one), if it
+is free or paid (only if the page says), and one thing to watch out for.
+Use only facts from the page. Write simple English.
+Return ONLY a JSON object: {"lines": ["...", "..."]}
+
+PAGE:
+<<PAGE>>
+"""
+LOOKUP_SCHEMA = _obj({"lines": {"type": "array", "items": _STR}})
+REPO_PAGE_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
+
+
+def lookup_page(url: str) -> tuple[str, str]:
+    """(title, text) of the page. A GitHub repo: its README (the useful part of the page)."""
+    m = REPO_PAGE_RE.match(url)
+    if m:
+        try:
+            r = requests.get(f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/HEAD/README.md", timeout=20)
+            if r.status_code == 200 and len(r.text) >= ARTICLE_MIN:
+                return f"{m[1]}/{m[2]}", r.text[:ARTICLE_MAX]
+        except requests.RequestException:
+            pass                                   # try the normal page below
+    try:
+        return fetch_article(url)
+    except VideoNotSaved as exc:
+        raise LookupFailed(str(exc).replace("so I made no note", "so I could not look it up")) from exc
+
+
+def lookup_summary(action: dict) -> dict | None:
+    """{'link', 'title', 'lines'} for a 🔗 lookup action with a real page link (not the reel).
+    None when there is no page to read. Raises LookupFailed with a reason."""
+    details = action_details(action)
+    if not details["link"] or details["is_reel"]:
+        return None
+    title, text = lookup_page(details["link"])
+    prompt = LOOKUP_PROMPT.replace("<<ACTION>>", action["action"]).replace("<<PAGE>>", text)
+    lines = text_list(ask_ollama_json(prompt, schema=LOOKUP_SCHEMA, timeout=300).get("lines"))[:5]
+    if not lines:
+        raise LookupFailed("The AI gave no summary of that page. Open it yourself: " + details["link"])
+    return {"link": details["link"], "title": title, "lines": lines}
 
 
 @_locked(_write_lock)
@@ -4067,12 +4307,63 @@ def toggle_pick(aid: str) -> bool | None:
     return result
 
 
+# ---- /review: old notes one at a time, Keep or Drop ----------------------------------------
+
+REVIEW_ROUND = 5          # notes per /review round
+REVIEW_AGAIN_DAYS = 30    # a kept note comes back for review after this many days
+
+
+def review_item(name: str) -> dict | None:
+    """One note's title, date, summary and open actions (None when it has none left)."""
+    actions = [a for a in open_actions() if a["path"].name == name]
+    if not actions:
+        return None
+    summary = " ".join(note_sections(actions[0]["path"]).get("Summary", []))
+    return {"name": name, "title": actions[0]["title"],
+            "date": name[:10] if NOTE_NAME_RE.match(name) else "",   # an outside note not renamed yet
+            "summary": summary if len(summary) <= 200 else summary[:197] + "...",
+            "actions": actions}
+
+
+def review_queue(today: date | None = None) -> list[str]:
+    """Up to REVIEW_ROUND notes with open actions, oldest first, not reviewed in the last
+    REVIEW_AGAIN_DAYS days. Note file names only."""
+    today = today or date.today()
+    reviewed = load_state().get("reviewed", {})
+    names = sorted({a["path"].name for a in open_actions()})
+    fresh = [n for n in names
+             if not reviewed.get(n) or (today - date.fromisoformat(reviewed[n])).days >= REVIEW_AGAIN_DAYS]
+    return fresh[:REVIEW_ROUND]
+
+
+@_locked(_write_lock)
+def mark_reviewed(name: str, today: date | None = None) -> None:
+    state = load_state()
+    state.setdefault("reviewed", {})[name] = (today or date.today()).isoformat()
+    save_state(state)
+
+
 @_locked(_write_lock)
 def reset_picks() -> None:
     """A new week: forget last week's picks."""
     state = load_state()
     if state.pop("week_picks", None) is not None:
         save_state(state)
+
+
+PICK_TIME_DEFAULT = {"weekday": 5, "at": "10:00"}   # Saturday 10:00 in the bot's TIMEZONE
+
+
+def pick_time() -> dict:
+    """When the bot reminds you of your picks: {"weekday": 0-6 (Monday = 0), "at": "HH:MM"}."""
+    return {**PICK_TIME_DEFAULT, **load_state().get("pick_time", {})}
+
+
+@_locked(_write_lock)
+def set_pick_time(weekday: int, at: str) -> None:
+    state = load_state()
+    state["pick_time"] = {"weekday": weekday, "at": at}
+    save_state(state)
 
 
 # ---- /ask: answer questions from your notes --------------------------------
@@ -4546,6 +4837,70 @@ def due_jobs(now: datetime, sent: dict, rules: dict) -> list[tuple[str, str]]:
         elif str(sent[kind]) < slot:
             due.append((kind, slot))
     return due
+
+
+# ---- /quiz: one question from a saved note (local AI) ------------------------------------
+
+QUIZ_MIN_DAYS = 3          # quiz notes saved at least this long ago (recalling is the point)
+QUIZ_TRIES = 30            # notes looked at before giving up
+
+QUIZ_PROMPT = """Below are the key points of a note I saved. Write ONE multiple-choice question
+that checks I remember the most useful point. Use only facts from the key points.
+Write simple English: short sentences and easy words.
+
+Return ONLY a JSON object:
+- "question": the question (one sentence) about ONE specific fact, number or step
+- "options": exactly 3 short answers; exactly one is right. The other two must be FALSE: they
+  sound real but do not match any key point (use a wrong number, step or tool)
+- "answer": the number of the right option: 0, 1 or 2
+- "why": one short sentence that explains the right answer
+
+KEY POINTS:
+<<POINTS>>
+"""
+
+QUIZ_SCHEMA = _obj({"question": _STR, "options": {"type": "array", "items": _STR},
+                    "answer": {"type": "integer"}, "why": _STR})
+
+
+def quiz_note(today: date | None = None, pick=random.shuffle) -> tuple[Path, list[str]] | None:
+    """A random note saved QUIZ_MIN_DAYS or more ago with at least 2 key points: (path, points)."""
+    if not NOTES_DIR.exists():
+        return None
+    cutoff = ((today or date.today()) - timedelta(days=QUIZ_MIN_DAYS)).isoformat()
+    paths = [p for p in note_paths(NOTES_DIR) if p.name[:10] <= cutoff]
+    pick(paths)
+    for path in paths[:QUIZ_TRIES]:
+        try:
+            s = note_sections(path)
+        except (OSError, UnicodeDecodeError):
+            continue
+        points = [ln.lstrip("- ").strip() for ln in s.get("Key points", []) + s.get("Techniques", [])]
+        points = [p for p in points if p and not LOW_PRIORITY_RE.search(p)]
+        if len(points) >= 2:
+            return path, points[:8]
+    return None
+
+
+def make_quiz(today: date | None = None) -> dict | None:
+    """{question, options, answer, why, path, title} from one older note, or None when there is
+    no note to ask about or the AI gave no usable question. Local AI only."""
+    found = quiz_note(today)
+    if not found:
+        return None
+    path, points = found
+    data = ask_ollama_json(QUIZ_PROMPT.replace("<<POINTS>>", "\n".join(f"- {p}" for p in points)),
+                           schema=QUIZ_SCHEMA, timeout=180)
+    options = text_list(data.get("options"))
+    answer = data.get("answer")
+    if not text_of(data.get("question")) or len(options) != 3 or isinstance(answer, bool) \
+            or answer not in (0, 1, 2) or len({o.lower() for o in options}) != 3:
+        return None
+    right = options[answer]
+    random.shuffle(options)                  # small models like to put the right answer first
+    return {"question": text_of(data["question"]), "options": options, "answer": options.index(right),
+            "why": text_of(data.get("why")), "path": str(path),
+            "title": note_sections(path)["title"]}
 
 
 # ---- chat mode: talk to the bot about your notes ----------------------------
