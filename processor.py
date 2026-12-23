@@ -2128,10 +2128,11 @@ LOGIN_WORDS_RE = re.compile(r"\b(?:log ?in|sign ?in|sign ?up)\b", re.I)
 LOGIN_TEXT_MAX = 3000      # a real article about logging in is longer than a login form
 
 
-def is_login_page(url: str, title: str, text: str) -> bool:
-    """True for a login, sign-in or sign-up page: by its address, its title, or a short page
-    that asks for a password."""
-    if LOGIN_PATH_RE.search(urlsplit(url).path):
+def is_login_page(url: str, title: str, text: str, asked: str = "") -> bool:
+    """True for a login, sign-in or sign-up page: the site sent you (`asked` -> `url`) to a login
+    address, or its title or a short page asks you to sign in. A docs page you linked yourself
+    (/docs/auth) is not one."""
+    if asked and url != asked and LOGIN_PATH_RE.search(urlsplit(url).path):
         return True
     if len(text) >= LOGIN_TEXT_MAX:
         return False
@@ -2157,7 +2158,7 @@ def fetch_article(url: str) -> tuple[str, str]:
     if "html" not in resp.headers.get("Content-Type", "html").lower():
         raise VideoNotSaved("❌ That link is not a web page (it may be a file), so I made no note.")
     title, text = page_text(resp.text)
-    if is_login_page(str(getattr(resp, "url", "") or url), title, text):   # resp.url: after redirects
+    if is_login_page(str(getattr(resp, "url", "") or url), title, text, url):   # resp.url: after redirects
         raise VideoNotSaved(LOGIN_PAGE_TEXT)
     if len(text) < ARTICLE_MIN:
         raise VideoNotSaved("❌ That page has almost no text I can read (it may need a login or "

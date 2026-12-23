@@ -50,7 +50,6 @@ LOGIN_FORM = ("<html><head><title>LinkedIn Login, Sign in | LinkedIn</title></he
 @pytest.mark.parametrize("final_url,html", [
     ("https://www.linkedin.com/uas/login?session_redirect=x", PAGE),    # redirected to a login page
     ("https://example.com/feed/", LOGIN_FORM),                          # a login form by its title
-    ("https://example.com/account/sign-in", PAGE),
 ])
 def test_login_pages_make_no_note(monkeypatch, final_url, html):
     def get(url, **k):
@@ -65,6 +64,9 @@ def test_an_article_about_signing_in_is_still_read():
     long_text = "How to sign in to your bank safely. Use a password manager. " * 60
     assert not processor.is_login_page("https://example.com/blog/sign-in-tips", "How to sign in safely", long_text)
     assert not processor.is_login_page("https://example.com/blog/focus", "How to focus | Blog", BODY)
+    docs = "Set up auth with email links. " * 120                       # a docs page you linked yourself
+    assert not processor.is_login_page("https://supabase.com/docs/guides/auth", "Auth | Docs", docs,
+                                       "https://supabase.com/docs/guides/auth")
 
 
 def test_article_note_is_saved_with_its_text_and_link(monkeypatch):
