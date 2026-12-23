@@ -9,10 +9,11 @@ Branch: fixes/dec-testing (from main, after #114). Status: in progress.
 - Fix 10: ↩️ Undo button under a Done reply (/done and the nudge Done) puts the action back to open.
 - Fix 11: /undelete remembers the last 10 deletes; with more than one it shows buttons to pick.
   An old "last_deleted" in the state file still works.
+- Fix 9: /undocleanup also forgets the /review date of the notes it puts back, so they come back in /review.
 - Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
 
 ## Next step
-- Fixes 9, 7, 12, 8, 1, 2.
+- Fixes 7, 12, 8, 1, 2.
 
 ## Decisions
 - Fixes 5 and 6 first (they touch the most code).

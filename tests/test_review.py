@@ -71,7 +71,8 @@ def test_review_keep_drop_and_round_end(monkeypatch):
     assert msg.replies[-1][0].startswith("🏁 Round done")
     assert [x["action"] for x in processor.open_actions()] == ["Old one"]     # kept one stays
     assert processor.undo_cleanup() == 2                                     # drop can be undone
-    assert processor.load_state()["reviewed"].keys() == {a, b}
+    assert processor.load_state()["reviewed"].keys() == {a}                 # b is not hidden any more
+    assert processor.review_queue() == [b]                                    # it comes back in /review
     press("review:keep:5", ctx, msg)
     assert msg.replies[-1][0] == "This review is old. Send /review again."
 

@@ -4156,7 +4156,7 @@ def undo_cleanup() -> int:
         items = json.loads(CLEANUP_UNDO_FILE.read_text(encoding="utf-8"))["items"]
     except (FileNotFoundError, ValueError, KeyError, TypeError):
         return 0
-    restored = 0
+    restored, notes = 0, set()
     for item in items:
         path = NOTES_DIR / item["path"]
         if not path.exists():
@@ -4167,9 +4167,14 @@ def undo_cleanup() -> int:
             if line.startswith(skipped_form) and STAMP_RE.fullmatch(line[len(skipped_form):]):
                 lines[i] = item["line"]
                 restored += 1
+                notes.add(item["path"])
                 write_text_atomic(path, "\n".join(lines) + "\n")
                 break
     CLEANUP_UNDO_FILE.unlink(missing_ok=True)
+    state = load_state()
+    if notes & set(state.get("reviewed", {})):     # a /review Drop undone: review that note again
+        state["reviewed"] = {n: d for n, d in state["reviewed"].items() if n not in notes}
+        save_state(state)
     if restored:
         after_notes_change()
     return restored
