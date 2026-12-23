@@ -1832,22 +1832,20 @@ async def send_nudge(bot, chat_id: int, intro: str) -> dict | None:
 
 async def send_lookup(send, action: dict) -> None:
     """A 🔗 "look up / set up" action with a page link: read the page, the local AI sums it up
-    in about 5 lines, then ask Try it / Drop it. Nothing is ticked without your tap."""
+    in about 5 lines, then ask Try it / Drop it. Nothing is ticked without your tap.
+    Only 🔗 actions. A page that can't be read is skipped quietly (logged): no error under a nudge."""
     if action.get("kind") != "lookup":
         return
     try:
         found = await asyncio.to_thread(processor.lookup_summary, action)
-    except processor.LookupFailed as exc:
-        await send(f"🔎 {exc}")
-        return
     except Exception as exc:                        # a side message must never break the nudge
-        print(f"lookup failed: {exc!r}")
-        await send("🔎 I could not look that page up right now.")
+        print(f"lookup skipped for an action: {exc!r}", flush=True)
         return
     if found is None:                               # no page link, only the reel: nothing to read
         return
     aid = processor.action_id(action)
     await send("\n".join([f"🔎 I looked it up: {found['title'] or found['link']}",
+                          f"For: {action['action'][:100]}",
                           *[f"• {line}" for line in found["lines"]],
                           f"🔗 {found['link']}", "", "Try it, or drop it?"]),
                reply_markup=InlineKeyboardMarkup([[

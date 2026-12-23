@@ -10,10 +10,15 @@ Branch: fixes/dec-testing (from main, after #114). Status: in progress.
 - Fix 11: /undelete remembers the last 10 deletes; with more than one it shows buttons to pick.
   An old "last_deleted" in the state file still works.
 - Fix 9: /undocleanup also forgets the /review date of the notes it puts back, so they come back in /review.
+- Fix 7: lookups under nudges: errors are logged, never posted. YouTube/Facebook/Instagram/TikTok
+  links are skipped. GitHub: cause found: the github.com web page answers 429 to bot reads, and
+  folder/file pages have little text; only bare repo links used the README. Now every GitHub link
+  (repo, ?tab=, #, /tree/, /blob/) is read from raw files or the README API, never the web page.
+  The lookup reply now says which to-do it is for (it can arrive late, under another nudge).
 - Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
 
 ## Next step
-- Fixes 7, 12, 8, 1, 2.
+- Fixes 12, 8, 1, 2.
 
 ## Decisions
 - Fixes 5 and 6 first (they touch the most code).

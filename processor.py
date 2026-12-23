@@ -4059,19 +4059,43 @@ PAGE:
 <<PAGE>>
 """
 LOOKUP_SCHEMA = _obj({"lines": {"type": "array", "items": _STR}})
-REPO_PAGE_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
+# github.com/owner/repo, also with /tree/<branch>/<folder>, /blob/<branch>/<file>, ?tab=... or #...
+GITHUB_PAGE_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?"
+                            r"(?:/(tree|blob)/([^/?#]+)(/[^?#]*)?)?/?(?:[?#].*)?$", re.I)
+# Video and social pages have no text to read: no lookup, and no error either
+NO_LOOKUP_RE = re.compile(r"^https?://(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch|"
+                          r"instagram\.com|tiktok\.com)/", re.I)
+
+
+def github_text(url: str) -> tuple[str, str] | None:
+    """(title, text) of a github.com link, read from the raw file or the README, never from
+    the web page: GitHub answers 429 to page reads, and folder and file pages have little
+    text. None when it is not a GitHub link."""
+    m = GITHUB_PAGE_RE.match(url.rstrip(".,;)"))
+    if not m:
+        return None
+    owner, repo, kind, branch, path = m.groups()
+    path = (path or "").strip("/")
+    raw = f"https://raw.githubusercontent.com/{owner}/{repo}/"
+    tries = ([raw + f"{branch}/{path}"] if kind == "blob" else
+             [raw + f"{branch}/{path}/README.md"] if kind == "tree" and path else [])
+    tries += [raw + "HEAD/README.md", f"https://api.github.com/repos/{owner}/{repo}/readme"]
+    for link in tries:                             # the API finds readme.md, README.rst...
+        try:
+            r = requests.get(link, timeout=20, headers={"Accept": "application/vnd.github.raw",
+                                                        "User-Agent": "reel-notes-bot"})
+        except requests.RequestException:
+            continue
+        if r.status_code == 200 and len(r.text) >= ARTICLE_MIN:
+            return "/".join(x for x in (owner, repo, path) if x), r.text[:ARTICLE_MAX]
+    raise LookupFailed(f"❌ I could not read that GitHub page. Open it yourself: {url}")
 
 
 def lookup_page(url: str) -> tuple[str, str]:
-    """(title, text) of the page. A GitHub repo: its README (the useful part of the page)."""
-    m = REPO_PAGE_RE.match(url)
-    if m:
-        try:
-            r = requests.get(f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/HEAD/README.md", timeout=20)
-            if r.status_code == 200 and len(r.text) >= ARTICLE_MIN:
-                return f"{m[1]}/{m[2]}", r.text[:ARTICLE_MAX]
-        except requests.RequestException:
-            pass                                   # try the normal page below
+    """(title, text) of the page. A GitHub link: its README or file (the useful part)."""
+    found = github_text(url)
+    if found:
+        return found
     try:
         return fetch_article(url)
     except VideoNotSaved as exc:
@@ -4082,7 +4106,7 @@ def lookup_summary(action: dict) -> dict | None:
     """{'link', 'title', 'lines'} for a 🔗 lookup action with a real page link (not the reel).
     None when there is no page to read. Raises LookupFailed with a reason."""
     details = action_details(action)
-    if not details["link"] or details["is_reel"]:
+    if not details["link"] or details["is_reel"] or NO_LOOKUP_RE.match(details["link"]):
         return None
     title, text = lookup_page(details["link"])
     prompt = LOOKUP_PROMPT.replace("<<ACTION>>", action["action"]).replace("<<PAGE>>", text)

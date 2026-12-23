@@ -156,10 +156,10 @@ Send a message that is **only a link** to any other web page (a blog post, a doc
 
 ## Auto lookups for 🔗 actions
 
-When the nudge (`/nudge`, the morning nudge, or 🔁 Another one) shows a 🔗 "look up / set up" action whose note has a page link for that tool, the bot reads the page for you. For a GitHub repo it reads the README. The local AI sums it up in about 5 lines, then asks **✅ Try it** or **🗑 Drop it**.
+When the nudge (`/nudge`, the morning nudge, or 🔁 Another one) shows a 🔗 "look up / set up" action whose note has a page link for that tool, the bot reads the page for you. For a GitHub link it reads the README (or the file, for a file link), never the GitHub web page. Only 🔗 actions get a lookup, never 🤖 or 🧠. The local AI sums it up in about 5 lines, then asks **✅ Try it** or **🗑 Drop it**.
 - Try it adds the action to ⭐ Pick 3 (if there is room) and gives a ✅ Done button for when you have tried it. Drop it skips it (`/undocleanup` puts it back). Nothing is ticked done without your tap.
 - Only the page address leaves this PC (one request). The summary is made by the local AI.
-- No page link (only the reel): no lookup. A page that can't be read: the bot says so.
+- No page link (only the reel), or a YouTube, Facebook, Instagram or TikTok link: no lookup. A page that can't be read is skipped quietly (no error under the nudge).
 
 ## Screenshots → notes
 
@@ -197,7 +197,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
   - 🤖 an AI (Claude, ChatGPT...) can do it or help with it
   - 🧠 a habit or mindset thing you do yourself
   - 🔗 look something up, open a site, install or set up a tool
-- `/todo` shows the icon and the counts. Filter with `/todo ai`, `/todo habit` or `/todo lookup` (you can add `high` too, like `/todo ai high`).
+- `/todo` shows the icon and the counts. Filter with `/todo ai`, `/todo habit` or `/todo lookup`.
 - Older notes have no saved type, so the bot guesses it from the words (no AI needed).
 
 ## Clean up old actions

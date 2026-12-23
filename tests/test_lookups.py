@@ -52,14 +52,51 @@ def test_no_page_link_means_no_lookup(monkeypatch):
     assert processor.lookup_summary(processor.open_actions()[0]) is None
 
 
-def test_unreadable_page_says_so(monkeypatch):
+def test_unreadable_page_is_skipped_quietly_under_a_nudge(monkeypatch):
     note(resource="- Hallmark — https://example.com/hallmark", action="🔗 Set up Hallmark from its site")
     monkeypatch.setattr(processor.requests, "get", fake_get([], status=403))
+    with __import__("pytest").raises(processor.LookupFailed):
+        processor.lookup_summary(processor.open_actions()[0])          # the reason is still known
     sent = []
     async def send(text, **k):
         sent.append(text)
     asyncio.run(bot.send_lookup(send, processor.open_actions()[0]))
-    assert sent == ["🔎 ❌ The page answered with error 403, so I could not look it up. It may need a login."]
+    assert sent == []                                                  # but nothing is posted
+
+
+@__import__("pytest").mark.parametrize("link", [
+    "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", "https://www.facebook.com/x/videos/1",
+    "https://m.facebook.com/watch?v=1"])
+def test_video_and_social_links_are_not_looked_up(monkeypatch, link):
+    note(resource=f"- Talk — {link}", action="🔗 Watch the talk")
+    monkeypatch.setattr(processor.requests, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+    assert processor.lookup_summary(processor.open_actions()[0]) is None
+
+
+@__import__("pytest").mark.parametrize("link,first", [
+    ("https://github.com/Leonxlnx/taste-skill", "Leonxlnx/taste-skill/HEAD/README.md"),
+    ("https://github.com/Leonxlnx/taste-skill?tab=readme-ov-file", "Leonxlnx/taste-skill/HEAD/README.md"),
+    ("https://github.com/Leonxlnx/taste-skill/tree/main/skills", "Leonxlnx/taste-skill/main/skills/README.md"),
+    ("https://github.com/Leonxlnx/taste-skill/blob/main/skills/taste/SKILL.md",
+     "Leonxlnx/taste-skill/main/skills/taste/SKILL.md"),
+])
+def test_github_links_never_read_the_web_page(monkeypatch, link, first):
+    seen = []
+    monkeypatch.setattr(processor.requests, "get", fake_get(seen))
+    title, text = processor.lookup_page(link)
+    assert seen == ["https://raw.githubusercontent.com/" + first] and text == README
+    assert title.startswith("Leonxlnx/taste-skill")
+
+
+def test_github_readme_with_another_name_comes_from_the_api(monkeypatch):
+    seen = []
+    def get(url, **k):
+        seen.append(url)
+        ok = "api.github.com" in url
+        return types.SimpleNamespace(status_code=200 if ok else 404, text=README if ok else "", headers={})
+    monkeypatch.setattr(processor.requests, "get", get)
+    assert processor.lookup_page("https://github.com/a/b")[1] == README
+    assert "github.com/a/b" not in [u.split("://")[1] for u in seen]   # never the 429-prone page
 
 
 def test_nudge_adds_lookup_then_try_it_picks_it_and_never_done(monkeypatch):
@@ -72,7 +109,8 @@ def test_nudge_adds_lookup_then_try_it_picks_it_and_never_done(monkeypatch):
         sent.append((text, reply_markup))
     asyncio.run(bot.send_nudge(types.SimpleNamespace(send_message=send_message), 1, "🎯 One action:"))
     text, kb = sent[-1]
-    assert text.startswith("🔎 I looked it up: usestrix/strix\n• It finds security holes.\n🔗 https://github.com/usestrix/strix")
+    assert text.startswith("🔎 I looked it up: usestrix/strix\nFor: Find the Strix GitHub repo and read its README\n"
+                           "• It finds security holes.\n🔗 https://github.com/usestrix/strix")
     data = [b.callback_data for b in kb.inline_keyboard[0]]
     assert data[0].startswith("lookup:try:") and data[1].startswith("lookup:drop:")
 
