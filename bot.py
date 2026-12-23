@@ -2865,29 +2865,54 @@ async def review_button_pressed(update: Update, context: ContextTypes.DEFAULT_TY
 
 
 def usage_name(text: str) -> str:
-    """'/todo high' -> 'todo', a reel link -> '(link)', anything else typed -> '(chat)'."""
-    first = (text or "").strip().split(maxsplit=1)[0] if (text or "").strip() else ""
-    if first.startswith("/"):
-        return first[1:].split("@")[0].lower()
+    """'/todo high' -> 'todo', '/weekly.' -> 'weekly', a reel link -> '(link)',
+    anything else typed -> '(chat)'."""
+    command = re.match(r"\s*/(\w+)", text or "")
+    if command:
+        return command.group(1).lower()
     return "(link)" if re.search(LINK_PATTERN, text or "") else "(chat)"
+
+
+def command_names(app) -> set[str]:
+    """Every real command the bot has (typos and made-up commands are not in it)."""
+    return {c for group in app.handlers.values() for h in group
+            if isinstance(h, CommandHandler) for c in h.commands}
 
 
 async def count_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Count what you use, so unused commands can be removed by fact. Only the NAME of
-    the command is counted; the text of your messages is never saved."""
+    a real command is counted; the text of your messages is never saved."""
     try:
         if is_allowed(update) and update.message and update.message.text:
-            await asyncio.to_thread(processor.count_usage, usage_name(update.message.text))
+            name = usage_name(update.message.text)
+            if name.startswith("(") or name in command_names(context.application):
+                await asyncio.to_thread(processor.count_usage, name)
     except Exception as err:                       # counting must never break a command
         print(f"usage count failed: {err!r}")
+
+
+REPEAT_SECONDS = 60
+_last_command: dict = {}        # chat id -> (command and its words, time.monotonic())
+
+
+async def skip_repeat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """The same command again within a minute ('/weekly' then '/weekly.') runs only once.
+    A different command, or other words after it ('/done 2', '/done 3'), always runs."""
+    text = update.message.text or ""
+    words = re.sub(r"^\s*/\w+(@\w+)?", "", text).strip(" .!?,").lower()
+    key = (usage_name(text), words)
+    now = time.monotonic()
+    last = _last_command.get(update.effective_chat.id)
+    _last_command[update.effective_chat.id] = (key, now)
+    if last and last[0] == key and now - last[1] < REPEAT_SECONDS:
+        print(f"skipped a repeated /{key[0]} (sent again within {REPEAT_SECONDS} s)", flush=True)
+        raise ApplicationHandlerStop
 
 
 async def usage(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/usage = how often you used each command."""
     if is_allowed(update):
-        commands = {c for group in context.application.handlers.values() for h in group
-                    if isinstance(h, CommandHandler) for c in h.commands}
-        await update.message.reply_text(processor.usage_text(commands))
+        await update.message.reply_text(processor.usage_text(command_names(context.application)))
 
 
 async def ignore_edited(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2929,6 +2954,7 @@ def build_app() -> Application:
     app.add_error_handler(on_error)
     app.add_handler(TypeHandler(Update, setup_lock), group=-3)
     app.add_handler(MessageHandler(filters.UpdateType.EDITED_MESSAGE, ignore_edited), group=-1)
+    app.add_handler(MessageHandler(filters.COMMAND, skip_repeat), group=-1)   # after ignore_edited
     app.add_handler(MessageHandler(filters.TEXT & ~filters.UpdateType.EDITED_MESSAGE, count_use),
                     group=-2)                   # runs first; never stops the real handler
     app.add_handler(CommandHandler(["start", "help"], start))

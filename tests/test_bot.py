@@ -801,15 +801,19 @@ def test_save_one_do_one_message_after_a_new_note(tmp_path, monkeypatch):
 def test_usage_name():
     assert bot.usage_name("/todo high") == "todo"
     assert bot.usage_name("/Todo@Reel_bot") == "todo"
+    assert bot.usage_name("/weekly.") == "weekly"
     assert bot.usage_name("https://www.instagram.com/reel/abc/") == "(link)"
     assert bot.usage_name("what did I save about AI?") == "(chat)"
 
 
 def test_count_use_counts_the_name_only(monkeypatch):
     monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
-    upd = types.SimpleNamespace(message=types.SimpleNamespace(text="/ask my secret question"),
-                                effective_user=types.SimpleNamespace(id=1))
-    asyncio.run(bot.count_use(upd, None))
+    bot.TOKEN = "123:ABC"
+    ctx = types.SimpleNamespace(application=bot.build_app())
+    for text in ("/ask my secret question", "/tdoo", "/makeitup now"):   # typos are not counted
+        upd = types.SimpleNamespace(message=types.SimpleNamespace(text=text),
+                                    effective_user=types.SimpleNamespace(id=1))
+        asyncio.run(bot.count_use(upd, ctx))
     assert bot.processor.load_state()["usage"] == {"ask": 1}
     assert "secret" not in str(bot.processor.load_state())
     assert "1× /ask" in bot.processor.usage_text()
@@ -819,6 +823,7 @@ def test_count_use_counts_the_name_only(monkeypatch):
 def test_usage_lists_never_used_commands(monkeypatch):
     monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     bot.processor.count_usage("todo")
+    bot.processor.count_usage("tdoo")                  # an old count of a typo is not shown
     bot.TOKEN = "123:ABC"
     sent = []
     async def reply_text(text, **k):
@@ -828,6 +833,26 @@ def test_usage_lists_never_used_commands(monkeypatch):
     asyncio.run(bot.usage(upd, types.SimpleNamespace(application=bot.build_app())))
     unused = sent[0].split("candidates to hide:\n")[1].split()
     assert "/retag" in unused and "/todo" not in unused and "/usage" in unused
+    assert "tdoo" not in sent[0] and "1× /todo" in sent[0]
+
+
+def test_same_command_within_a_minute_runs_once(monkeypatch):
+    bot._last_command.clear()
+    clock = [1000.0]
+    monkeypatch.setattr(bot.time, "monotonic", lambda: clock[0])
+    def send(text):
+        upd = types.SimpleNamespace(message=types.SimpleNamespace(text=text),
+                                    effective_chat=types.SimpleNamespace(id=1))
+        try:
+            asyncio.run(bot.skip_repeat(upd, None))
+            return "ran"
+        except bot.ApplicationHandlerStop:
+            return "skipped"
+    assert send("/weekly") == "ran"
+    assert send("/weekly.") == "skipped"                 # the same command, a moment later
+    assert send("/done 2") == "ran" and send("/done 3") == "ran"   # other words: runs
+    clock[0] += 61
+    assert send("/done 3") == "ran"                      # a minute later: runs again
 
 
 # ---- "Already saved" warning with a Save again button ------------------------------

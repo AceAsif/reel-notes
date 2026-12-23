@@ -3926,9 +3926,11 @@ def count_usage(name: str) -> None:
 
 def usage_text(commands=()) -> str:
     """The counts for /usage, most used first. Then the `commands` never used: candidates
-    to hide from the help text and the BotFather list."""
+    to hide from the help text and the BotFather list. With `commands`, an old count of a
+    typo or a made-up command is not shown."""
     state = load_state()
-    usage = state.get("usage", {})
+    usage = {k: n for k, n in state.get("usage", {}).items()
+             if not commands or k.startswith("(") or k in commands}
     if not usage:
         return "No counts yet. I start counting from now."
     lines = [f"📊 What you used since {state.get('usage_since', '?')}:"]
