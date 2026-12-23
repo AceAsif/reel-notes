@@ -40,7 +40,7 @@ Reel video ───────────────────────
 | *(send a carousel post link)* | Instagram posts with several slides (`instagram.com/p/...`): every slide (up to 10) is processed into **one** combined note: videos are transcribed and read, photos are read with OCR. Photo-only posts work too |
 | `/start`, `/help` | Shows the command list and your Telegram user ID. A command the bot does not know gets: *I don't know that command, try /help* |
 | `/todo` | Open actions in pages of 10 (⬅️ ➡️ buttons): your ⭐ picks for the week first, then oldest first. `/todo ai` shows only 🤖 ones, `/todo 2` opens page 2 |
-| `/done 2` | Ticks off item 2 (or several: `/done 1 3 4`) |
+| `/done 2` | Ticks off item 2 (or several: `/done 1 3 4`). Tapped by mistake? The ↩️ Undo button under the reply (and under a nudge Done) puts it back to open |
 | `/done` | Lists what you finished, newest first, 10 per page (with what you learned) |
 | `/done week` | The same, for the last 7 days |
 | `/remind 3 friday` | Reminds you about `/todo` item 3. Understands `tomorrow 5pm`, `monday`, `in 2 hours`, `in 3 days`, `next week`, `20/11 9am`, `25 dec`. No time means 9:00 am. The reminder has ✅ Done / ⏭ Skip / ⏰ Tomorrow buttons, and a reminder missed while the PC was off is sent when the bot starts again |

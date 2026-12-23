@@ -6,10 +6,11 @@ Branch: fixes/dec-testing (from main, after #114). Status: in progress.
   /todo: picks first, then oldest first. Old 🔥/🔽 marks in notes are skipped when read.
 - Fix 6: /triage "Do now" adds to Pick 3. Pick 3 full: says so, changes nothing.
 - Fix 3: the same command (same words) again within 60 s is skipped ('/weekly' then '/weekly.').
+- Fix 10: ↩️ Undo button under a Done reply (/done and the nudge Done) puts the action back to open.
 - Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
 
 ## Next step
-- Fixes 10, 11, 9, 7, 12, 8, 1, 2.
+- Fixes 11, 9, 7, 12, 8, 1, 2.
 
 ## Decisions
 - Fixes 5 and 6 first (they touch the most code).

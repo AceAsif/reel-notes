@@ -3372,6 +3372,26 @@ def done_line_text(line: str) -> str | None:
     return split_due(rest)[0].strip()
 
 
+DONE_STAMP_RE = re.compile(r"\s*✅ \d{4}-\d{2}-\d{2}\s*$")
+
+
+@_locked(_write_lock)
+def undo_done(name: str, text: str) -> bool:
+    """A mistaken Done: put the action back to open ('- [ ] [open] ...', no ✅ date).
+    The last ticked line with this text in the note is used. False when it is not there."""
+    path = find_note_file(name)
+    if path is None:
+        return False
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if done_line_text(lines[i]) == text:
+            lines[i] = set_status("- [ ] " + DONE_STAMP_RE.sub("", lines[i])[6:])
+            write_text_atomic(path, "\n".join(lines) + "\n")
+            after_notes_change()
+            return True
+    return False
+
+
 def find_note_file(name: str) -> Path | None:
     """The note by file name: in the notes folder, or waiting on this PC."""
     for folder in (NOTES_DIR, PENDING_DIR):

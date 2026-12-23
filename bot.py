@@ -851,9 +851,45 @@ async def mark_actions(update: Update, context: ContextTypes.DEFAULT_TYPE,
     reply = [heading, *[f"• {t}" for t in changed], "",
              f"{remaining} open items left. Your numbers stay the same until you "
              "send /todo again."]
-    await update.message.reply_text("\n".join(reply))
+    await update.message.reply_text("\n".join(reply),
+                                    reply_markup=undo_button(context, picked) if mark == "x" else None)
     if mark == "x" and len(picked) == 1:              # one Done: ask what you learned
         await ask_learning(update.message, context, picked[0])
+
+
+MAX_UNDO = 20          # Done replies that keep a working Undo button (in memory only)
+
+
+def undo_button(context, actions: list[dict]) -> InlineKeyboardMarkup | None:
+    """'↩️ Undo' under a Done reply: puts these actions back to open."""
+    user_data = getattr(context, "user_data", None)
+    if user_data is None or not actions:
+        return None
+    key = processor.action_id(actions[0])
+    saved = user_data.setdefault("undo_done", {})
+    saved[key] = [(a["path"].name, a["action"]) for a in actions]
+    while len(saved) > MAX_UNDO:                      # forget the oldest
+        saved.pop(next(iter(saved)))
+    return InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Undo", callback_data=f"undone:{key}")]])
+
+
+async def undo_done_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """↩️ Undo under a Done reply: the action is open again."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    items = (getattr(context, "user_data", None) or {}).get("undo_done", {}).pop(
+        query.data.split(":", 1)[1], None)
+    with contextlib.suppress(BadRequest):            # the button goes away
+        await query.edit_message_reply_markup(None)
+    if not items:
+        await query.message.reply_text("I can't undo that any more (it is too old, or the bot "
+                                       "restarted). Open the note and change [x] back to [ ].")
+        return
+    back = [text for name, text in items if await asyncio.to_thread(processor.undo_done, name, text)]
+    await query.message.reply_text("\n".join(["↩️ Open again:", *[f"• {t}" for t in back]]) if back
+                                   else "I could not find that action in the note any more.")
 
 
 async def done(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2080,7 +2116,8 @@ async def nudge_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYP
     left = len(await asyncio.to_thread(processor.open_actions))
     verb = "✅ Done" if what == "done" else "⏭ Skipped"
     await query.edit_message_text(f"{verb}: {action['action']}\n\n{left} open items left. "
-                                  "Want another? /nudge")
+                                  "Want another? /nudge",
+                                  reply_markup=undo_button(context, [action]) if what == "done" else None)
     if what == "done":
         await ask_learning(query.message, context, action)
 
@@ -2961,6 +2998,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("weekly", weekly))
     app.add_handler(CommandHandler("week", week))
     app.add_handler(CallbackQueryHandler(week_button_pressed, pattern=r"^week:"))
+    app.add_handler(CallbackQueryHandler(undo_done_pressed, pattern=r"^undone:"))
     app.add_handler(CommandHandler("review", review))
     app.add_handler(CallbackQueryHandler(review_button_pressed, pattern=r"^review:"))
     app.add_handler(CommandHandler("habit", habit_cmd))
