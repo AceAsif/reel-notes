@@ -1,5 +1,5 @@
 # Progress - Fixes from December Telegram testing (12 fixes)
-Branch: fixes/dec-testing (from main, after #114). Status: in progress.
+Branch: fixes/dec-testing (from main, after #114). Status: done, PR open, not merged.
 
 ## Done
 - Fix 5: priority removed (/high /low /normal, 🔥 marks, Make it high button, AI priority field).
@@ -24,10 +24,12 @@ Branch: fixes/dec-testing (from main, after #114). Status: in progress.
   sentences with commas, mostly-symbol noise). The AI prompt also asks for real names only.
 - Fix 2: the prompt says never add own tips; a key point that names something (capitalised name)
   the reel never says or shows is removed (all kept if none would be left).
+- Review fix: the login check uses the address only after a redirect (docs pages like /docs/auth are read).
+- Tests: 1099 passed. Chat simulator: 25/25 PASS.
 - Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
 
 ## Next step
-- Full tests, chat simulator, ponytail review, PR.
+- Owner: test in Telegram, update the BotFather list (high/low/normal removed), squash-merge.
 
 ## Decisions
 - Fixes 5 and 6 first (they touch the most code).
