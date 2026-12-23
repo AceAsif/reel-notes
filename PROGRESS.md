@@ -18,10 +18,12 @@ Branch: fixes/dec-testing (from main, after #114). Status: in progress.
 - Fix 12: each YouTube search query goes out once an hour (in-memory cache). Covers every path
   that reads a note again (redo, /relink, the relink retry when the note changed meanwhile).
   I'm not sure which path caused the 15 searches on 15 Dec (the log is private); the cache stops all of them.
+- Fix 8: web links that open a login/sign-in page (by final address, title, or a short page asking
+  for a password) get "can't read it, no note". Live check: linkedin.com/feed/ is caught; Wikipedia still works.
 - Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
 
 ## Next step
-- Fixes 8, 1, 2.
+- Fixes 1, 2.
 
 ## Decisions
 - Fixes 5 and 6 first (they touch the most code).

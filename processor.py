@@ -2074,6 +2074,28 @@ def page_text(html: str) -> tuple[str, str]:
     return " ".join(parser.title.split()), "\n".join(line for line in lines if line)
 
 
+# A login or sign-in page (LinkedIn /feed/ sends you to /uas/login): there is nothing to read
+LOGIN_PATH_RE = re.compile(r"/(?:[\w-]+/)*(?:log-?in|sign-?in|sign_in|sign-?up|authwall|auth|"
+                           r"checkpoint|accounts/login|session/new)(?:[/?#.]|$)", re.I)
+LOGIN_WORDS_RE = re.compile(r"\b(?:log ?in|sign ?in|sign ?up)\b", re.I)
+LOGIN_TEXT_MAX = 3000      # a real article about logging in is longer than a login form
+
+
+def is_login_page(url: str, title: str, text: str) -> bool:
+    """True for a login, sign-in or sign-up page: by its address, its title, or a short page
+    that asks for a password."""
+    if LOGIN_PATH_RE.search(urlsplit(url).path):
+        return True
+    if len(text) >= LOGIN_TEXT_MAX:
+        return False
+    return bool(LOGIN_WORDS_RE.search(title)) or (
+        bool(re.search(r"\bpassword\b", text, re.I)) and bool(LOGIN_WORDS_RE.search(text)))
+
+
+LOGIN_PAGE_TEXT = ("❌ That link opens a login or sign-in page, so I can't read it. "
+                   "I made no note. Send the link of the post or article itself.")
+
+
 def fetch_article(url: str) -> tuple[str, str]:
     """Download one web page (one request, no login) → (title, text). Raises VideoNotSaved
     with a short reason when the page can't be read."""
@@ -2088,6 +2110,8 @@ def fetch_article(url: str) -> tuple[str, str]:
     if "html" not in resp.headers.get("Content-Type", "html").lower():
         raise VideoNotSaved("❌ That link is not a web page (it may be a file), so I made no note.")
     title, text = page_text(resp.text)
+    if is_login_page(str(getattr(resp, "url", "") or url), title, text):   # resp.url: after redirects
+        raise VideoNotSaved(LOGIN_PAGE_TEXT)
     if len(text) < ARTICLE_MIN:
         raise VideoNotSaved("❌ That page has almost no text I can read (it may need a login or "
                             "show its text with JavaScript), so I made no note.")
