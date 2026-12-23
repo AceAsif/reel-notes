@@ -58,18 +58,18 @@ def test_do_later_drop_and_next(monkeypatch):
     asyncio.run(bot.triage(types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1)), ctx))
     text, kb = msg.replies[-1]
     assert "1. 🔗 Task 00 · 60d" in text and "10. 🔗 Task 09" in text and "Task 10" not in text
-    assert [b.text for b in kb.inline_keyboard[0]] == ["1 ✅ Do", "1 ⏳ Later", "1 🗑 Drop"]
+    assert [b.text for b in kb.inline_keyboard[0]] == ["1 ✅ Do now", "1 ⏳ Later", "1 🗑 Drop"]
     ids = [b.callback_data.split(":")[2] for b in (row[0] for row in kb.inline_keyboard[:3])]
 
     press(f"tri:do:{ids[0]}", msg, ctx, edits)
     press(f"tri:later:{ids[1]}", msg, ctx, edits)
     press(f"tri:drop:{ids[2]}", msg, ctx, edits)
     text, kb = edits[-1]
-    assert "1. 🔗 Task 00 · 60d  → 🔥 Do soon" in text and "2. 🔗 Task 01 · 60d  → ⏳ Later" in text
+    assert "1. 🔗 Task 00 · 60d  → ⭐ Picked for this week" in text and "2. 🔗 Task 01 · 60d  → ⏳ Later" in text
     assert "3. 🔗 Task 02 · 60d  → 🗑 Dropped" in text
-    assert kb.inline_keyboard[0][0].text == "4 ✅ Do"                 # handled rows lose their buttons
-    left = {a["action"]: a["priority"] for a in processor.open_actions()}
-    assert left["Task 00"] == "high" and "Task 02" not in left and "Task 01" in left
+    assert kb.inline_keyboard[0][0].text == "4 ✅ Do now"                 # handled rows lose their buttons
+    left = {a["action"]: processor.action_id(a) for a in processor.open_actions()}
+    assert processor.week_picks() == [left["Task 00"]] and "Task 02" not in left and "Task 01" in left
     assert processor.undo_cleanup() == 1
 
     press("tri:next:0", msg, ctx, edits)
@@ -77,3 +77,20 @@ def test_do_later_drop_and_next(monkeypatch):
     assert text.splitlines()[2].startswith("1. 🔗 Task 10") and "Task 09" not in text
     press("tri:next:0", msg, ctx, edits)
     assert msg.replies[-1][0].startswith("🎉 Nothing left to triage")
+
+
+def test_do_now_when_pick_3_is_full_changes_nothing(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    note(60, *[f"Task {i:02d}" for i in range(5)], name="a")
+    for a in processor.open_actions()[1:4]:
+        processor.toggle_pick(processor.action_id(a))
+    msg, edits = Msg(), []
+    ctx = types.SimpleNamespace(user_data={})
+    asyncio.run(bot.triage(types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1)), ctx))
+    first = next(a for a in processor.open_actions() if a["action"] == "Task 00")
+    aid = processor.action_id(first)
+    picks = processor.week_picks()
+    press(f"tri:do:{aid}", msg, ctx, edits)
+    assert msg.replies[-1][0].startswith("⭐ Pick 3 is full")
+    assert processor.week_picks() == picks and edits == []
+    assert aid not in processor.load_state().get("triaged", {})        # not hidden from /triage

@@ -170,10 +170,9 @@ def test_todo_last_page_keeps_real_numbers(many_actions):
     assert [b.text for b in kb.inline_keyboard[0]] == ["⬅️ Prev", "3/3"]
 
 
-def test_todo_high_filter(many_actions):
-    text, kb = bot.todo_page(1, "high")
-    assert "3 open high priority actions" in text and kb is None
-    assert "normal 0" not in text
+def test_todo_has_no_priority(many_actions):
+    text, _ = bot.todo_page(1)
+    assert "priority" not in text and "🔥" not in text and "/high" not in text
 
 
 def test_todo_page_out_of_range(many_actions):
@@ -378,8 +377,8 @@ def test_todo_shows_due_section(tmp_path, monkeypatch):
     (tmp_path / "a.md").write_text("# A\n\n## Action items\n- [ ] 🔥 Big\n- [ ] Late 📅 2020-01-01\n",
                                    encoding="utf-8")
     text, _ = bot.todo_page(1)
-    assert text.index("DUE SOON") < text.index("HIGH PRIORITY")
-    assert "1. ☐ 🔗 Late  ⚠️ overdue" in text
+    assert "1. ☐ 🔗 Big\n" in text                     # oldest first; the old 🔥 is not shown
+    assert "2. ☐ 🔗 Late  ⚠️ overdue" in text
     assert "overdue" in bot.due_text()
 
 
@@ -555,7 +554,7 @@ def saved_note(tmp_path, monkeypatch, actions, other_ideas=()):
     return bot.processor.save_note(data, "", "", "https://x/1"), data
 
 
-def test_new_note_reply_shows_type_icon_other_ideas_and_a_make_it_high_button(tmp_path, monkeypatch):
+def test_new_note_reply_shows_type_icon_other_ideas_and_no_priority_button(tmp_path, monkeypatch):
     path, data = saved_note(tmp_path, monkeypatch, ["Ask Claude to plan it"], ["Try the demo"])
     text = bot.format_reply(data, path)
     assert "☐ 🤖 Ask Claude to plan it" in text
@@ -564,19 +563,7 @@ def test_new_note_reply_shows_type_icon_other_ideas_and_a_make_it_high_button(tm
     sent = {}
     async def edit_text(t, **kw): sent.update(text=t, kw=kw)
     asyncio.run(bot.send_note_reply(types.SimpleNamespace(edit_text=edit_text), data, path))
-    button = sent["kw"]["reply_markup"].inline_keyboard[0][0]
-    assert sent["text"] == text and button.text == "⬆️ Make it high"
-    aid = button.callback_data.split(":")[1]
-    assert bot.processor.find_action(aid)[1]["priority"] == "normal"
-    answers, edits = [], []
-    async def answer(t=None, **k): answers.append(t)
-    async def edit_markup(m): edits.append(m)
-    query = types.SimpleNamespace(data=button.callback_data, answer=answer,
-                                  edit_message_reply_markup=edit_markup)
-    asyncio.run(bot.make_high_pressed(types.SimpleNamespace(
-        callback_query=query, effective_user=types.SimpleNamespace(id=1)), None))
-    assert bot.processor.find_action(aid)[1]["priority"] == "high"
-    assert answers == ["🔥 Now high priority: Ask Claude to plan it"] and edits == [None]
+    assert sent["text"] == text and sent["kw"].get("reply_markup") is None
 
 
 def test_note_without_actions_has_no_action_section_in_reply(tmp_path, monkeypatch):
@@ -732,7 +719,7 @@ def two_notes(tmp_path, monkeypatch):
             "quote": "", "lesson": "", "habit": ""}
     bot.processor.save_note({**base, "title": "Memory tools", "key_points": ["Stored as Markdown", "Works offline"],
                              "resources": [{"name": "Mem", "link": "https://github.com/a/mem"}],
-                             "action_items": [{"text": "Ask Claude to set up memory", "priority": "high",
+                             "action_items": [{"text": "Ask Claude to set up memory",
                                                "kind": "ai"}]}, "t", "s", "https://x/1")
     return bot.processor.open_actions()[0]
 
@@ -740,7 +727,7 @@ def two_notes(tmp_path, monkeypatch):
 def test_nudge_shows_link_points_and_buttons(tmp_path, monkeypatch):
     action = two_notes(tmp_path, monkeypatch)
     text, markup = bot.nudge_message(action, "☀️ Morning")
-    assert "🔥 🤖 Ask Claude to set up memory" in text and "🔗 Link: https://github.com/a/mem" in text
+    assert "🤖 Ask Claude to set up memory" in text and "🔥" not in text and "🔗 Link: https://github.com/a/mem" in text
     assert "• Stored as Markdown" in text and "• Works offline" in text
     labels = [b.text for row in markup.inline_keyboard for b in row]
     assert "📖 Open note" in labels and "🤖 Get prompt" in labels

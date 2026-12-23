@@ -59,7 +59,7 @@ def test_review_keep_drop_and_round_end(monkeypatch):
     asyncio.run(bot.review(upd, ctx))
     text, kb = msg.replies[-1]
     assert text.startswith("🗂 Review 1/2: Note a") and "60 days ago" in text and "About a." in text
-    assert "• 🔥 Old one" in text
+    assert "• Old one" in text and "🔥" not in text
     assert [b_.callback_data for b_ in kb.inline_keyboard[0]] == ["review:keep:0", "review:drop:0",
                                                                   "review:stop:0"]
     press("review:keep:0", ctx, msg)

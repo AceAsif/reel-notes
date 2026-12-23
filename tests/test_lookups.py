@@ -62,7 +62,7 @@ def test_unreadable_page_says_so(monkeypatch):
     assert sent == ["🔎 ❌ The page answered with error 403, so I could not look it up. It may need a login."]
 
 
-def test_nudge_adds_lookup_then_try_it_makes_it_high_and_never_done(monkeypatch):
+def test_nudge_adds_lookup_then_try_it_picks_it_and_never_done(monkeypatch):
     monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     note()
     monkeypatch.setattr(processor.requests, "get", fake_get([]))
@@ -86,7 +86,8 @@ def test_nudge_adds_lookup_then_try_it_makes_it_high_and_never_done(monkeypatch)
     asyncio.run(bot.lookup_button_pressed(types.SimpleNamespace(
         callback_query=query, effective_user=types.SimpleNamespace(id=1)), None))
     action = processor.open_actions()[0]                   # still open: Try it is not Done
-    assert action["priority"] == "high"
+    assert processor.action_id(action) in processor.week_picks()
+    assert replies[-1][0].startswith("⭐ Good. Added to your 3 for this week")
     assert replies[-1][1].inline_keyboard[0][0].callback_data == f"nudge:done:{processor.action_id(action)}"
 
 

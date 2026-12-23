@@ -92,8 +92,7 @@ def format_reply(data: dict, note_path: Path) -> str:
                   for c in data["claims"]]
     if data["action_items"]:
         parts += ["", "✅ Action items:"]
-        parts += [f"☐ {processor.PRIORITY_ICON[a['priority']]}"
-                  f"{processor.kind_icon(a.get('kind', ''))}{a['text']}"
+        parts += [f"☐ {processor.kind_icon(a.get('kind', ''))}{a['text']}"
                   for a in data["action_items"]]
         if data.get("default_action"):
             parts.append(processor.DEFAULT_ACTION_NOTICE)
@@ -115,12 +114,8 @@ def format_reply(data: dict, note_path: Path) -> str:
 
 async def send_note_reply(status, data: dict, note_path: Path) -> None:
     """Show the finished note. If you have ticked nothing for a week, also ask about
-    ONE older action ("save one, do one"). That never blocks or delays the note.
-    The new note's one to-do starts at normal priority: "Make it high" raises it."""
-    mine = [a for a in await asyncio.to_thread(processor.open_actions) if a["path"] == note_path]
-    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
-        "⬆️ Make it high", callback_data=f"high:{processor.action_id(mine[0])}")]]) if mine else None
-    await status.edit_text(format_reply(data, note_path), reply_markup=keyboard)
+    ONE older action ("save one, do one"). That never blocks or delays the note."""
+    await status.edit_text(format_reply(data, note_path))
     reply = getattr(status, "reply_text", None)
     if reply is None or not processor.notes_ready():
         return
@@ -130,7 +125,7 @@ async def send_note_reply(status, data: dict, note_path: Path) -> None:
             aid = processor.action_id(action)
             await reply(
                 "💪 Saved! You have not ticked any action for 7 days.\n"
-                f"How about this older one?\n\n{processor.PRIORITY_ICON[action['priority']]}"
+                f"How about this older one?\n\n"
                 f"{processor.kind_icon(action['kind'])}{action['action']}\n📌 From: {action['title']}",
                 reply_markup=InlineKeyboardMarkup([[
                     InlineKeyboardButton("✅ Done", callback_data=f"nudge:done:{aid}"),
@@ -146,7 +141,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /high 3  /low 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)  /stats\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undocleanup  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday  /remind 3 friday  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)  /stats\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -676,66 +671,54 @@ async def daily_ytdlp_update(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 TODO_PAGE_SIZE = 10
-LEVELS = ("high", "normal", "low")
 
 
-def todo_page(page: int = 1, level: str | None = None,
-              kind: str | None = None) -> tuple[str, InlineKeyboardMarkup | None]:
+def todo_page(page: int = 1, kind: str | None = None) -> tuple[str, InlineKeyboardMarkup | None]:
     """One page of /todo (10 actions). Numbers are the real /todo numbers, so
-    /done 23 works from any page. level='high' shows only 🔥 actions; kind='ai'
-    (or 'habit', 'lookup') shows only that type."""
+    /done 23 works from any page. Your ⭐ picks come first, then oldest first.
+    kind='ai' (or 'habit', 'lookup') shows only that type."""
     if not processor.notes_ready():
         return processor.notes_missing_text(), None
     all_actions = list(enumerate(processor.open_actions(), start=1))
     if not all_actions:
         return "🎉 No open action items.", None
-    items = [(n, a) for n, a in all_actions
-             if (level is None or a["priority"] == level) and (kind is None or a["kind"] == kind)]
+    items = [(n, a) for n, a in all_actions if kind is None or a["kind"] == kind]
     if not items:
-        which = " ".join(x for x in (level and f"{level} priority", kind and processor.KIND_LABEL[kind]) if x)
-        return f"No {which} actions. See everything with /todo", None
+        return f"No {processor.KIND_LABEL[kind]} actions. See everything with /todo", None
     pages = (len(items) + TODO_PAGE_SIZE - 1) // TODO_PAGE_SIZE
     page = max(1, min(page, pages))
     shown = items[(page - 1) * TODO_PAGE_SIZE: page * TODO_PAGE_SIZE]
 
-    headings = {"due": "⏰ DUE SOON", "high": "🔥 HIGH PRIORITY", "normal": "▫️ NORMAL",
-                "low": "🔽 LOW"}
+    picks = set(processor.week_picks())
+    headings = {True: "⭐ THIS WEEK", False: "📋 OLDEST FIRST"}
     def group(a):
-        return "due" if processor.is_due_soon(a) else a["priority"]
+        return processor.action_id(a) in picks
     reminded = {r["action_id"] for r in processor.load_reminders()}
-    counts = {lv: sum(a["priority"] == lv for _, a in all_actions) for lv in LEVELS}
-    what = (f"{level} priority " if level else "") + (f"{processor.kind_icon(kind)}" if kind else "")
+    what = f"{processor.kind_icon(kind)}" if kind else ""
     kinds = {k: sum(a["kind"] == k for _, a in all_actions) for k in processor.KIND_ICON}
     lines = [f"📋 {len(items)} open {what}actions"
              + (f" (page {page}/{pages})" if pages > 1 else "") + ":",
-             f"🔥 {counts['high']} high · ▫️ {counts['normal']} normal · 🔽 {counts['low']} low",
              " · ".join(f"{processor.KIND_ICON[k]} {kinds[k]} {processor.KIND_LABEL[k].lower()}"
                         for k in processor.KIND_ICON)]
-    picks = set(processor.week_picks())
-    picked = [(n, a) for n, a in all_actions if processor.action_id(a) in picks]
-    if picked and page == 1 and not level and not kind:
-        lines += ["", "━━ ⭐ THIS WEEK ━━"]
-        lines += [f"{n}. ☐ {processor.kind_icon(a['kind'])}{a['action']}" for n, a in picked]
-    current_priority, current_title = None, None
+    current_group, current_title = None, None
     for n, a in shown:
-        if group(a) != current_priority:        # due-soon / priority section
-            current_priority, current_title = group(a), None
-            lines += ["", f"━━ {headings[current_priority]} ━━"]
+        if group(a) != current_group:           # picks / the rest
+            current_group, current_title = group(a), None
+            lines += ["", f"━━ {headings[current_group]} ━━"]
         if a["title"] != current_title:         # reel title inside the section
             current_title = a["title"]
             lines += [f"📌 {current_title}"]
         bell = " 🔔" if (processor.action_id(a) in reminded
                         or processor.legacy_action_id(a) in reminded) else ""
         due = f"  {processor.due_label(a['due'])}" if a["due"] else ""
-        icon = processor.PRIORITY_ICON[a["priority"]] if group(a) == "due" else ""
-        lines.append(f"{n}. ☐ {icon}{processor.kind_icon(a['kind'])}{a['action']}{due}{bell}")
-    lines += ["", "/done 2 · /skip 3 · /high 3 · /low 3 · /due 3 friday · /remind 3 friday",
-              "Only 🔥: /todo high · Only 🤖: /todo ai · 🧠: /todo habit · 🔗: /todo lookup",
+        lines.append(f"{n}. ☐ {processor.kind_icon(a['kind'])}{a['action']}{due}{bell}")
+    lines += ["", "/done 2 · /skip 3 · /due 3 friday · /remind 3 friday · /week (pick 3)",
+              "Only 🤖: /todo ai · 🧠: /todo habit · 🔗: /todo lookup",
               "Too many? /cleanup"]
 
     keyboard = None
     if pages > 1:
-        tag = ",".join(x for x in (level, kind) if x) or "all"
+        tag = kind or "all"
         row = []
         if page > 1:
             row.append(InlineKeyboardButton("⬅️ Prev", callback_data=f"todo:{tag}:{page - 1}"))
@@ -773,14 +756,13 @@ def due_text() -> str:
 
 
 async def todo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/todo, /todo 2 (page 2), /todo high (only 🔥), /todo low 2."""
+    """/todo, /todo 2 (page 2), /todo ai (only 🤖), /todo habit 2."""
     if not is_allowed(update):
         return
     args = [a.lower() for a in (context.args or [])]
-    level = next((a for a in args if a in LEVELS), None)
     kind = next((a for a in args if a in processor.KIND_ICON), None)
     page = next((int(a) for a in args if a.isdigit()), 1)
-    text, keyboard = await asyncio.to_thread(todo_page, page, level, kind)
+    text, keyboard = await asyncio.to_thread(todo_page, page, kind)
     await asyncio.to_thread(remember_todo, getattr(context, "user_data", None))
     await update.message.reply_text(text, reply_markup=keyboard)
 
@@ -792,10 +774,8 @@ async def todo_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not is_allowed(update):
         return
     _, tag, page = query.data.split(":")
-    parts = tag.split(",")
-    level = next((x for x in parts if x in LEVELS), None)
-    kind = next((x for x in parts if x in processor.KIND_ICON), None)
-    text, keyboard = await asyncio.to_thread(todo_page, int(page), level, kind)
+    kind = next((x for x in tag.split(",") if x in processor.KIND_ICON), None)   # old buttons: "high,ai"
+    text, keyboard = await asyncio.to_thread(todo_page, int(page), kind)
     await asyncio.to_thread(remember_todo, getattr(context, "user_data", None))
     try:
         await query.edit_message_text(text, reply_markup=keyboard)
@@ -905,26 +885,6 @@ async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await mark_actions(update, context, "-", "skip", "⏭ Skipped:")
 
 
-async def change_priority(update: Update, context: ContextTypes.DEFAULT_TYPE,
-                          level: str) -> None:
-    """Shared code for /high, /normal and /low."""
-    if not is_allowed(update):
-        return
-    numbers = [int(x) for x in re.findall(r"\d+", " ".join(context.args or []))]
-    if not numbers:
-        await update.message.reply_text(
-            f"Usage: /{level} 3  or  /{level} 1 4  (numbers come from /todo)")
-        return
-    changed = await asyncio.to_thread(processor.set_priority, shown_numbers(context, numbers), level)
-    if not changed:
-        await update.message.reply_text("No matching numbers. Send /todo to see the list.")
-        return
-    icon = {"high": "🔥", "normal": "▫️", "low": "🔽"}[level]
-    reply = [f"{icon} Now {level} priority:", *[f"• {t}" for t in changed], "",
-             "Your numbers stay the same until you send /todo again."]
-    await update.message.reply_text("\n".join(reply))
-
-
 async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/due 3 friday · /due 2 5 20/11 · /due 3 off · /due (list dated actions)."""
     if not is_allowed(update):
@@ -968,34 +928,6 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if changed:
         lines.append("\nYour numbers stay the same until you send /todo again.")
     await update.message.reply_text("\n".join(lines))
-
-
-async def high(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await change_priority(update, context, "high")
-
-
-async def make_high_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """"Make it high" under a new note: its one to-do becomes 🔥 high priority."""
-    query = update.callback_query
-    if not is_allowed(update):
-        await query.answer()
-        return
-    found = await asyncio.to_thread(processor.find_action, query.data.split(":", 1)[1])
-    if found is None:
-        await query.answer("This action is already done or skipped.")
-    else:
-        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
-        await query.answer(f"🔥 Now high priority: {found[1]['action'][:150]}")
-    with contextlib.suppress(BadRequest):            # the button goes away
-        await query.edit_message_reply_markup(None)
-
-
-async def normal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await change_priority(update, context, "normal")
-
-
-async def low(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await change_priority(update, context, "low")
 
 
 async def search(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1771,9 +1703,8 @@ NUDGE_TIME = os.getenv("NUDGE_TIME", "08:00").strip().lower()   # "off" to disab
 
 
 def nudge_message(action: dict, intro: str) -> tuple[str, InlineKeyboardMarkup]:
-    icon = processor.PRIORITY_ICON[action["priority"]]
     due = f"\n{processor.due_label(action['due'])}" if action.get("due") else ""
-    text = (f"{intro}\n\n{icon}{processor.kind_icon(action['kind'])}{action['action']}{due}"
+    text = (f"{intro}\n\n{processor.kind_icon(action['kind'])}{action['action']}{due}"
             f"\n\n📌 From: {action['title']}")
     try:
         details = processor.action_details(action)
@@ -1870,7 +1801,7 @@ async def send_lookup(send, action: dict) -> None:
 
 
 async def lookup_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Try it = 🔥 high priority, with a Done button for when you did it. Drop it = skip
+    """Try it = add it to ⭐ Pick 3, with a Done button for when you did it. Drop it = skip
     (/undocleanup puts it back). Neither ticks the action done."""
     query = update.callback_query
     await query.answer()
@@ -1883,9 +1814,10 @@ async def lookup_button_pressed(update: Update, context: ContextTypes.DEFAULT_TY
     if found is None:
         await query.message.reply_text("This action is already done or skipped.")
     elif what == "try":
-        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+        picked = await asyncio.to_thread(processor.add_pick, aid)
         await query.message.reply_text(
-            f"🔥 Good. It is now high priority: {found[1]['action']}\nTap Done when you have tried it.",
+            f"{'⭐ Good. Added to your 3 for this week' if picked else '👍 Good (Pick 3 is full, so not added)'}"
+            f": {found[1]['action']}\nTap Done when you have tried it.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Done", callback_data=f"nudge:done:{aid}")]]))
     else:
         await asyncio.to_thread(processor.skip_with_undo, [aid], True)
@@ -1907,13 +1839,13 @@ async def count_shown(send, action: dict) -> None:
 
 # ---- /triage: 10 old actions at a time, Do / Later / Drop each ---------------------------
 
-TRIAGE_DONE = {"do": "🔥 Do soon", "later": "⏳ Later", "drop": "🗑 Dropped", "gone": "(already done or skipped)"}
+TRIAGE_DONE = {"do": "⭐ Picked for this week", "later": "⏳ Later", "drop": "🗑 Dropped", "gone": "(already done or skipped)"}
 
 
 def triage_view(page: list[dict], results: dict) -> tuple[str, InlineKeyboardMarkup]:
     """The page: one line per action (with what you chose), buttons for the ones left."""
     today = datetime.date.today()
-    lines = [f"🧹 Triage: oldest first. Do = 🔥 high priority, Later = not shown here for "
+    lines = [f"🧹 Triage: oldest first. Do now = add to ⭐ Pick 3, Later = not shown here for "
              f"{processor.TRIAGE_AGAIN_DAYS} days, Drop = skip (/undocleanup puts it back).", ""]
     rows = []
     for n, a in enumerate(page, start=1):
@@ -1923,7 +1855,7 @@ def triage_view(page: list[dict], results: dict) -> tuple[str, InlineKeyboardMar
         done = f"  → {TRIAGE_DONE[results[aid]]}" if aid in results else ""
         lines.append(f"{n}. {processor.kind_icon(a['kind'])}{a['action'][:120]}{age}{done}")
         if aid not in results:
-            rows.append([InlineKeyboardButton(f"{n} ✅ Do", callback_data=f"tri:do:{aid}"),
+            rows.append([InlineKeyboardButton(f"{n} ✅ Do now", callback_data=f"tri:do:{aid}"),
                          InlineKeyboardButton(f"{n} ⏳ Later", callback_data=f"tri:later:{aid}"),
                          InlineKeyboardButton(f"{n} 🗑 Drop", callback_data=f"tri:drop:{aid}")])
     rows.append([InlineKeyboardButton("➡️ Next 10", callback_data="tri:next:0")])
@@ -1972,8 +1904,11 @@ async def triage_button_pressed(update: Update, context: ContextTypes.DEFAULT_TY
     found = await asyncio.to_thread(processor.find_action, aid)
     if found is None:
         what = "gone"
-    elif what == "do":
-        await asyncio.to_thread(processor.set_priority, [found[0]], "high")
+    elif what == "do" and not await asyncio.to_thread(processor.add_pick, aid):
+        await query.message.reply_text(
+            f"⭐ Pick 3 is full: you already picked {processor.PICKS_MAX} for this week. "
+            "Nothing changed. Finish or unpick one with /week first.")
+        return
     elif what == "drop":
         await asyncio.to_thread(processor.skip_with_undo, [aid], True)
     if what in ("do", "later"):
@@ -2297,7 +2232,6 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
             "Its note may be renamed or deleted. Send /todo to see your list.")
         return
     _, action = found
-    icon = processor.PRIORITY_ICON[action["priority"]]
     buttons = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ Done", callback_data=f"nudge:done:{aid}"),
         InlineKeyboardButton("⏭ Skip", callback_data=f"nudge:skip:{aid}"),
@@ -2305,7 +2239,7 @@ async def send_reminder(context: ContextTypes.DEFAULT_TYPE) -> None:
     ]])
     await context.bot.send_message(
         context.job.chat_id,
-        f"⏰ Reminder!\n\n{icon}{action['action']}\n\n📌 From: {action['title']}",
+        f"⏰ Reminder!\n\n{action['action']}\n\n📌 From: {action['title']}",
         reply_markup=buttons)
 
 
@@ -2459,11 +2393,11 @@ def stats_text() -> str:
         lines.append("    " + ", ".join(f"{n} {c}" for c, n in
                                         sorted(s["categories"].items(), key=lambda kv: -kv[1])))
     lines += [f"✅ Actions done: {s['done']}", f"⏭ Actions skipped: {s['skipped']}",
-              f"📋 Still open: {s['open']}" + (f" ({s['open_high']} 🔥 high)" if s["open_high"] else "")]
+              f"📋 Still open: {s['open']}"]
     if s["top_tags"]:
         lines.append("🏷 Top topics: " + "  ".join(f"#{t} ({n})" for t, n in s["top_tags"]))
     if s["done"] == 0 and s["open"]:
-        lines += ["", "💪 Nothing ticked off this week. Pick one 🔥 item and do it today!"]
+        lines += ["", "💪 Nothing ticked off this week. Pick one item and do it today!"]
     elif s["done"] >= 5:
         lines += ["", "🎉 Great week, keep it going!"]
     return "\n".join(lines)
@@ -2496,8 +2430,7 @@ def month_text(previous: bool = False) -> str:
         lines += ["", "💡 What you learned:"] + [f"   • {a}\n     💡 {t}" for a, t in s["learned"][:5]]
         if len(s["learned"]) > 5:
             lines.append(f"   ...and {len(s['learned']) - 5} more")
-    lines += ["", f"📋 Still open: {s['open']}"
-              + (f" ({s['open_high']} 🔥 high)" if s["open_high"] else "")]
+    lines += ["", f"📋 Still open: {s['open']}"]
     if s["done"] >= 10:
         lines.append("🎉 Amazing month, you're really acting on what you learn!")
     elif s["saved"] > 0 and s["done"] == 0:
@@ -2857,7 +2790,7 @@ def review_card(item: dict, i: int, total: int) -> tuple[str, InlineKeyboardMark
         lines.append(f"📅 Saved {item['date']} ({days} days ago)")
     if item["summary"]:
         lines += ["", item["summary"]]
-    lines += ["", "Open actions:", *[f"• {processor.PRIORITY_ICON[a['priority']]}{a['action']}"
+    lines += ["", "Open actions:", *[f"• {a['action']}"
                                      for a in item["actions"]],
               "", "Keep them on your to-do list, or drop them?"]
     n = len(item["actions"])
@@ -3010,7 +2943,6 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
     app.add_handler(CommandHandler("triage", triage))
     app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
-    app.add_handler(CallbackQueryHandler(make_high_pressed, pattern=r"^high:"))
     app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
     app.add_handler(CallbackQueryHandler(lookup_button_pressed, pattern=r"^lookup:"))
     app.add_handler(CommandHandler("todo", todo))
@@ -3021,9 +2953,6 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(cleanup_button_pressed, pattern=r"^cleanup:"))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("skip", skip))
-    app.add_handler(CommandHandler("high", high))
-    app.add_handler(CommandHandler("normal", normal))
-    app.add_handler(CommandHandler("low", low))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
     app.add_handler(CommandHandler("add", add))

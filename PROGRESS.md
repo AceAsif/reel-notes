@@ -1,3 +1,19 @@
+# Progress - Fixes from December Telegram testing (12 fixes)
+Branch: fixes/dec-testing (from main, after #114). Status: in progress.
+
+## Done
+- Fix 5: priority removed (/high /low /normal, 🔥 marks, Make it high button, AI priority field).
+  /todo: picks first, then oldest first. Old 🔥/🔽 marks in notes are skipped when read.
+- Fix 6: /triage "Do now" adds to Pick 3. Pick 3 full: says so, changes nothing.
+
+## Next step
+- Fixes 3, 4, 10, 11, 9, 7, 12, 8, 1, 2.
+
+## Decisions
+- Fixes 5 and 6 first (they touch the most code).
+- Old note files are not rewritten. A line only loses its old 🔥 when the bot rewrites it (e.g. /due).
+- Lookup "Try it" now adds the action to Pick 3 (if there is room) instead of making it high.
+
 # Progress - Examples shown line
 Branch: feature/examples-shown (from main, after #98). Status: done, PR open, not merged.
 

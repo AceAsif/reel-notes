@@ -103,11 +103,11 @@ def test_a_second_answer_replaces_the_first(notes):
     assert text.count("💡 Learned") == 1 and "better idea" in text and "first idea" not in text
 
 
-def test_works_with_priority_type_and_due_date(notes):
-    path = make_note([{"text": "Write 3 goals", "priority": "high", "type": "habit"}])
+def test_works_with_old_priority_mark_type_and_due_date(notes):
+    path = make_note([{"text": "Write 3 goals", "type": "habit"}])
     lines = path.read_text(encoding="utf-8").splitlines()
-    i = next(n for n, ln in enumerate(lines) if ln.startswith("- [ ] [open] 🔥 🧠 Write 3 goals"))
-    lines[i] += " 📅 2026-12-24"
+    i = next(n for n, ln in enumerate(lines) if ln.startswith("- [ ] [open] 🧠 Write 3 goals"))
+    lines[i] = lines[i].replace("[open] ", "[open] 🔥 ") + " 📅 2026-12-24"     # an old note
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     tick("Write 3 goals")
     assert "- [x] [done] 🔥 🧠 Write 3 goals 📅 2026-12-24 ✅ " in path.read_text(encoding="utf-8")

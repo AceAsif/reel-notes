@@ -196,16 +196,13 @@ Return ONLY a JSON object with these keys:
   Use "" for link otherwise (never "N/A").
   A video the reel tells me to watch (a YouTube video, talk or podcast episode) is a resource
   too: "name" = its exact title, "creator" = the channel or person who made it ("" if not said).
-- "action_items": list of 1-2 objects {"text": "...", "priority": "high" | "normal" | "low",
-  "type": "ai" | "habit" | "lookup"}.
+- "action_items": list of 1-2 objects {"text": "...", "type": "ai" | "habit" | "lookup"}.
   Fewer is better: I have little time, so give only the one or two actions that are really
   worth doing (the best first). Give at least one: a real step, like trying the main tool.
   "Comment X to get the link", "DM me", "follow" or "link in bio" are NOT actions.
   "text" is a short, concrete thing I should do, starting with a verb,
   e.g. "Find the Strix GitHub repo and read its README". Only actions supported by the video.
   When the video names several tools, pick the one or two most useful ones.
-  Priority: "high" = specific, quick (under ~30 min) and clearly useful;
-  "low" = optional, vague, or just following/contacting the creator; otherwise "normal".
   Type: "ai" = an AI tool (Claude, ChatGPT...) can do it or help with it, e.g. "Ask Claude to
   rewrite my CV"; "habit" = something I practise myself, e.g. "Every morning, write 3 goals";
   "lookup" = open a site, read a page, install or set up a tool.
@@ -285,10 +282,10 @@ def ask_ollama_json(prompt: str, schema: dict | None = None, tries: int = 2,
     return {}
 
 
-# ---- Priorities and claim check -------------------------------------------
+# ---- Action kinds and claim check -------------------------------------------
 
-PRIORITY_ICON = {"high": "🔥 ", "normal": "", "low": "🔽 "}
-PRIORITY_ORDER = {"high": 0, "normal": 1, "low": 2}
+# Priority was removed (Pick 3 replaced it). Old notes still have these marks: they are skipped.
+OLD_PRIORITY_ICONS = ("🔥 ", "🔽 ")
 
 # What kind of action it is. 🤖 = an AI can do (or help with) it, 🧠 = a habit or
 # mindset thing for me, 🔗 = look something up, open a site, install or set up.
@@ -327,43 +324,34 @@ def kind_icon(kind: str) -> str:
 
 
 def clean_actions(items) -> list[dict]:
-    """Accept what the AI returns (objects or plain strings) → [{text, priority}]."""
+    """Accept what the AI returns (objects or plain strings) → [{text, kind}]."""
     result = []
     for item in items or []:
         if isinstance(item, dict):
             text = str(item.get("text") or item.get("action") or "").strip()
-            priority = str(item.get("priority", "normal")).lower().strip()
             kind = str(item.get("type") or item.get("kind") or "").lower().strip()
         else:
-            text, priority, kind = str(item).strip(), "normal", ""
+            text, kind = str(item).strip(), ""
         if not text:
             continue
-        if priority not in PRIORITY_ICON:
-            priority = "normal"
-        # Small models often skip priorities: actions that only send you to the
-        # creator (bio, DM, comment, follow, channel) are always low.
-        if LOW_PRIORITY_RE.search(text):
-            priority = "low"
         if kind not in KIND_ICON:                 # the model skipped or misspelled it
             kind = guess_kind(text)
-        result.append({"text": text, "priority": priority, "kind": kind})
+        result.append({"text": text, "kind": kind})
     return result
 
 
 MAX_ACTIONS = 1          # one main action per reel: a short list gets done, a long one doesn't
-PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
 
 
 def split_actions(actions: list[dict], keep: int = MAX_ACTIONS) -> tuple[list[dict], list[dict], list[str]]:
     """(the action(s) to keep, other ideas, creator offers).
 
     Creator offers ("comment X", "link in bio") are not actions: they go to the
-    "From the creator" section. Of the real actions the best one is kept (highest
-    priority, then first); the rest become plain "other ideas" in the note."""
+    "From the creator" section. Of the real actions the first one is kept (the AI puts
+    the best first); the rest become plain "other ideas" in the note."""
     offers = [a["text"] for a in actions if LOW_PRIORITY_RE.search(a["text"])]
     real = [a for a in actions if not LOW_PRIORITY_RE.search(a["text"])]
-    ranked = sorted(real, key=lambda a: PRIORITY_RANK[a["priority"]])      # stable
-    return ranked[:keep], ranked[keep:], offers
+    return real[:keep], real[keep:], offers
 
 
 # Actions/points that only send you to the creator: "comment 'MEMORY' to get the link",
@@ -429,17 +417,16 @@ def strip_status(text: str) -> str:
 
 
 def action_line(action: dict) -> str:
-    """'- [ ] [open] 🔥 Do the thing' — the icon after the status stores the priority."""
-    return (f"- [ ] [open] {PRIORITY_ICON[action['priority']]}"
-            f"{kind_icon(action.get('kind', ''))}{action['text']}")
+    """'- [ ] [open] 🤖 Do the thing' — the icon after the status stores the kind."""
+    return f"- [ ] [open] {kind_icon(action.get('kind', ''))}{action['text']}"
 
 
-def split_priority(text: str) -> tuple[str, str]:
-    """'🔥 Do the thing' -> ('high', 'Do the thing')."""
-    for level, icon in PRIORITY_ICON.items():
-        if icon and text.startswith(icon):
-            return level, text[len(icon):]
-    return "normal", text
+def strip_priority(text: str) -> str:
+    """'🔥 Do the thing' (an old note) -> 'Do the thing'."""
+    for icon in OLD_PRIORITY_ICONS:
+        if text.startswith(icon):
+            return text[len(icon):]
+    return text
 
 
 def creator_offers(texts: list[str]) -> list[str]:
@@ -595,7 +582,7 @@ NOTE_SCHEMA = _obj({
     "resources": {"type": "array", "items": _obj({"name": _STR, "link": _STR, "creator": _STR},
                                                  ["name", "link"])},
     "action_items": {"type": "array", "items": _obj({
-        "text": _STR, "priority": {"type": "string", "enum": ["high", "normal", "low"]},
+        "text": _STR,
         "type": {"type": "string", "enum": list(KIND_ICON)}})},
     "claims": {"type": "array", "items": _obj({"claim": _STR, "why": _STR})},
     "quote": _STR, "lesson": _STR, "habit": _STR,
@@ -641,7 +628,7 @@ def similar_idea(a: str, b: str, min_shared: int = 3, ratio: float = 0.6) -> boo
 def merge_habit_and_actions(data: dict) -> None:
     """A motivation reel gives a "habit" AND an action that are often the same thing. That
     would be two entries in /todo for one idea. Keep ONE: the habit (it has the detail,
-    like "Every morning"), with the priority of the action it replaces. Changes `data`."""
+    like "Every morning"), marked 🧠 so /todo shows its type. Changes `data`."""
     habit = data.get("habit") or ""
     if not habit:
         return
@@ -650,15 +637,13 @@ def merge_habit_and_actions(data: dict) -> None:
         (merged if similar_idea(habit, action["text"]) else kept).append(action)
     if merged:
         data["action_items"] = kept
-        data["habit_priority"] = min((a["priority"] for a in merged), key=PRIORITY_RANK.get)
+        data["habit_merged"] = True
     data["other_ideas"] = [i for i in data.get("other_ideas", []) if not similar_idea(habit, i)]
 
 
 def habit_prefix(data: dict) -> str:
-    """'🔥 🧠 ' when the habit replaced an action (so /todo shows its priority and type), else ''."""
-    if "habit_priority" not in data:
-        return ""
-    return PRIORITY_ICON[data["habit_priority"]] + kind_icon("habit")
+    """'🧠 ' when the habit replaced an action (so /todo shows its type), else ''."""
+    return kind_icon("habit") if data.get("habit_merged") else ""
 
 
 def drop_repeats(lines: list[str]) -> list[str]:
@@ -724,15 +709,10 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
 
 
 def one_new_action(data: dict) -> None:
-    """Stop the pile growing: a new reel adds at most ONE to-do, at normal priority (the reply
-    has a "Make it high" button). A habit is that one to-do. Other actions go to Other ideas
-    (not on the to-do list). Changes `data`."""
+    """Stop the pile growing: a new reel adds at most ONE to-do. A habit is that one to-do.
+    Other actions go to Other ideas (not on the to-do list). Changes `data`."""
     actions = data.get("action_items", [])
     keep = [] if data.get("habit") else actions[:1]
-    for a in keep:
-        a["priority"] = "normal"
-    if "habit_priority" in data:
-        data["habit_priority"] = "normal"
     data["action_items"] = keep
     data["other_ideas"] = drop_repeats([a["text"] for a in actions if a not in keep]
                                        + data.get("other_ideas", []))
@@ -742,7 +722,7 @@ ACTION_RETRY_PROMPT = """A note about a short video has no action yet. Give one 
 things I can do, based on the summary and the main resource. Start each with a verb, e.g.
 "Install the Hallmark skill and try it on one page". Never "comment X to get the link", "DM me",
 "follow" or "link in bio": those are not actions.
-Return ONLY JSON: {"action_items": [{"text": "...", "priority": "normal", "type": "ai" | "habit" | "lookup"}]}
+Return ONLY JSON: {"action_items": [{"text": "...", "type": "ai" | "habit" | "lookup"}]}
 
 TITLE: <<TITLE>>
 SUMMARY: <<SUMMARY>>
@@ -769,7 +749,7 @@ def ensure_action(data: dict) -> None:
         return
     text = ("Review this note" if not main else
             f"Try {main['name']}: {main['link']}" if main.get("link") else f"Try {main['name']}")
-    data["action_items"] = clean_actions([{"text": text, "priority": "normal", "type": "lookup"}])
+    data["action_items"] = clean_actions([{"text": text, "type": "lookup"}])
     data["default_action"] = True
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] warning: no action found for "
           f"\"{data.get('title', '')}\", added a default: {text}", flush=True)
@@ -2406,8 +2386,8 @@ def fenced(text: str) -> list[str]:
 
 def open_actions() -> list[dict]:
     """Every unticked '- [ ]' action across all notes, numbered in this order:
-    🔥 high first, then normal, then 🔽 low; oldest note first within each.
-    /todo, /done, /skip and /high all use this same order, so numbers match.
+    your ⭐ picks for the week first, then oldest note first.
+    /todo, /done, /skip and /due all use this same order, so numbers match.
     """
     results = []
     if not NOTES_DIR.exists():
@@ -2426,20 +2406,17 @@ def open_actions() -> list[dict]:
                 section = line[3:].strip()
             # Only real action items count, not "- [ ]" text inside a transcript/caption
             elif section in ("Action items", "Habit to try") and line.startswith("- [ ] "):
-                priority, text = split_priority(strip_status(line[6:].strip()))
+                text = strip_priority(strip_status(line[6:].strip()))
                 stored_kind, text = split_kind(text)
                 text, due = split_due(text)
                 repeat = seen[text] = seen.get(text, 0) + 1
                 results.append({"path": note, "line": i, "title": title, "section": section,
-                                "action": text, "priority": priority, "due": due,
+                                "action": text, "due": due,
                                 "kind": stored_kind or guess_kind(text, category),
                                 "kind_saved": bool(stored_kind),
                                 "id": action_key(note, text, repeat)})
-    today = date.today()
-    # Due soon (overdue, today, next 2 days) first, soonest first; then by priority.
-    # sort() is stable, so notes keep their order inside each group.
-    results.sort(key=lambda a: (0, a["due"]) if is_due_soon(a, today)
-                 else (1, date.max, PRIORITY_ORDER[a["priority"]]))
+    picks = set(week_picks())
+    results.sort(key=lambda a: action_id(a) not in picks)      # stable: notes keep their order
     return results
 
 
@@ -2488,12 +2465,11 @@ def is_due_soon(action: dict, today: date | None = None) -> bool:
     return bool(due) and due <= (today or date.today()) + timedelta(days=DUE_SOON_DAYS)
 
 
-def todo_line(action: dict, priority: str | None = None, due: date | None | str = "keep") -> str:
-    """Rebuild a '- [ ]' line, keeping (or changing) the priority and due date."""
+def todo_line(action: dict, due: date | None | str = "keep") -> str:
+    """Rebuild a '- [ ]' line, keeping (or changing) the due date. An old 🔥 mark is dropped."""
     due = action.get("due") if due == "keep" else due
     saved = action["kind"] if action.get("kind_saved") else ""      # older lines stay as they are
-    line = ("- [ ] [open] " + PRIORITY_ICON[priority or action["priority"]]
-            + kind_icon(saved) + action["action"])
+    line = "- [ ] [open] " + kind_icon(saved) + action["action"]
     return line + (f" 📅 {due:%Y-%m-%d}" if due else "")
 
 
@@ -2543,18 +2519,6 @@ def dated_actions(today: date | None = None) -> tuple[list, list]:
         elif a["due"] and a["due"] <= today + timedelta(days=7):
             coming.append((n, a))
     return overdue, coming
-
-
-@_locked(_write_lock)
-def set_priority(numbers: list[int], level: str) -> list[str]:
-    """Change the priority of actions by their /todo number."""
-    actions = open_actions()
-    chosen = [actions[n - 1] for n in sorted(set(numbers)) if 1 <= n <= len(actions)]
-    for a in chosen:
-        lines = a["path"].read_text(encoding="utf-8").splitlines()
-        lines[a["line"]] = todo_line(a, priority=level)
-        write_text_atomic(a["path"], "\n".join(lines) + "\n")
-    return [a["action"] for a in chosen]
 
 
 def tags_line(tags: list[str]) -> str:
@@ -3404,7 +3368,7 @@ def done_line_text(line: str) -> str | None:
     if not line.startswith("- [x] "):
         return None
     rest = re.sub(r"\s*✅ \d{4}-\d{2}-\d{2}\s*$", "", strip_status(line[6:]))
-    rest = split_kind(split_priority(rest)[1])[1]
+    rest = split_kind(strip_priority(rest))[1]
     return split_due(rest)[0].strip()
 
 
@@ -3794,7 +3758,6 @@ def stats_between(start: date, end: date) -> dict:
                         stats["skipped"] += 1
     actions = open_actions()
     stats["open"] = len(actions)
-    stats["open_high"] = sum(a["priority"] == "high" for a in actions)
     stats["top_tags"] = sorted(stats["tags"].items(), key=lambda kv: (-kv[1], kv[0]))[:5]
     return stats
 
@@ -3857,8 +3820,7 @@ def cleanup_plan() -> dict:
     """What /cleanup would skip. Nothing is changed here.
 
     * junk: "comment X / DM me / link in bio" actions (they are not real actions);
-    * extras: in a note with several actions, all but the best one (highest priority,
-      then first). Actions with a due date are always kept;
+    * extras: in a note with several actions, all but the first one. Actions with a due date are always kept;
     * dups: a "Habit to try" and an action in the same note that are the same idea. One of
       the two is skipped: the habit, unless only the habit has a due date.
       Other "Habit to try" lines are always kept.
@@ -3872,7 +3834,7 @@ def cleanup_plan() -> dict:
             by_note.setdefault(a["path"], []).append(a)
     extras = []
     for items in by_note.values():
-        best = min(items, key=lambda a: (PRIORITY_RANK[a["priority"]], a["line"]))
+        best = min(items, key=lambda a: a["line"])
         extras += [a for a in items if a is not best and not a["due"]]
     gone = junk_ids | {action_id(a) for a in extras}
     kept = [a for a in actions if a["section"] == "Action items" and action_id(a) not in gone]
@@ -3907,7 +3869,7 @@ HABIT_CHOICES = 6
 
 
 def habit_choices() -> list[dict]:
-    """The open 🧠 habit actions to pick from, highest priority first."""
+    """The open 🧠 habit actions to pick from, in /todo order."""
     return [a for a in open_actions() if a["kind"] == "habit"][:HABIT_CHOICES]
 
 
@@ -4180,7 +4142,7 @@ def current_numbers(shown_ids: list[str] | None, numbers: list[int]) -> list[int
 
 
 def pick_nudge(after: str | None = None, today: date | None = None) -> dict | None:
-    """Today's one action: from the highest priority level that has any,
+    """Today's one action: one without a due date,
     rotating day by day so an ignored action doesn't block the rest.
     With `after`, return the next action in the list instead ('Another one').
     While any of your 3 picks for the week is open, only those are used."""
@@ -4200,9 +4162,7 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
         return due_now[0]
     if picks:                       # you chose these 3: rotate through all of them
         return picks[today.toordinal() % len(picks)]
-    top = actions[0]["priority"]
-    bucket = [a for a in actions if a["priority"] == top and not a["due"]] or \
-        [a for a in actions if a["priority"] == top]
+    bucket = [a for a in actions if not a["due"]] or actions
     day = today.toordinal()
     return bucket[day % len(bucket)]
 
@@ -4281,10 +4241,15 @@ def picked_actions() -> list[dict]:
 
 
 def pick_choices() -> list[dict]:
-    """The top open actions to pick from (highest priority first), plus any pick below them."""
+    """The top open actions to pick from (picks, then oldest first), plus any pick below them."""
     picks = set(week_picks())
     actions = open_actions()
     return actions[:PICK_CHOICES] + [a for a in actions[PICK_CHOICES:] if action_id(a) in picks]
+
+
+def add_pick(aid: str) -> bool:
+    """Pick it for the week (already picked is fine). False when Pick 3 is full."""
+    return aid in week_picks() or toggle_pick(aid) is not None
 
 
 @_locked(_write_lock)
@@ -4447,7 +4412,7 @@ def answer_question(question: str, max_notes: int = ASK_MAX_NOTES) -> tuple[str,
         return "not_found", []
     todo = open_actions()
     groups = [{"path": h["path"], "title": h["title"], "date": h["date"], "says": says[n],
-               "actions": [PRIORITY_ICON[a["priority"]] + a["action"] for a in todo
+               "actions": [a["action"] for a in todo
                            if a["path"] == h["path"]]}
               for n, h in enumerate(hits, start=1) if n in says]
     return "ok", groups
@@ -5465,7 +5430,7 @@ def saved_inputs(path: Path) -> dict | None:
 def _todo_text(line: str) -> str:
     """'- [x] 🔥 🧠 Do it 📅 2026-11-20 ✅ 2026-11-19' -> 'Do it' (any checkbox)."""
     rest = re.sub(r"\s*(?:✅|❌) \d{4}-\d{2}-\d{2}\s*$", "", strip_status(line[6:]))
-    rest = split_kind(split_priority(rest)[1])[1]
+    rest = split_kind(strip_priority(rest))[1]
     return split_due(rest)[0].strip()
 
 

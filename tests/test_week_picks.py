@@ -25,11 +25,11 @@ def aid(text: str) -> str:
     return next(processor.action_id(a) for a in processor.open_actions() if a["action"] == text)
 
 
-def test_picker_shows_top_8_highest_first_and_ticks_picks():
+def test_picker_shows_top_8_oldest_first_and_ticks_picks():
     note(*[f"🔗 Normal {i}" for i in range(9)], "🔥 🔗 Urgent")
     text, kb = bot.week_picker()
     labels = [row[0].text for row in kb.inline_keyboard[:-1]]     # the last row is the pick time
-    assert len(labels) == 8 and labels[0] == "☐ Urgent"
+    assert len(labels) == 8 and labels[0] == "☐ Normal 0"         # an old 🔥 mark does not count
     assert "0/3 picked" in text
     processor.toggle_pick(aid("Urgent"))
     text, kb = bot.week_picker()
@@ -74,7 +74,7 @@ def test_nudge_uses_only_picks_and_falls_back_when_all_done():
     for d in range(5):
         assert processor.pick_nudge(today=TODAY + timedelta(days=d))["action"] == "Low pick"
     assert processor.pick_nudge(after=aid("Low pick"))["action"] == "High 0"   # no loop on 1 pick
-    processor.complete_actions([3], "-")                               # dropped
+    processor.complete_actions([1], "-")                               # dropped (picks are first)
     assert processor.pick_nudge()["action"].startswith("High")
 
 
@@ -103,8 +103,9 @@ def test_todo_shows_this_week_block_with_real_numbers():
     processor.toggle_pick(aid("Last"))
     text, _ = bot.todo_page()
     block = text.split("━━ ⭐ THIS WEEK ━━\n", 1)[1].split("\n\n", 1)[0]
-    assert block == "3. ☐ 🔗 Last"
-    assert "⭐" not in bot.todo_page(level="high")[0]
+    assert block == "📌 Note x\n1. ☐ 🔗 Last"                          # picks first
+    assert "2. ☐ 🔗 High" in text and "3. ☐ 🔗 Middle" in text          # then oldest first
+    assert "⭐" not in bot.todo_page(kind="ai")[0]
 
 
 def test_week_button_press_ticks_and_full_shows_alert(monkeypatch):

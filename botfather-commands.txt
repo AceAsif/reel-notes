@@ -3,9 +3,6 @@ triage - Sort old actions 10 at a time: Do, Later or Drop
 nudge - One action to do now
 done - Tick off actions (/done 2), or list what you finished (/done, /done week)
 skip - Drop actions, e.g. /skip 3
-high - Make an action high priority, e.g. /high 3
-low - Make an action low priority, e.g. /low 3
-normal - Reset priority, e.g. /normal 3
 stats - Last 7 days summary
 search - Search notes, e.g. /search strix
 notes - List latest notes

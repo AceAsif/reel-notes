@@ -70,17 +70,17 @@ def test_different_ideas(a, b):
 
 # ---- new notes: one entry --------------------------------------------------------------------
 
-def test_new_note_keeps_one_entry_at_normal_priority(notes, monkeypatch):
+def test_new_note_keeps_one_entry(notes, monkeypatch):
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema=None: model_answer(
         actions=[(ACTION, "high")]))
     data = p.summarise("words", "", "")
-    assert data["action_items"] == [] and data["habit"] == HABIT and data["habit_priority"] == "normal"
+    assert data["action_items"] == [] and data["habit"] == HABIT and data["habit_merged"]
     save(data)
     text = p.note_paths(notes)[0].read_text(encoding="utf-8")
     assert f"## Habit to try\n- [ ] [open] 🧠 {HABIT}\n" in text   # a new to-do starts normal
     open_now = p.open_actions()
     assert len(open_now) == 1                                      # ONE to-do, not two
-    assert (open_now[0]["priority"], open_now[0]["kind"], open_now[0]["action"]) == ("normal", "habit", HABIT)
+    assert (open_now[0]["kind"], open_now[0]["action"]) == ("habit", HABIT)
     assert open_now[0]["section"] == "Habit to try"
 
 
@@ -90,13 +90,13 @@ def test_a_different_action_goes_to_other_ideas_next_to_the_habit(notes, monkeyp
     data = p.summarise("words", "", "")
     assert data["action_items"] == []                              # one new to-do per reel: the habit
     assert data["other_ideas"][0] == "Read the first chapter of Atomic Habits"
-    assert "habit_priority" not in data
+    assert "habit_merged" not in data
     save(data)
     assert "- [ ] [open] " + HABIT + "\n" in p.note_paths(notes)[0].read_text(encoding="utf-8")   # no icons
     assert len(p.open_actions()) == 1
 
 
-def test_best_priority_wins_and_a_repeated_other_idea_is_dropped(notes):
+def test_habit_replaces_its_twin_and_a_repeated_other_idea_is_dropped(notes):
     data = note_data(actions=[{"text": ACTION, "priority": "low"},
                               {"text": "Write one belief that limits you, replace it with a positive one",
                                "priority": "high"},
@@ -105,14 +105,14 @@ def test_best_priority_wins_and_a_repeated_other_idea_is_dropped(notes):
                             "Watch the full talk"])
     p.merge_habit_and_actions(data)
     assert [a["text"] for a in data["action_items"]] == ["Install Ollama"]
-    assert data["habit_priority"] == "high"
+    assert data["habit_merged"]
     assert data["other_ideas"] == ["Watch the full talk"]
 
 
 def test_no_habit_means_nothing_changes(notes):
     data = note_data(habit="", actions=[ACTION])
     p.merge_habit_and_actions(data)
-    assert len(data["action_items"]) == 1 and "habit_priority" not in data
+    assert len(data["action_items"]) == 1 and "habit_merged" not in data
 
 
 def test_tech_notes_have_no_habit_so_nothing_is_merged(notes, monkeypatch):
@@ -126,7 +126,7 @@ def test_telegram_reply_shows_the_habit_once(notes):
     data = note_data(actions=[{"text": ACTION, "priority": "high"}])
     p.merge_habit_and_actions(data)
     text = bot.format_reply(data, save(data))
-    assert "🔁 Habit to try: 🔥 🧠 " + HABIT in text
+    assert "🔁 Habit to try: 🧠 " + HABIT in text
     assert "Action items" not in text and text.count("write down one") == 1
 
 
