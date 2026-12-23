@@ -1168,6 +1168,22 @@ def youtube_search(query: str) -> list[dict]:
     return [e for e in info.get("entries") or [] if e]
 
 
+YOUTUBE_CACHE_SECONDS = 3600      # the same search within an hour is answered from memory
+_youtube_cache: dict[str, tuple[float, list]] = {}
+
+
+def cached_youtube_search(query: str) -> list[dict]:
+    """youtube_search, but each query goes out once an hour: a redo, /relink or a note read
+    again while links were looked up must not search the same line again and again."""
+    key = " ".join(query.lower().split())
+    hit = _youtube_cache.get(key)
+    if hit and time.monotonic() - hit[0] < YOUTUBE_CACHE_SECONDS:
+        return hit[1]
+    results = youtube_search(query)              # a failed search raises: it is not remembered
+    _youtube_cache[key] = (time.monotonic(), results)
+    return results
+
+
 YOUTUBE_OVERLAP = 0.5        # title likeness enough when the on-screen length matches too
 YOUTUBE_SURE = 0.95          # near-exact title: on the right channel, a wrong length only marks it unverified
 # words a card title can add to a Resources name and still be the same video
@@ -1253,7 +1269,7 @@ def youtube_match(title: str, creator: str = "", channel: str = "", duration: in
     Several pass: verified first, then same length, then the on-screen channel, then the closest title."""
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
     try:
-        results = youtube_search(f"{creator or channel} {title}".strip())
+        results = cached_youtube_search(f"{creator or channel} {title}".strip())
     except Exception as exc:                     # timeout, offline, yt-dlp error
         print(f"{stamp} search skipped: {exc!r}"[:300], flush=True)
         return None

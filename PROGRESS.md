@@ -15,10 +15,13 @@ Branch: fixes/dec-testing (from main, after #114). Status: in progress.
   folder/file pages have little text; only bare repo links used the README. Now every GitHub link
   (repo, ?tab=, #, /tree/, /blob/) is read from raw files or the README API, never the web page.
   The lookup reply now says which to-do it is for (it can arrive late, under another nudge).
+- Fix 12: each YouTube search query goes out once an hour (in-memory cache). Covers every path
+  that reads a note again (redo, /relink, the relink retry when the note changed meanwhile).
+  I'm not sure which path caused the 15 searches on 15 Dec (the log is private); the cache stops all of them.
 - Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
 
 ## Next step
-- Fixes 12, 8, 1, 2.
+- Fixes 8, 1, 2.
 
 ## Decisions
 - Fixes 5 and 6 first (they touch the most code).

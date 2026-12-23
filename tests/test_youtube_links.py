@@ -45,6 +45,32 @@ def test_good_match_gets_link_channel_and_length(monkeypatch):
     assert p.resource_line(res[0]) == f"How I Learn Anything Fast {LINK} · Ali Abdaal · 12:34"
 
 
+def test_each_line_is_searched_once_even_when_the_note_is_read_again(monkeypatch):
+    sent = []
+    monkeypatch.setattr(p, "youtube_search", fake_search([], sent))
+    for _ in range(15):                          # a redo, /relink, a note changed while we looked...
+        p.find_youtube_links([video()], [ali()])
+    assert sent == ["Ali Abdaal How I Learn Anything Fast"]
+    clock = [p.time.monotonic() + p.YOUTUBE_CACHE_SECONDS + 1]
+    monkeypatch.setattr(p.time, "monotonic", lambda: clock[0])
+    p.find_youtube_links([video()], [ali()])
+    assert len(sent) == 2                        # an hour later it may search again
+
+
+def test_a_failed_search_is_not_remembered(monkeypatch):
+    calls = []
+    def flaky(query):
+        calls.append(query)
+        if len(calls) == 1:
+            raise TimeoutError("read timed out")
+        return [dict(HIT)]
+    monkeypatch.setattr(p, "youtube_search", flaky)
+    res = [video()]
+    p.find_youtube_links(res, [ali()])
+    p.find_youtube_links(res, [ali()])
+    assert len(calls) == 2 and res[0]["link"] == LINK
+
+
 def test_title_with_channel_and_brackets_still_matches(monkeypatch):
     dressed = {**HIT, "title": "Ali Abdaal - How I Learn Anything Fast (Full Video) | Study Tips"}
     monkeypatch.setattr(p, "youtube_search", fake_search([dressed]))
@@ -129,6 +155,7 @@ def test_card_3_rejects_the_short_clip_and_takes_the_tedx_talk(monkeypatch, caps
     monkeypatch.setattr(p, "youtube_search", fake_search([clip]))
     assert p.youtube_match(title, "Barbara Oakley", "TEDx Talks", 1071) is None   # speaker channel is no proof
     assert "length 2:39 is not 17:51" in capsys.readouterr().out
+    p._youtube_cache.clear()                     # the same search again would come from memory
     monkeypatch.setattr(p, "youtube_search", fake_search([clip, talk]))
     hit = p.youtube_match(title, "Barbara Oakley", "TEDx Talks", 1071)
     assert hit["link"].endswith("talk0001751") and hit["channel"] == "TEDx Talks"
