@@ -1140,12 +1140,32 @@ async def delete_button_pressed(update: Update, context: ContextTypes.DEFAULT_TY
 
 
 async def undelete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/undelete puts back the last deleted note."""
+    """/undelete: one deleted note is put back; with more, pick one from a short list."""
     if not is_allowed(update):
+        return
+    gone = await asyncio.to_thread(processor.deleted_notes)
+    if len(gone) > 1:
+        rows = [[InlineKeyboardButton(f"↩️ {d['title'][:50]}", callback_data=f"undel:{d['key']}")]
+                for d in gone]
+        await update.message.reply_text("🗑️ Recently deleted, newest first. Tap one to put it back:",
+                                        reply_markup=InlineKeyboardMarkup(rows))
         return
     back = await asyncio.to_thread(processor.undelete_note)
     await update.message.reply_text(f"↩️ Put back: {back.name}" if back else
-                                    "Nothing to undelete. I only remember the last /delete.")
+                                    f"Nothing to undelete. I remember the last "
+                                    f"{processor.UNDELETE_KEEP} deletes.")
+
+
+async def undelete_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A note button under /undelete: put that one back."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    back = await asyncio.to_thread(processor.undelete_note, query.data.split(":", 1)[1])
+    with contextlib.suppress(BadRequest):
+        await query.edit_message_text(f"↩️ Put back: {back.name}" if back else
+                                      "That note is already back (or gone). Send /undelete again.")
 
 
 async def send_note(update: Update, path: Path) -> None:
@@ -3026,6 +3046,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("relink", relink_cmd))
     app.add_handler(CommandHandler("fixname", fixname_cmd))
     app.add_handler(CommandHandler("undelete", undelete_cmd))
+    app.add_handler(CallbackQueryHandler(undelete_pressed, pattern=r"^undel:"))
     app.add_handler(CallbackQueryHandler(delete_button_pressed, pattern=r"^del:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(shot_button_pressed, pattern=r"^shot:(save|discard):"))
     app.add_handler(CommandHandler("notes", notes_list))

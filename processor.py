@@ -3651,23 +3651,47 @@ def delete_note(path: Path) -> Path:
     guard_write(target)
     os.replace(path, target)
     state = load_state()
-    state["last_deleted"] = {"from": str(path), "to": str(target)}
+    state["deleted"] = (_deleted_list(state) + [{"from": str(path), "to": str(target)}])[-UNDELETE_KEEP:]
+    state.pop("last_deleted", None)
     save_state(state)
     after_notes_change()
     return target
 
 
+UNDELETE_KEEP = 10        # how many deletes /undelete remembers
+
+
+def _deleted_list(state: dict) -> list[dict]:
+    """The remembered deletes, oldest first (an older bot kept only 'last_deleted')."""
+    return list(state.get("deleted", [])) + ([state["last_deleted"]] if state.get("last_deleted") else [])
+
+
+def deleted_notes() -> list[dict]:
+    """Deleted notes that can still be put back, newest first: {'key', 'title', 'from', 'to'}."""
+    found = []
+    for item in reversed(_deleted_list(load_state())):
+        to = Path(item["to"])
+        if to.is_file():
+            first = to.read_text(encoding="utf-8").split("\n", 1)[0]
+            found.append(dict(item, key=short_key(item["to"]),
+                              title=first.lstrip("# ").strip() if first.startswith("# ") else to.stem))
+    return found
+
+
 @_locked(_write_lock)
-def undelete_note() -> Path | None:
-    """Put the last deleted note back. None if there is nothing to put back."""
-    state = load_state()
-    last = state.pop("last_deleted", None)
-    if not last or not Path(last["to"]).is_file():
+def undelete_note(key: str | None = None) -> Path | None:
+    """Put a deleted note back: the one with this key (from deleted_notes), or the newest.
+    None if there is nothing to put back."""
+    item = next((d for d in deleted_notes() if key in (None, d["key"])), None)
+    if item is None:
         return None
-    old = Path(last["from"])
+    old = Path(item["from"])
     back = _free_name(old.parent, old.name)
     guard_write(back)
-    os.replace(last["to"], back)
+    os.replace(item["to"], back)
+    state = load_state()
+    state["deleted"] = [d for d in _deleted_list(state) if d["to"] != item["to"]]
+    state.pop("last_deleted", None)
     save_state(state)
     after_notes_change()
     return back
