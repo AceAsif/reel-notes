@@ -43,3 +43,27 @@ def test_no_examples_no_section(monkeypatch, tmp_path):
         "title": "Plan mode", "category": "tech", "summary": "s", "key_points": ["k"],
         "resources": [], "action_items": [], "claims": []})
     assert "Examples shown" not in text
+
+
+def test_paths_and_broken_screen_text_are_not_examples():
+    junk = ["NO NEED FOR", "A $20, do bor computer", r"C:\Users\me\project\main.py", "~/.claude/skills",
+            "src/components/Button.tsx", "notes.md", "|| ~~ == ||"]
+    real = ["Write a haiku about cats", "Notion", "ChatGPT", "Plan a trip to Rome", "API", "Claude Code"]
+    assert [e for e in junk + real if not p.junk_example(e)] == real
+    data = {"key_points": [], "examples_shown": junk + real}
+    p.split_examples(data, TRANSCRIPT)
+    assert data["examples_shown"] == ["Write a haiku about cats", "Notion", "ChatGPT", "Plan a trip to Rome", "API"]
+
+
+def test_a_key_point_naming_something_never_said_is_dropped():
+    data = {"key_points": ["Use a subagent with Opus to save tokens",          # Opus: never said
+                           "Review the plan before you accept it",
+                           "Use Claude Code with plan mode",
+                           "Ask: 'What would Opus do?'",                          # quoted: kept
+                           "Don't skip the plan, it's the key step"]}
+    p.drop_invented_points(data, TRANSCRIPT)
+    assert data["key_points"] == ["Review the plan before you accept it", "Use Claude Code with plan mode",
+                                  "Ask: 'What would Opus do?'", "Don't skip the plan, it's the key step"]
+    only = {"key_points": ["Try Opus for planning"]}
+    p.drop_invented_points(only, TRANSCRIPT)
+    assert only["key_points"] == ["Try Opus for planning"]                 # never left with no points

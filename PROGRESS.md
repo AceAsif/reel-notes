@@ -20,10 +20,14 @@ Branch: fixes/dec-testing (from main, after #114). Status: in progress.
   I'm not sure which path caused the 15 searches on 15 Dec (the log is private); the cache stops all of them.
 - Fix 8: web links that open a login/sign-in page (by final address, title, or a short page asking
   for a password) get "can't read it, no note". Live check: linkedin.com/feed/ is caught; Wikipedia still works.
+- Fix 1: Examples shown drops file paths/names and broken screen text (cut-off endings, broken
+  sentences with commas, mostly-symbol noise). The AI prompt also asks for real names only.
+- Fix 2: the prompt says never add own tips; a key point that names something (capitalised name)
+  the reel never says or shows is removed (all kept if none would be left).
 - Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
 
 ## Next step
-- Fixes 1, 2.
+- Full tests, chat simulator, ponytail review, PR.
 
 ## Decisions
 - Fixes 5 and 6 first (they touch the most code).

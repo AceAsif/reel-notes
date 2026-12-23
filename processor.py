@@ -182,11 +182,13 @@ Return ONLY a JSON object with these keys:
   same order, one point per step (up to 15). Do not merge steps and do not drop any.
   Bad: "Ask about favorite memories". Good: "Ask: 'What is your favourite memory?'"
   When category is "communication", these are the techniques: what to do and why it works.
-  Only what the speaker SAYS (or the caption explains). Text that is only shown on screen and
-  never talked about goes in "examples_shown", not here.
+  Only what the speaker SAYS (or the caption explains). Never add your own tips or extra
+  details (a tool, a model, a setting) that the video does not say. Text that is only shown on
+  screen and never talked about goes in "examples_shown", not here.
 - "examples_shown": list of up to 8 short items (a few words each) that appear ONLY in the
   on-screen text and the speaker never talks about, e.g. sample prompts or tool names flashed
-  on screen. Use [] if none.
+  on screen. Only real names or clear examples: never a file path or file name, and never
+  broken or half-read on-screen text. Use [] if none.
 - "phrases": ONLY when category is "communication" (use [] otherwise): 1-8 sentences I can
   say, copied WORD FOR WORD from the transcript or on-screen text (do not reword them).
 - "resources": list of objects {"name": "...", "link": "..."}. List only named software, apps,
@@ -459,6 +461,50 @@ def other_ideas_lines(data: dict) -> list[str]:
 
 
 MAX_EXAMPLES = 8
+# A file path or file name: C:\x, ~/x, /x, a/b/c, notes.md
+PATH_SCRAP_RE = re.compile(r"^[A-Za-z]:[\\/]|^~?/|\\|\S+/\S+/|\.(?:py|js|ts|tsx|jsx|md|json|txt|csv|xlsx?|"
+                           r"docx?|pdf|png|jpe?g|gif|sh|ya?ml|html?|css|toml|env|log)\b", re.I)
+DANGLING_WORDS = {"a", "an", "the", "and", "or", "but", "of", "for", "to", "in", "on", "at", "by",
+                  "with", "from", "is", "are", "no", "not", "your", "my", "if", "so"}
+
+
+def junk_example(item: str) -> bool:
+    """A file path, or broken on-screen text: 'NO NEED FOR' (cut off), 'A $20, do bor
+    computer' (a broken sentence), '|| ~ ==' (noise). Real names and examples pass."""
+    text = item.strip()
+    words = re.findall(r"[A-Za-z']+", text)
+    if not words or PATH_SCRAP_RE.search(text):
+        return True
+    if words[-1].lower() in DANGLING_WORDS:              # stops in the middle of a sentence
+        return True
+    if "," in text and sum(w.islower() for w in words) >= 2:   # a piece of a sentence, not a name
+        return True
+    return sum(c.isalnum() or c.isspace() for c in text) / len(text) < 0.8   # mostly symbols
+
+
+NAME_RE = re.compile(r"\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)*\b")      # Opus, ChatGPT, Notion
+
+
+def point_names(point: str) -> list[str]:
+    """Capitalised names inside a key point (not a sentence's first word, not quoted words)."""
+    bare = re.sub(r"(?<!\w)[\"“‘'][^\"”’]*?[\"”’'](?!\w)", " ", point)   # 'quoted words' are the speaker's own
+    names = []
+    for part in re.split(r"[.:;!?]\s+|\n", bare):
+        part = part.strip()
+        names += [m.group() for m in NAME_RE.finditer(part) if m.start() and len(m.group()) >= 3]
+    return names
+
+
+def drop_invented_points(data: dict, source: str) -> None:
+    """A key point that names something (a tool, a model) the reel never says or shows was
+    made up by the AI ('use a subagent with Opus to save tokens'): remove it. When every key
+    point would go, keep them: a note with no points is worse. Changes `data`."""
+    have = squash(fix_names(source))
+    kept = [k for k in data["key_points"] if all(squash(n) in have for n in point_names(k))]
+    if len(kept) < len(data["key_points"]):
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] key points: {len(data['key_points']) - len(kept)} "
+              "named something the reel never says" + ("" if kept else " (all kept: none left)"), flush=True)
+    data["key_points"] = kept or data["key_points"]
 
 
 def split_examples(data: dict, transcript: str) -> None:
@@ -474,7 +520,7 @@ def split_examples(data: dict, transcript: str) -> None:
 
     examples = []
     for e in text_list(data.get("examples_shown")):
-        if not said(e) and squash(e) and squash(e) not in (squash(x) for x in examples):
+        if not said(e) and not junk_example(e) and squash(e) and squash(e) not in (squash(x) for x in examples):
             examples.append(e)
     data["examples_shown"] = examples[:MAX_EXAMPLES]
     shown = idea_words(" ".join(data["examples_shown"]))
@@ -677,6 +723,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     data["claims"] = clean_claims(data.get("claims", []))
     data["phrases"] = text_list(data.get("phrases")) if kind == "communication" else []
     split_examples(data, transcript)
+    drop_invented_points(data, transcript + "\n" + screen)     # screen includes the caption
     if kind == "communication":
         for a in data["action_items"]:
             if not a["text"].lower().startswith("practi"):
