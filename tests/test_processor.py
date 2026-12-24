@@ -44,11 +44,10 @@ def test_clean_tags():
         ["ai-tools", "python", "github"]
 
 
-def test_clean_actions_accepts_strings_objects_and_bad_priorities():
-    out = p.clean_actions(["plain", {"text": "hi", "priority": "high"},
-                           {"text": "odd", "priority": "URGENT"}, {"text": ""}])
-    assert [(a["text"], a["priority"]) for a in out] == \
-        [("plain", "normal"), ("hi", "high"), ("odd", "normal")]
+def test_clean_actions_accepts_strings_and_objects_and_ignores_priority():
+    out = p.clean_actions(["plain", {"text": "hi", "priority": "high"}, {"text": ""}])
+    assert [a["text"] for a in out] == ["plain", "hi"]
+    assert all("priority" not in a for a in out)
 
 
 def test_clean_claims_limits_to_four():
@@ -84,18 +83,15 @@ def test_duplicate_check_ignores_tracking(notes):
     assert p.find_note_by_source("https://www.instagram.com/reel/ABC/?igsh=zz") == path
 
 
-def test_priorities_sort_and_done(notes):
-    make_note(actions=[{"text": "low one", "priority": "low"},
-                       {"text": "high one", "priority": "high"}, "normal one"])
-    assert [a["action"] for a in p.open_actions()] == ["high one", "normal one", "low one"]
-    assert p.complete_actions([1]) == ["high one"]
-    assert [a["action"] for a in p.open_actions()] == ["normal one", "low one"]
-
-
-def test_set_priority(notes):
-    make_note(actions=["a", "b"])
-    p.set_priority([2], "high")
-    assert [a["action"] for a in p.open_actions()] == ["b", "a"]
+def test_old_priority_marks_are_ignored_and_picks_come_first(notes):
+    path = make_note(actions=["a", "b", "c"])
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("[open] 🔗 c", "[open] 🔥 🔗 c").replace("[open] 🔗 a", "[open] 🔽 🔗 a"),
+                    encoding="utf-8")
+    assert [a["action"] for a in p.open_actions()] == ["a", "b", "c"]     # oldest first, no priority
+    p.toggle_pick(p.action_id(p.open_actions()[1]))
+    assert [a["action"] for a in p.open_actions()] == ["b", "a", "c"]     # picks first
+    assert p.complete_actions([1]) == ["b"]
 
 
 def test_skip_hides_action(notes):
@@ -125,14 +121,14 @@ def test_motivation_habit_counts_as_action(notes):
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("Check the broadcast channel and Telegram from the bio for the plugins", "low"),
-    ("Comment CLAUDE below to get the list", "low"),
-    ("Follow the creator for more tips", "low"),
-    ("Follow the instructions to install and load a local model", "high"),
-    ("Read the Strix README", "high"),
+    ("Check the broadcast channel and Telegram from the bio for the plugins", True),
+    ("Comment CLAUDE below to get the list", True),
+    ("Follow the creator for more tips", True),
+    ("Follow the instructions to install and load a local model", False),
+    ("Read the Strix README", False),
 ])
-def test_low_priority_fallback(text, expected):
-    assert p.clean_actions([{"text": text, "priority": "high"}])[0]["priority"] == expected
+def test_creator_offers_are_spotted(text, expected):
+    assert bool(p.creator_offers([text])) == expected
 
 
 def test_min_search_stars_blocks_small_namesake():
@@ -178,12 +174,11 @@ def test_weekly_stats_ignores_old_notes(notes):
     assert s["saved"] == 0 and s["done"] == 0
 
 
-def test_nudge_prefers_high_and_rotates(notes):
+def test_nudge_rotates(notes):
     from datetime import date
-    make_note(actions=["n1", {"text": "h1", "priority": "high"},
-                       {"text": "h2", "priority": "high"}])
+    make_note(actions=["h1", "h2"])
     picks = {p.pick_nudge(today=date(2026, 1, d))["action"] for d in (1, 2)}
-    assert picks == {"h1", "h2"}                     # only high ones, rotating daily
+    assert picks == {"h1", "h2"}                     # rotating daily
     first = p.pick_nudge(today=date(2026, 1, 1))
     nxt = p.pick_nudge(after=p.action_id(first))
     assert nxt["action"] != first["action"]
@@ -531,8 +526,8 @@ def test_note_has_creator_and_offer_section(notes):
     offer = text.split("## From the creator")[1].split("## Key points")[0]
     assert "- Offer: Comment 'MEMORY' to receive the repo" in offer
     assert "- Offer: Follow the creator for more" in offer
-    # still a (low priority) action, nothing deleted:
-    assert "- [ ] [open] 🔽 🔗 Comment 'MEMORY' to receive the repo" in text
+    # still an action, nothing deleted:
+    assert "- [ ] [open] 🔗 Comment 'MEMORY' to receive the repo" in text
     assert p.find_note_by_source("https://x/1") == path      # duplicate check unaffected
 
 
@@ -694,26 +689,22 @@ def test_parse_due():
     assert p.parse_due("banana", mon) is None
 
 
-def test_due_soon_actions_go_first_and_priority_keeps_date(tmp_path, monkeypatch):
-    from datetime import date, timedelta
-    soon = date.today() + timedelta(days=1)
+def test_old_priority_mark_is_dropped_when_the_line_is_rewritten(tmp_path, monkeypatch):
+    from datetime import date
     note = make_actions_note(tmp_path, monkeypatch,
-                             "- [ ] [open] 🔥 High thing\n- [ ] Normal thing\n"
-                             f"- [ ] [open] 🔽 Low but due 📅 {soon:%Y-%m-%d}\n")
-    acts = p.open_actions()
-    assert acts[0]["action"] == "Low but due" and acts[0]["due"] == soon
-    assert acts[1]["action"] == "High thing"
-    p.set_priority([1], "high")                                  # date must survive
-    assert f"- [ ] [open] 🔥 Low but due 📅 {soon:%Y-%m-%d}" in note.read_text(encoding="utf-8")
+                             "- [ ] [open] 🔥 High thing\n- [ ] Normal thing 📅 2020-01-01\n")
+    assert [a["action"] for a in p.open_actions()] == ["High thing", "Normal thing"]   # oldest first
+    p.set_due([1], date(2030, 1, 5))
+    assert "- [ ] [open] High thing 📅 2030-01-05" in note.read_text(encoding="utf-8")
 
 
 def test_set_due_and_clear(tmp_path, monkeypatch):
     from datetime import date
-    note = make_actions_note(tmp_path, monkeypatch, "- [ ] [open] 🔥 Learn Pandas\n")
+    note = make_actions_note(tmp_path, monkeypatch, "- [ ] [open] Learn Pandas\n")
     p.set_due([1], date(2030, 1, 5))
-    assert "- [ ] [open] 🔥 Learn Pandas 📅 2030-01-05" in note.read_text(encoding="utf-8")
+    assert "- [ ] [open] Learn Pandas 📅 2030-01-05" in note.read_text(encoding="utf-8")
     p.set_due([1], None)
-    assert note.read_text(encoding="utf-8").endswith("- [ ] [open] 🔥 Learn Pandas\n")
+    assert note.read_text(encoding="utf-8").endswith("- [ ] [open] Learn Pandas\n")
 
 
 def test_nudge_picks_overdue_first(tmp_path, monkeypatch):
@@ -874,7 +865,7 @@ def test_note_pipeline_records_timings(notes, monkeypatch, tmp_path, capsys):
 
 # ---- stable action ids and /todo numbers ---------------------------------------
 
-def test_action_id_survives_moved_lines_priority_and_due(notes):
+def test_action_id_survives_moved_lines_and_due(notes):
     path = make_note(actions=["Read the docs", "Install it"])
     a = next(x for x in p.open_actions() if x["action"] == "Read the docs")
     aid = p.action_id(a)
@@ -883,9 +874,8 @@ def test_action_id_survives_moved_lines_priority_and_due(notes):
     path.write_text("\n".join(lines), encoding="utf-8")
     n, found = p.find_action(aid)
     assert found["action"] == "Read the docs"
-    p.set_priority([n], "high")
-    p.set_due([p.find_action(aid)[0]], p.date.today() + p.timedelta(days=30))
-    assert p.find_action(aid)[1]["priority"] == "high"    # same id after both changes
+    p.set_due([n], p.date.today() + p.timedelta(days=30))
+    assert p.find_action(aid)[1]["due"]                   # same id after both changes
 
 
 def test_old_style_action_id_still_found(notes):
@@ -975,13 +965,11 @@ def test_prompt_asks_for_few_actions_all_steps_and_simple_english():
 
 
 def test_split_actions_keeps_the_best_one_and_moves_offers_out():
-    actions = p.clean_actions(["One", {"text": "Two", "priority": "high"},
-                               "Comment 'AI' to get the link", "Three"])
+    actions = p.clean_actions(["Comment 'AI' to get the link", "One", "Two", "Three"])
     kept, extras, offers = p.split_actions(actions)
-    assert [a["text"] for a in kept] == ["Two"]                 # highest priority wins
-    assert [a["text"] for a in extras] == ["One", "Three"]
+    assert [a["text"] for a in kept] == ["One"]                 # the first real one wins
+    assert [a["text"] for a in extras] == ["Two", "Three"]
     assert offers == ["Comment 'AI' to get the link"]
-    assert [a["text"] for a in p.split_actions(actions)[0]] == ["Two"]
 
 
 def test_summarise_gives_one_action_other_ideas_and_offers(notes, monkeypatch):
@@ -1022,10 +1010,10 @@ def test_action_id_ignores_the_type_icon(notes):
     assert after["kind_saved"] is False and p.action_id(after) == p.action_id(before)
 
 
-def test_priority_change_keeps_the_saved_type(notes):
+def test_due_change_keeps_the_saved_type(notes):
     path = make_note(actions=[{"text": "Ask Claude to plan my week", "type": "ai"}])
-    p.set_priority([1], "high")
-    assert "- [ ] [open] 🔥 🤖 Ask Claude to plan my week" in path.read_text(encoding="utf-8")
+    p.set_due([1], p.date(2030, 1, 5))
+    assert "- [ ] [open] 🤖 Ask Claude to plan my week 📅 2030-01-05" in path.read_text(encoding="utf-8")
 
 
 

@@ -42,6 +42,33 @@ def test_unreadable_pages_say_why(monkeypatch, get, why):
         processor.fetch_article("https://example.com/a")
 
 
+LOGIN_FORM = ("<html><head><title>LinkedIn Login, Sign in | LinkedIn</title></head><body><main>"
+              + "<p>Sign in</p><p>Email or phone</p><p>Password</p><p>Forgot password?</p>" * 6
+              + "</main></body></html>")
+
+
+@pytest.mark.parametrize("final_url,html", [
+    ("https://www.linkedin.com/uas/login?session_redirect=x", PAGE),    # redirected to a login page
+    ("https://example.com/feed/", LOGIN_FORM),                          # a login form by its title
+])
+def test_login_pages_make_no_note(monkeypatch, final_url, html):
+    def get(url, **k):
+        return types.SimpleNamespace(status_code=200, text=html, url=final_url,
+                                     headers={"Content-Type": "text/html"})
+    monkeypatch.setattr(processor.requests, "get", get)
+    with pytest.raises(processor.VideoNotSaved, match="login or sign-in page"):
+        processor.fetch_article("https://www.linkedin.com/feed/")
+
+
+def test_an_article_about_signing_in_is_still_read():
+    long_text = "How to sign in to your bank safely. Use a password manager. " * 60
+    assert not processor.is_login_page("https://example.com/blog/sign-in-tips", "How to sign in safely", long_text)
+    assert not processor.is_login_page("https://example.com/blog/focus", "How to focus | Blog", BODY)
+    docs = "Set up auth with email links. " * 120                       # a docs page you linked yourself
+    assert not processor.is_login_page("https://supabase.com/docs/guides/auth", "Auth | Docs", docs,
+                                       "https://supabase.com/docs/guides/auth")
+
+
 def test_article_note_is_saved_with_its_text_and_link(monkeypatch):
     monkeypatch.setattr(processor.requests, "get", fake_get())
     monkeypatch.setattr(processor, "enrich_with_github", lambda r, c, t: r)

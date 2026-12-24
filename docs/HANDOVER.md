@@ -152,8 +152,7 @@ reminders still work (`legacy_action_id`).
 - **Outside notes:** a note put in the notes folder by another tool (e.g. Muse) is tidied at start and
   every 5 minutes (`adopt_outside_notes`): header, `[open]` to-dos, date-first file name. Reminders and
   saved lists follow the new to-do ids.
-- **Actions:** `/todo` (paged, ⏰ DUE SOON, 🔥/▫️/🔽 groups), `/done`, `/skip`, `/high` `/normal`
-  `/low`, `/due` (dates), `/remind` (+ `/reminders`, `/unremind`; natural-language dates via
+- **Actions:** `/todo` (paged, ⭐ picks first, then oldest first), `/done`, `/skip`, `/due` (dates), `/remind` (+ `/reminders`, `/unremind`; natural-language dates via
   `parse_when`), `/nudge`.
 - **Find:** `/search`, `/notes`, `/note`, `/file`, `/tags`, `/tag`, `/retag`, `/renametag`.
 - **Ask:** `/ask` (meaning search like /search, then a short answer per note with its open to-dos and an Open button; notes only), plain-text **chat mode** with
@@ -167,11 +166,11 @@ reminders still work (`legacy_action_id`).
   (fenced) and `## Post caption` (`saved_inputs`), so only the AI runs. Keeps the date and tags;
   done/skipped lines and learnings are copied over (`carry_over`); a new action that is the same idea
   as a finished one is not opened again. Never overwrites another note (`keep_existing`).
-- **New note:** one main action (`split_actions`: best priority first). Extra actions go to
+- **New note:** one main action (`split_actions`: the first real one). Extra actions go to
   `## Other ideas` (plain bullets). "Comment X / DM me" offers are not actions: they go to
   `## From the creator`. No buttons (the A/B/C pick buttons were removed in batch 3).
 - **Action types:** `🤖 ai`, `🧠 habit`, `🔗 lookup`. The AI sets `type`; `guess_kind` is the
-  fallback and is used for older notes. Saved after the priority icon: `- [ ] 🔥 🤖 text`.
+  fallback and is used for older notes. Saved after the status: `- [ ] [open] 🤖 text`. Priority was removed (2026-12): an old 🔥 / 🔽 mark is skipped when read.
   `action_id` ignores the icon. `/todo ai|habit|lookup` filters.
 - **Doing help (batch 4):** `nudge_message` shows `action_details` (link, 2 key points) and
   buttons 📖 Open note / 🤖 Get prompt (`make_action_prompt` = `plan_text(..., focus=action)`);
@@ -291,7 +290,7 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
   OCR is only 2 to 9 s. Test Whisper on the GPU (`WHISPER_DEVICE` with a fallback to CPU).
   It shares the graphics card with Ollama, so measure first. 🟡
 - After 2 weeks of `/usage`: hide the commands nobody uses. Candidates: `/ask`,
-  `/high` `/normal` `/low`, `/tags`, `/retag`, `/renametag`, `/file`, `/update`. Decide from the counts.
+  `/tags`, `/retag`, `/renametag`, `/file`, `/update`. Decide from the counts.
 - (Done) Skip junk resources that are file names (.xlsx).
 - Show `/health` in the weekly review. 🟢
 - Backup copy before `/renametag` and `/retag`. 🟢

@@ -49,12 +49,12 @@ def test_next_step_comes_only_from_action_items(notes, monkeypatch):
     monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, schema, timeout: prompts.append(prompt) or
                         {**SHEET, "next_step": "Try the 'godmode' code in Claude"})
     sheet = p.topic_sheet("claude")[1]
-    assert "ACTION ITEMS:\n1. Make a skill\n2. Read the docs\n" in prompts[0]   # /todo order, open only
-    assert sheet["next_step"] == "Make a skill"           # a pick that is not a number falls back to item 1
+    assert "ACTION ITEMS:\n1. Read the docs\n2. Make a skill\n" in prompts[0]   # /todo order, open only
+    assert sheet["next_step"] == "Read the docs"           # a pick that is not a number falls back to item 1
     monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {**SHEET, "next_step": 2})
-    assert p.topic_sheet("claude")[1]["next_step"] == "Read the docs"
-    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {**SHEET, "next_step": 9})
     assert p.topic_sheet("claude")[1]["next_step"] == "Make a skill"
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {**SHEET, "next_step": 9})
+    assert p.topic_sheet("claude")[1]["next_step"] == "Read the docs"
 
 
 def test_no_action_items_means_no_next_step(notes, monkeypatch):

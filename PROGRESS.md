@@ -1,3 +1,41 @@
+# Progress - Fixes from December Telegram testing (12 fixes)
+Branch: fixes/dec-testing (from main, after #114). Status: done, PR open, not merged.
+
+## Done
+- Fix 5: priority removed (/high /low /normal, 🔥 marks, Make it high button, AI priority field).
+  /todo: picks first, then oldest first. Old 🔥/🔽 marks in notes are skipped when read.
+- Fix 6: /triage "Do now" adds to Pick 3. Pick 3 full: says so, changes nothing.
+- Fix 3: the same command (same words) again within 60 s is skipped ('/weekly' then '/weekly.').
+- Fix 10: ↩️ Undo button under a Done reply (/done and the nudge Done) puts the action back to open.
+- Fix 11: /undelete remembers the last 10 deletes; with more than one it shows buttons to pick.
+  An old "last_deleted" in the state file still works.
+- Fix 9: /undocleanup also forgets the /review date of the notes it puts back, so they come back in /review.
+- Fix 7: lookups under nudges: errors are logged, never posted. YouTube/Facebook/Instagram/TikTok
+  links are skipped. GitHub: cause found: the github.com web page answers 429 to bot reads, and
+  folder/file pages have little text; only bare repo links used the README. Now every GitHub link
+  (repo, ?tab=, #, /tree/, /blob/) is read from raw files or the README API, never the web page.
+  The lookup reply now says which to-do it is for (it can arrive late, under another nudge).
+- Fix 12: each YouTube search query goes out once an hour (in-memory cache). Covers every path
+  that reads a note again (redo, /relink, the relink retry when the note changed meanwhile).
+  I'm not sure which path caused the 15 searches on 15 Dec (the log is private); the cache stops all of them.
+- Fix 8: web links that open a login/sign-in page (by final address, title, or a short page asking
+  for a password) get "can't read it, no note". Live check: linkedin.com/feed/ is caught; Wikipedia still works.
+- Fix 1: Examples shown drops file paths/names and broken screen text (cut-off endings, broken
+  sentences with commas, mostly-symbol noise). The AI prompt also asks for real names only.
+- Fix 2: the prompt says never add own tips; a key point that names something (capitalised name)
+  the reel never says or shows is removed (all kept if none would be left).
+- Review fix: the login check uses the address only after a redirect (docs pages like /docs/auth are read).
+- Tests: 1099 passed. Chat simulator: 25/25 PASS.
+- Fix 4: /usage counts only real commands; old typo counts are hidden (state file not changed).
+
+## Next step
+- Owner: test in Telegram, update the BotFather list (high/low/normal removed), squash-merge.
+
+## Decisions
+- Fixes 5 and 6 first (they touch the most code).
+- Old note files are not rewritten. A line only loses its old 🔥 when the bot rewrites it (e.g. /due).
+- Lookup "Try it" now adds the action to Pick 3 (if there is room) instead of making it high.
+
 # Progress - Examples shown line
 Branch: feature/examples-shown (from main, after #98). Status: done, PR open, not merged.
 

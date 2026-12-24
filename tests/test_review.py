@@ -59,7 +59,7 @@ def test_review_keep_drop_and_round_end(monkeypatch):
     asyncio.run(bot.review(upd, ctx))
     text, kb = msg.replies[-1]
     assert text.startswith("🗂 Review 1/2: Note a") and "60 days ago" in text and "About a." in text
-    assert "• 🔥 Old one" in text
+    assert "• Old one" in text and "🔥" not in text
     assert [b_.callback_data for b_ in kb.inline_keyboard[0]] == ["review:keep:0", "review:drop:0",
                                                                   "review:stop:0"]
     press("review:keep:0", ctx, msg)
@@ -71,7 +71,8 @@ def test_review_keep_drop_and_round_end(monkeypatch):
     assert msg.replies[-1][0].startswith("🏁 Round done")
     assert [x["action"] for x in processor.open_actions()] == ["Old one"]     # kept one stays
     assert processor.undo_cleanup() == 2                                     # drop can be undone
-    assert processor.load_state()["reviewed"].keys() == {a, b}
+    assert processor.load_state()["reviewed"].keys() == {a}                 # b is not hidden any more
+    assert processor.review_queue() == [b]                                    # it comes back in /review
     press("review:keep:5", ctx, msg)
     assert msg.replies[-1][0] == "This review is old. Send /review again."
 

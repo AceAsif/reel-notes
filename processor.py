@@ -182,11 +182,13 @@ Return ONLY a JSON object with these keys:
   same order, one point per step (up to 15). Do not merge steps and do not drop any.
   Bad: "Ask about favorite memories". Good: "Ask: 'What is your favourite memory?'"
   When category is "communication", these are the techniques: what to do and why it works.
-  Only what the speaker SAYS (or the caption explains). Text that is only shown on screen and
-  never talked about goes in "examples_shown", not here.
+  Only what the speaker SAYS (or the caption explains). Never add your own tips or extra
+  details (a tool, a model, a setting) that the video does not say. Text that is only shown on
+  screen and never talked about goes in "examples_shown", not here.
 - "examples_shown": list of up to 8 short items (a few words each) that appear ONLY in the
   on-screen text and the speaker never talks about, e.g. sample prompts or tool names flashed
-  on screen. Use [] if none.
+  on screen. Only real names or clear examples: never a file path or file name, and never
+  broken or half-read on-screen text. Use [] if none.
 - "phrases": ONLY when category is "communication" (use [] otherwise): 1-8 sentences I can
   say, copied WORD FOR WORD from the transcript or on-screen text (do not reword them).
 - "resources": list of objects {"name": "...", "link": "..."}. List only named software, apps,
@@ -196,16 +198,13 @@ Return ONLY a JSON object with these keys:
   Use "" for link otherwise (never "N/A").
   A video the reel tells me to watch (a YouTube video, talk or podcast episode) is a resource
   too: "name" = its exact title, "creator" = the channel or person who made it ("" if not said).
-- "action_items": list of 1-2 objects {"text": "...", "priority": "high" | "normal" | "low",
-  "type": "ai" | "habit" | "lookup"}.
+- "action_items": list of 1-2 objects {"text": "...", "type": "ai" | "habit" | "lookup"}.
   Fewer is better: I have little time, so give only the one or two actions that are really
   worth doing (the best first). Give at least one: a real step, like trying the main tool.
   "Comment X to get the link", "DM me", "follow" or "link in bio" are NOT actions.
   "text" is a short, concrete thing I should do, starting with a verb,
   e.g. "Find the Strix GitHub repo and read its README". Only actions supported by the video.
   When the video names several tools, pick the one or two most useful ones.
-  Priority: "high" = specific, quick (under ~30 min) and clearly useful;
-  "low" = optional, vague, or just following/contacting the creator; otherwise "normal".
   Type: "ai" = an AI tool (Claude, ChatGPT...) can do it or help with it, e.g. "Ask Claude to
   rewrite my CV"; "habit" = something I practise myself, e.g. "Every morning, write 3 goals";
   "lookup" = open a site, read a page, install or set up a tool.
@@ -285,10 +284,10 @@ def ask_ollama_json(prompt: str, schema: dict | None = None, tries: int = 2,
     return {}
 
 
-# ---- Priorities and claim check -------------------------------------------
+# ---- Action kinds and claim check -------------------------------------------
 
-PRIORITY_ICON = {"high": "🔥 ", "normal": "", "low": "🔽 "}
-PRIORITY_ORDER = {"high": 0, "normal": 1, "low": 2}
+# Priority was removed (Pick 3 replaced it). Old notes still have these marks: they are skipped.
+OLD_PRIORITY_ICONS = ("🔥 ", "🔽 ")
 
 # What kind of action it is. 🤖 = an AI can do (or help with) it, 🧠 = a habit or
 # mindset thing for me, 🔗 = look something up, open a site, install or set up.
@@ -327,43 +326,34 @@ def kind_icon(kind: str) -> str:
 
 
 def clean_actions(items) -> list[dict]:
-    """Accept what the AI returns (objects or plain strings) → [{text, priority}]."""
+    """Accept what the AI returns (objects or plain strings) → [{text, kind}]."""
     result = []
     for item in items or []:
         if isinstance(item, dict):
             text = str(item.get("text") or item.get("action") or "").strip()
-            priority = str(item.get("priority", "normal")).lower().strip()
             kind = str(item.get("type") or item.get("kind") or "").lower().strip()
         else:
-            text, priority, kind = str(item).strip(), "normal", ""
+            text, kind = str(item).strip(), ""
         if not text:
             continue
-        if priority not in PRIORITY_ICON:
-            priority = "normal"
-        # Small models often skip priorities: actions that only send you to the
-        # creator (bio, DM, comment, follow, channel) are always low.
-        if LOW_PRIORITY_RE.search(text):
-            priority = "low"
         if kind not in KIND_ICON:                 # the model skipped or misspelled it
             kind = guess_kind(text)
-        result.append({"text": text, "priority": priority, "kind": kind})
+        result.append({"text": text, "kind": kind})
     return result
 
 
 MAX_ACTIONS = 1          # one main action per reel: a short list gets done, a long one doesn't
-PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
 
 
 def split_actions(actions: list[dict], keep: int = MAX_ACTIONS) -> tuple[list[dict], list[dict], list[str]]:
     """(the action(s) to keep, other ideas, creator offers).
 
     Creator offers ("comment X", "link in bio") are not actions: they go to the
-    "From the creator" section. Of the real actions the best one is kept (highest
-    priority, then first); the rest become plain "other ideas" in the note."""
+    "From the creator" section. Of the real actions the first one is kept (the AI puts
+    the best first); the rest become plain "other ideas" in the note."""
     offers = [a["text"] for a in actions if LOW_PRIORITY_RE.search(a["text"])]
     real = [a for a in actions if not LOW_PRIORITY_RE.search(a["text"])]
-    ranked = sorted(real, key=lambda a: PRIORITY_RANK[a["priority"]])      # stable
-    return ranked[:keep], ranked[keep:], offers
+    return real[:keep], real[keep:], offers
 
 
 # Actions/points that only send you to the creator: "comment 'MEMORY' to get the link",
@@ -429,17 +419,16 @@ def strip_status(text: str) -> str:
 
 
 def action_line(action: dict) -> str:
-    """'- [ ] [open] 🔥 Do the thing' — the icon after the status stores the priority."""
-    return (f"- [ ] [open] {PRIORITY_ICON[action['priority']]}"
-            f"{kind_icon(action.get('kind', ''))}{action['text']}")
+    """'- [ ] [open] 🤖 Do the thing' — the icon after the status stores the kind."""
+    return f"- [ ] [open] {kind_icon(action.get('kind', ''))}{action['text']}"
 
 
-def split_priority(text: str) -> tuple[str, str]:
-    """'🔥 Do the thing' -> ('high', 'Do the thing')."""
-    for level, icon in PRIORITY_ICON.items():
-        if icon and text.startswith(icon):
-            return level, text[len(icon):]
-    return "normal", text
+def strip_priority(text: str) -> str:
+    """'🔥 Do the thing' (an old note) -> 'Do the thing'."""
+    for icon in OLD_PRIORITY_ICONS:
+        if text.startswith(icon):
+            return text[len(icon):]
+    return text
 
 
 def creator_offers(texts: list[str]) -> list[str]:
@@ -472,6 +461,50 @@ def other_ideas_lines(data: dict) -> list[str]:
 
 
 MAX_EXAMPLES = 8
+# A file path or file name: C:\x, ~/x, /x, a/b/c, notes.md
+PATH_SCRAP_RE = re.compile(r"^[A-Za-z]:[\\/]|^~?/|\\|\S+/\S+/|\.(?:py|js|ts|tsx|jsx|md|json|txt|csv|xlsx?|"
+                           r"docx?|pdf|png|jpe?g|gif|sh|ya?ml|html?|css|toml|env|log)\b", re.I)
+DANGLING_WORDS = {"a", "an", "the", "and", "or", "but", "of", "for", "to", "in", "on", "at", "by",
+                  "with", "from", "is", "are", "no", "not", "your", "my", "if", "so"}
+
+
+def junk_example(item: str) -> bool:
+    """A file path, or broken on-screen text: 'NO NEED FOR' (cut off), 'A $20, do bor
+    computer' (a broken sentence), '|| ~ ==' (noise). Real names and examples pass."""
+    text = item.strip()
+    words = re.findall(r"[A-Za-z']+", text)
+    if not words or PATH_SCRAP_RE.search(text):
+        return True
+    if words[-1].lower() in DANGLING_WORDS:              # stops in the middle of a sentence
+        return True
+    if "," in text and sum(w.islower() for w in words) >= 2:   # a piece of a sentence, not a name
+        return True
+    return sum(c.isalnum() or c.isspace() for c in text) / len(text) < 0.8   # mostly symbols
+
+
+NAME_RE = re.compile(r"\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)*\b")      # Opus, ChatGPT, Notion
+
+
+def point_names(point: str) -> list[str]:
+    """Capitalised names inside a key point (not a sentence's first word, not quoted words)."""
+    bare = re.sub(r"(?<!\w)[\"“‘'][^\"”’]*?[\"”’'](?!\w)", " ", point)   # 'quoted words' are the speaker's own
+    names = []
+    for part in re.split(r"[.:;!?]\s+|\n", bare):
+        part = part.strip()
+        names += [m.group() for m in NAME_RE.finditer(part) if m.start() and len(m.group()) >= 3]
+    return names
+
+
+def drop_invented_points(data: dict, source: str) -> None:
+    """A key point that names something (a tool, a model) the reel never says or shows was
+    made up by the AI ('use a subagent with Opus to save tokens'): remove it. When every key
+    point would go, keep them: a note with no points is worse. Changes `data`."""
+    have = squash(fix_names(source))
+    kept = [k for k in data["key_points"] if all(squash(n) in have for n in point_names(k))]
+    if len(kept) < len(data["key_points"]):
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] key points: {len(data['key_points']) - len(kept)} "
+              "named something the reel never says" + ("" if kept else " (all kept: none left)"), flush=True)
+    data["key_points"] = kept or data["key_points"]
 
 
 def split_examples(data: dict, transcript: str) -> None:
@@ -487,7 +520,7 @@ def split_examples(data: dict, transcript: str) -> None:
 
     examples = []
     for e in text_list(data.get("examples_shown")):
-        if not said(e) and squash(e) and squash(e) not in (squash(x) for x in examples):
+        if not said(e) and not junk_example(e) and squash(e) and squash(e) not in (squash(x) for x in examples):
             examples.append(e)
     data["examples_shown"] = examples[:MAX_EXAMPLES]
     shown = idea_words(" ".join(data["examples_shown"]))
@@ -595,7 +628,7 @@ NOTE_SCHEMA = _obj({
     "resources": {"type": "array", "items": _obj({"name": _STR, "link": _STR, "creator": _STR},
                                                  ["name", "link"])},
     "action_items": {"type": "array", "items": _obj({
-        "text": _STR, "priority": {"type": "string", "enum": ["high", "normal", "low"]},
+        "text": _STR,
         "type": {"type": "string", "enum": list(KIND_ICON)}})},
     "claims": {"type": "array", "items": _obj({"claim": _STR, "why": _STR})},
     "quote": _STR, "lesson": _STR, "habit": _STR,
@@ -641,7 +674,7 @@ def similar_idea(a: str, b: str, min_shared: int = 3, ratio: float = 0.6) -> boo
 def merge_habit_and_actions(data: dict) -> None:
     """A motivation reel gives a "habit" AND an action that are often the same thing. That
     would be two entries in /todo for one idea. Keep ONE: the habit (it has the detail,
-    like "Every morning"), with the priority of the action it replaces. Changes `data`."""
+    like "Every morning"), marked 🧠 so /todo shows its type. Changes `data`."""
     habit = data.get("habit") or ""
     if not habit:
         return
@@ -650,15 +683,13 @@ def merge_habit_and_actions(data: dict) -> None:
         (merged if similar_idea(habit, action["text"]) else kept).append(action)
     if merged:
         data["action_items"] = kept
-        data["habit_priority"] = min((a["priority"] for a in merged), key=PRIORITY_RANK.get)
+        data["habit_merged"] = True
     data["other_ideas"] = [i for i in data.get("other_ideas", []) if not similar_idea(habit, i)]
 
 
 def habit_prefix(data: dict) -> str:
-    """'🔥 🧠 ' when the habit replaced an action (so /todo shows its priority and type), else ''."""
-    if "habit_priority" not in data:
-        return ""
-    return PRIORITY_ICON[data["habit_priority"]] + kind_icon("habit")
+    """'🧠 ' when the habit replaced an action (so /todo shows its type), else ''."""
+    return kind_icon("habit") if data.get("habit_merged") else ""
 
 
 def drop_repeats(lines: list[str]) -> list[str]:
@@ -692,6 +723,7 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
     data["claims"] = clean_claims(data.get("claims", []))
     data["phrases"] = text_list(data.get("phrases")) if kind == "communication" else []
     split_examples(data, transcript)
+    drop_invented_points(data, transcript + "\n" + screen)     # screen includes the caption
     if kind == "communication":
         for a in data["action_items"]:
             if not a["text"].lower().startswith("practi"):
@@ -724,15 +756,10 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
 
 
 def one_new_action(data: dict) -> None:
-    """Stop the pile growing: a new reel adds at most ONE to-do, at normal priority (the reply
-    has a "Make it high" button). A habit is that one to-do. Other actions go to Other ideas
-    (not on the to-do list). Changes `data`."""
+    """Stop the pile growing: a new reel adds at most ONE to-do. A habit is that one to-do.
+    Other actions go to Other ideas (not on the to-do list). Changes `data`."""
     actions = data.get("action_items", [])
     keep = [] if data.get("habit") else actions[:1]
-    for a in keep:
-        a["priority"] = "normal"
-    if "habit_priority" in data:
-        data["habit_priority"] = "normal"
     data["action_items"] = keep
     data["other_ideas"] = drop_repeats([a["text"] for a in actions if a not in keep]
                                        + data.get("other_ideas", []))
@@ -742,7 +769,7 @@ ACTION_RETRY_PROMPT = """A note about a short video has no action yet. Give one 
 things I can do, based on the summary and the main resource. Start each with a verb, e.g.
 "Install the Hallmark skill and try it on one page". Never "comment X to get the link", "DM me",
 "follow" or "link in bio": those are not actions.
-Return ONLY JSON: {"action_items": [{"text": "...", "priority": "normal", "type": "ai" | "habit" | "lookup"}]}
+Return ONLY JSON: {"action_items": [{"text": "...", "type": "ai" | "habit" | "lookup"}]}
 
 TITLE: <<TITLE>>
 SUMMARY: <<SUMMARY>>
@@ -769,7 +796,7 @@ def ensure_action(data: dict) -> None:
         return
     text = ("Review this note" if not main else
             f"Try {main['name']}: {main['link']}" if main.get("link") else f"Try {main['name']}")
-    data["action_items"] = clean_actions([{"text": text, "priority": "normal", "type": "lookup"}])
+    data["action_items"] = clean_actions([{"text": text, "type": "lookup"}])
     data["default_action"] = True
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] warning: no action found for "
           f"\"{data.get('title', '')}\", added a default: {text}", flush=True)
@@ -1188,6 +1215,22 @@ def youtube_search(query: str) -> list[dict]:
     return [e for e in info.get("entries") or [] if e]
 
 
+YOUTUBE_CACHE_SECONDS = 3600      # the same search within an hour is answered from memory
+_youtube_cache: dict[str, tuple[float, list]] = {}
+
+
+def cached_youtube_search(query: str) -> list[dict]:
+    """youtube_search, but each query goes out once an hour: a redo, /relink or a note read
+    again while links were looked up must not search the same line again and again."""
+    key = " ".join(query.lower().split())
+    hit = _youtube_cache.get(key)
+    if hit and time.monotonic() - hit[0] < YOUTUBE_CACHE_SECONDS:
+        return hit[1]
+    results = youtube_search(query)              # a failed search raises: it is not remembered
+    _youtube_cache[key] = (time.monotonic(), results)
+    return results
+
+
 YOUTUBE_OVERLAP = 0.5        # title likeness enough when the on-screen length matches too
 YOUTUBE_SURE = 0.95          # near-exact title: on the right channel, a wrong length only marks it unverified
 # words a card title can add to a Resources name and still be the same video
@@ -1273,7 +1316,7 @@ def youtube_match(title: str, creator: str = "", channel: str = "", duration: in
     Several pass: verified first, then same length, then the on-screen channel, then the closest title."""
     stamp = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] youtube:"
     try:
-        results = youtube_search(f"{creator or channel} {title}".strip())
+        results = cached_youtube_search(f"{creator or channel} {title}".strip())
     except Exception as exc:                     # timeout, offline, yt-dlp error
         print(f"{stamp} search skipped: {exc!r}"[:300], flush=True)
         return None
@@ -2078,6 +2121,29 @@ def page_text(html: str) -> tuple[str, str]:
     return " ".join(parser.title.split()), "\n".join(line for line in lines if line)
 
 
+# A login or sign-in page (LinkedIn /feed/ sends you to /uas/login): there is nothing to read
+LOGIN_PATH_RE = re.compile(r"/(?:[\w-]+/)*(?:log-?in|sign-?in|sign_in|sign-?up|authwall|auth|"
+                           r"checkpoint|accounts/login|session/new)(?:[/?#.]|$)", re.I)
+LOGIN_WORDS_RE = re.compile(r"\b(?:log ?in|sign ?in|sign ?up)\b", re.I)
+LOGIN_TEXT_MAX = 3000      # a real article about logging in is longer than a login form
+
+
+def is_login_page(url: str, title: str, text: str, asked: str = "") -> bool:
+    """True for a login, sign-in or sign-up page: the site sent you (`asked` -> `url`) to a login
+    address, or its title or a short page asks you to sign in. A docs page you linked yourself
+    (/docs/auth) is not one."""
+    if asked and url != asked and LOGIN_PATH_RE.search(urlsplit(url).path):
+        return True
+    if len(text) >= LOGIN_TEXT_MAX:
+        return False
+    return bool(LOGIN_WORDS_RE.search(title)) or (
+        bool(re.search(r"\bpassword\b", text, re.I)) and bool(LOGIN_WORDS_RE.search(text)))
+
+
+LOGIN_PAGE_TEXT = ("❌ That link opens a login or sign-in page, so I can't read it. "
+                   "I made no note. Send the link of the post or article itself.")
+
+
 def fetch_article(url: str) -> tuple[str, str]:
     """Download one web page (one request, no login) → (title, text). Raises VideoNotSaved
     with a short reason when the page can't be read."""
@@ -2092,6 +2158,8 @@ def fetch_article(url: str) -> tuple[str, str]:
     if "html" not in resp.headers.get("Content-Type", "html").lower():
         raise VideoNotSaved("❌ That link is not a web page (it may be a file), so I made no note.")
     title, text = page_text(resp.text)
+    if is_login_page(str(getattr(resp, "url", "") or url), title, text, url):   # resp.url: after redirects
+        raise VideoNotSaved(LOGIN_PAGE_TEXT)
     if len(text) < ARTICLE_MIN:
         raise VideoNotSaved("❌ That page has almost no text I can read (it may need a login or "
                             "show its text with JavaScript), so I made no note.")
@@ -2406,8 +2474,8 @@ def fenced(text: str) -> list[str]:
 
 def open_actions() -> list[dict]:
     """Every unticked '- [ ]' action across all notes, numbered in this order:
-    🔥 high first, then normal, then 🔽 low; oldest note first within each.
-    /todo, /done, /skip and /high all use this same order, so numbers match.
+    your ⭐ picks for the week first, then oldest note first.
+    /todo, /done, /skip and /due all use this same order, so numbers match.
     """
     results = []
     if not NOTES_DIR.exists():
@@ -2426,20 +2494,17 @@ def open_actions() -> list[dict]:
                 section = line[3:].strip()
             # Only real action items count, not "- [ ]" text inside a transcript/caption
             elif section in ("Action items", "Habit to try") and line.startswith("- [ ] "):
-                priority, text = split_priority(strip_status(line[6:].strip()))
+                text = strip_priority(strip_status(line[6:].strip()))
                 stored_kind, text = split_kind(text)
                 text, due = split_due(text)
                 repeat = seen[text] = seen.get(text, 0) + 1
                 results.append({"path": note, "line": i, "title": title, "section": section,
-                                "action": text, "priority": priority, "due": due,
+                                "action": text, "due": due,
                                 "kind": stored_kind or guess_kind(text, category),
                                 "kind_saved": bool(stored_kind),
                                 "id": action_key(note, text, repeat)})
-    today = date.today()
-    # Due soon (overdue, today, next 2 days) first, soonest first; then by priority.
-    # sort() is stable, so notes keep their order inside each group.
-    results.sort(key=lambda a: (0, a["due"]) if is_due_soon(a, today)
-                 else (1, date.max, PRIORITY_ORDER[a["priority"]]))
+    picks = set(week_picks())
+    results.sort(key=lambda a: action_id(a) not in picks)      # stable: notes keep their order
     return results
 
 
@@ -2488,12 +2553,11 @@ def is_due_soon(action: dict, today: date | None = None) -> bool:
     return bool(due) and due <= (today or date.today()) + timedelta(days=DUE_SOON_DAYS)
 
 
-def todo_line(action: dict, priority: str | None = None, due: date | None | str = "keep") -> str:
-    """Rebuild a '- [ ]' line, keeping (or changing) the priority and due date."""
+def todo_line(action: dict, due: date | None | str = "keep") -> str:
+    """Rebuild a '- [ ]' line, keeping (or changing) the due date. An old 🔥 mark is dropped."""
     due = action.get("due") if due == "keep" else due
     saved = action["kind"] if action.get("kind_saved") else ""      # older lines stay as they are
-    line = ("- [ ] [open] " + PRIORITY_ICON[priority or action["priority"]]
-            + kind_icon(saved) + action["action"])
+    line = "- [ ] [open] " + kind_icon(saved) + action["action"]
     return line + (f" 📅 {due:%Y-%m-%d}" if due else "")
 
 
@@ -2543,18 +2607,6 @@ def dated_actions(today: date | None = None) -> tuple[list, list]:
         elif a["due"] and a["due"] <= today + timedelta(days=7):
             coming.append((n, a))
     return overdue, coming
-
-
-@_locked(_write_lock)
-def set_priority(numbers: list[int], level: str) -> list[str]:
-    """Change the priority of actions by their /todo number."""
-    actions = open_actions()
-    chosen = [actions[n - 1] for n in sorted(set(numbers)) if 1 <= n <= len(actions)]
-    for a in chosen:
-        lines = a["path"].read_text(encoding="utf-8").splitlines()
-        lines[a["line"]] = todo_line(a, priority=level)
-        write_text_atomic(a["path"], "\n".join(lines) + "\n")
-    return [a["action"] for a in chosen]
 
 
 def tags_line(tags: list[str]) -> str:
@@ -3404,8 +3456,28 @@ def done_line_text(line: str) -> str | None:
     if not line.startswith("- [x] "):
         return None
     rest = re.sub(r"\s*✅ \d{4}-\d{2}-\d{2}\s*$", "", strip_status(line[6:]))
-    rest = split_kind(split_priority(rest)[1])[1]
+    rest = split_kind(strip_priority(rest))[1]
     return split_due(rest)[0].strip()
+
+
+DONE_STAMP_RE = re.compile(r"\s*✅ \d{4}-\d{2}-\d{2}\s*$")
+
+
+@_locked(_write_lock)
+def undo_done(name: str, text: str) -> bool:
+    """A mistaken Done: put the action back to open ('- [ ] [open] ...', no ✅ date).
+    The last ticked line with this text in the note is used. False when it is not there."""
+    path = find_note_file(name)
+    if path is None:
+        return False
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if done_line_text(lines[i]) == text:
+            lines[i] = set_status("- [ ] " + DONE_STAMP_RE.sub("", lines[i])[6:])
+            write_text_atomic(path, "\n".join(lines) + "\n")
+            after_notes_change()
+            return True
+    return False
 
 
 def find_note_file(name: str) -> Path | None:
@@ -3667,23 +3739,47 @@ def delete_note(path: Path) -> Path:
     guard_write(target)
     os.replace(path, target)
     state = load_state()
-    state["last_deleted"] = {"from": str(path), "to": str(target)}
+    state["deleted"] = (_deleted_list(state) + [{"from": str(path), "to": str(target)}])[-UNDELETE_KEEP:]
+    state.pop("last_deleted", None)
     save_state(state)
     after_notes_change()
     return target
 
 
+UNDELETE_KEEP = 10        # how many deletes /undelete remembers
+
+
+def _deleted_list(state: dict) -> list[dict]:
+    """The remembered deletes, oldest first (an older bot kept only 'last_deleted')."""
+    return list(state.get("deleted", [])) + ([state["last_deleted"]] if state.get("last_deleted") else [])
+
+
+def deleted_notes() -> list[dict]:
+    """Deleted notes that can still be put back, newest first: {'key', 'title', 'from', 'to'}."""
+    found = []
+    for item in reversed(_deleted_list(load_state())):
+        to = Path(item["to"])
+        if to.is_file():
+            first = to.read_text(encoding="utf-8").split("\n", 1)[0]
+            found.append(dict(item, key=short_key(item["to"]),
+                              title=first.lstrip("# ").strip() if first.startswith("# ") else to.stem))
+    return found
+
+
 @_locked(_write_lock)
-def undelete_note() -> Path | None:
-    """Put the last deleted note back. None if there is nothing to put back."""
-    state = load_state()
-    last = state.pop("last_deleted", None)
-    if not last or not Path(last["to"]).is_file():
+def undelete_note(key: str | None = None) -> Path | None:
+    """Put a deleted note back: the one with this key (from deleted_notes), or the newest.
+    None if there is nothing to put back."""
+    item = next((d for d in deleted_notes() if key in (None, d["key"])), None)
+    if item is None:
         return None
-    old = Path(last["from"])
+    old = Path(item["from"])
     back = _free_name(old.parent, old.name)
     guard_write(back)
-    os.replace(last["to"], back)
+    os.replace(item["to"], back)
+    state = load_state()
+    state["deleted"] = [d for d in _deleted_list(state) if d["to"] != item["to"]]
+    state.pop("last_deleted", None)
     save_state(state)
     after_notes_change()
     return back
@@ -3794,7 +3890,6 @@ def stats_between(start: date, end: date) -> dict:
                         stats["skipped"] += 1
     actions = open_actions()
     stats["open"] = len(actions)
-    stats["open_high"] = sum(a["priority"] == "high" for a in actions)
     stats["top_tags"] = sorted(stats["tags"].items(), key=lambda kv: (-kv[1], kv[0]))[:5]
     return stats
 
@@ -3857,8 +3952,7 @@ def cleanup_plan() -> dict:
     """What /cleanup would skip. Nothing is changed here.
 
     * junk: "comment X / DM me / link in bio" actions (they are not real actions);
-    * extras: in a note with several actions, all but the best one (highest priority,
-      then first). Actions with a due date are always kept;
+    * extras: in a note with several actions, all but the first one. Actions with a due date are always kept;
     * dups: a "Habit to try" and an action in the same note that are the same idea. One of
       the two is skipped: the habit, unless only the habit has a due date.
       Other "Habit to try" lines are always kept.
@@ -3872,7 +3966,7 @@ def cleanup_plan() -> dict:
             by_note.setdefault(a["path"], []).append(a)
     extras = []
     for items in by_note.values():
-        best = min(items, key=lambda a: (PRIORITY_RANK[a["priority"]], a["line"]))
+        best = min(items, key=lambda a: a["line"])
         extras += [a for a in items if a is not best and not a["due"]]
     gone = junk_ids | {action_id(a) for a in extras}
     kept = [a for a in actions if a["section"] == "Action items" and action_id(a) not in gone]
@@ -3907,7 +4001,7 @@ HABIT_CHOICES = 6
 
 
 def habit_choices() -> list[dict]:
-    """The open 🧠 habit actions to pick from, highest priority first."""
+    """The open 🧠 habit actions to pick from, in /todo order."""
     return [a for a in open_actions() if a["kind"] == "habit"][:HABIT_CHOICES]
 
 
@@ -3964,9 +4058,11 @@ def count_usage(name: str) -> None:
 
 def usage_text(commands=()) -> str:
     """The counts for /usage, most used first. Then the `commands` never used: candidates
-    to hide from the help text and the BotFather list."""
+    to hide from the help text and the BotFather list. With `commands`, an old count of a
+    typo or a made-up command is not shown."""
     state = load_state()
-    usage = state.get("usage", {})
+    usage = {k: n for k, n in state.get("usage", {}).items()
+             if not commands or k.startswith("(") or k in commands}
     if not usage:
         return "No counts yet. I start counting from now."
     lines = [f"📊 What you used since {state.get('usage_since', '?')}:"]
@@ -4051,19 +4147,43 @@ PAGE:
 <<PAGE>>
 """
 LOOKUP_SCHEMA = _obj({"lines": {"type": "array", "items": _STR}})
-REPO_PAGE_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
+# github.com/owner/repo, also with /tree/<branch>/<folder>, /blob/<branch>/<file>, ?tab=... or #...
+GITHUB_PAGE_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?"
+                            r"(?:/(tree|blob)/([^/?#]+)(/[^?#]*)?)?/?(?:[?#].*)?$", re.I)
+# Video and social pages have no text to read: no lookup, and no error either
+NO_LOOKUP_RE = re.compile(r"^https?://(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch|"
+                          r"instagram\.com|tiktok\.com)/", re.I)
+
+
+def github_text(url: str) -> tuple[str, str] | None:
+    """(title, text) of a github.com link, read from the raw file or the README, never from
+    the web page: GitHub answers 429 to page reads, and folder and file pages have little
+    text. None when it is not a GitHub link."""
+    m = GITHUB_PAGE_RE.match(url.rstrip(".,;)"))
+    if not m:
+        return None
+    owner, repo, kind, branch, path = m.groups()
+    path = (path or "").strip("/")
+    raw = f"https://raw.githubusercontent.com/{owner}/{repo}/"
+    tries = ([raw + f"{branch}/{path}"] if kind == "blob" else
+             [raw + f"{branch}/{path}/README.md"] if kind == "tree" and path else [])
+    tries += [raw + "HEAD/README.md", f"https://api.github.com/repos/{owner}/{repo}/readme"]
+    for link in tries:                             # the API finds readme.md, README.rst...
+        try:
+            r = requests.get(link, timeout=20, headers={"Accept": "application/vnd.github.raw",
+                                                        "User-Agent": "reel-notes-bot"})
+        except requests.RequestException:
+            continue
+        if r.status_code == 200 and len(r.text) >= ARTICLE_MIN:
+            return "/".join(x for x in (owner, repo, path) if x), r.text[:ARTICLE_MAX]
+    raise LookupFailed(f"❌ I could not read that GitHub page. Open it yourself: {url}")
 
 
 def lookup_page(url: str) -> tuple[str, str]:
-    """(title, text) of the page. A GitHub repo: its README (the useful part of the page)."""
-    m = REPO_PAGE_RE.match(url)
-    if m:
-        try:
-            r = requests.get(f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/HEAD/README.md", timeout=20)
-            if r.status_code == 200 and len(r.text) >= ARTICLE_MIN:
-                return f"{m[1]}/{m[2]}", r.text[:ARTICLE_MAX]
-        except requests.RequestException:
-            pass                                   # try the normal page below
+    """(title, text) of the page. A GitHub link: its README or file (the useful part)."""
+    found = github_text(url)
+    if found:
+        return found
     try:
         return fetch_article(url)
     except VideoNotSaved as exc:
@@ -4074,7 +4194,7 @@ def lookup_summary(action: dict) -> dict | None:
     """{'link', 'title', 'lines'} for a 🔗 lookup action with a real page link (not the reel).
     None when there is no page to read. Raises LookupFailed with a reason."""
     details = action_details(action)
-    if not details["link"] or details["is_reel"]:
+    if not details["link"] or details["is_reel"] or NO_LOOKUP_RE.match(details["link"]):
         return None
     title, text = lookup_page(details["link"])
     prompt = LOOKUP_PROMPT.replace("<<ACTION>>", action["action"]).replace("<<PAGE>>", text)
@@ -4148,7 +4268,7 @@ def undo_cleanup() -> int:
         items = json.loads(CLEANUP_UNDO_FILE.read_text(encoding="utf-8"))["items"]
     except (FileNotFoundError, ValueError, KeyError, TypeError):
         return 0
-    restored = 0
+    restored, notes = 0, set()
     for item in items:
         path = NOTES_DIR / item["path"]
         if not path.exists():
@@ -4159,9 +4279,14 @@ def undo_cleanup() -> int:
             if line.startswith(skipped_form) and STAMP_RE.fullmatch(line[len(skipped_form):]):
                 lines[i] = item["line"]
                 restored += 1
+                notes.add(item["path"])
                 write_text_atomic(path, "\n".join(lines) + "\n")
                 break
     CLEANUP_UNDO_FILE.unlink(missing_ok=True)
+    state = load_state()
+    if notes & set(state.get("reviewed", {})):     # a /review Drop undone: review that note again
+        state["reviewed"] = {n: d for n, d in state["reviewed"].items() if n not in notes}
+        save_state(state)
     if restored:
         after_notes_change()
     return restored
@@ -4180,7 +4305,7 @@ def current_numbers(shown_ids: list[str] | None, numbers: list[int]) -> list[int
 
 
 def pick_nudge(after: str | None = None, today: date | None = None) -> dict | None:
-    """Today's one action: from the highest priority level that has any,
+    """Today's one action: one without a due date,
     rotating day by day so an ignored action doesn't block the rest.
     With `after`, return the next action in the list instead ('Another one').
     While any of your 3 picks for the week is open, only those are used."""
@@ -4200,9 +4325,7 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
         return due_now[0]
     if picks:                       # you chose these 3: rotate through all of them
         return picks[today.toordinal() % len(picks)]
-    top = actions[0]["priority"]
-    bucket = [a for a in actions if a["priority"] == top and not a["due"]] or \
-        [a for a in actions if a["priority"] == top]
+    bucket = [a for a in actions if not a["due"]] or actions
     day = today.toordinal()
     return bucket[day % len(bucket)]
 
@@ -4281,10 +4404,15 @@ def picked_actions() -> list[dict]:
 
 
 def pick_choices() -> list[dict]:
-    """The top open actions to pick from (highest priority first), plus any pick below them."""
+    """The top open actions to pick from (picks, then oldest first), plus any pick below them."""
     picks = set(week_picks())
     actions = open_actions()
     return actions[:PICK_CHOICES] + [a for a in actions[PICK_CHOICES:] if action_id(a) in picks]
+
+
+def add_pick(aid: str) -> bool:
+    """Pick it for the week (already picked is fine). False when Pick 3 is full."""
+    return aid in week_picks() or toggle_pick(aid) is not None
 
 
 @_locked(_write_lock)
@@ -4447,7 +4575,7 @@ def answer_question(question: str, max_notes: int = ASK_MAX_NOTES) -> tuple[str,
         return "not_found", []
     todo = open_actions()
     groups = [{"path": h["path"], "title": h["title"], "date": h["date"], "says": says[n],
-               "actions": [PRIORITY_ICON[a["priority"]] + a["action"] for a in todo
+               "actions": [a["action"] for a in todo
                            if a["path"] == h["path"]]}
               for n, h in enumerate(hits, start=1) if n in says]
     return "ok", groups
@@ -5465,7 +5593,7 @@ def saved_inputs(path: Path) -> dict | None:
 def _todo_text(line: str) -> str:
     """'- [x] 🔥 🧠 Do it 📅 2026-11-20 ✅ 2026-11-19' -> 'Do it' (any checkbox)."""
     rest = re.sub(r"\s*(?:✅|❌) \d{4}-\d{2}-\d{2}\s*$", "", strip_status(line[6:]))
-    rest = split_kind(split_priority(rest)[1])[1]
+    rest = split_kind(strip_priority(rest))[1]
     return split_due(rest)[0].strip()
 
 
