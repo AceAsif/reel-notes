@@ -1,0 +1,4 @@
+# LF in the repo and on disk, so checks give the same result on Windows and in CI.
+* text=auto eol=lf
+# Windows scripts keep CRLF.
+*.bat text eol=crlf
