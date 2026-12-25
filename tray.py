@@ -3,7 +3,7 @@
 Runs bot.py in the background, restarts it if it crashes, and shows its status
 as a coloured dot next to the clock:
   green = running, yellow = starting, red = stopped / crashed.
-Right-click the icon for: open notes, open log, restart, stop/start, quit.
+Right-click the icon for: open notes, open board, open log, restart, stop/start, quit.
 
 Start it with:  .venv\\Scripts\\pythonw.exe tray.py   (pythonw = no console window)
 """
@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import pystray
@@ -32,6 +33,7 @@ if not NOTES.is_absolute():   # the bot runs in HERE, so a relative NOTES_DIR me
     NOTES = HERE / NOTES
 OLD_LOG = HERE / "bot.old.log"   # ends in .log, so .gitignore keeps it out of git
 LOG_MAX_BYTES = 5 * 2**20
+BOARD_URL = f"http://127.0.0.1:{os.getenv('BOARD_PORT', '47322')}"   # same setting as board.py
 PYTHON = HERE / ".venv" / "Scripts" / "python.exe"
 if not PYTHON.exists():
     PYTHON = Path(sys.executable)
@@ -153,6 +155,9 @@ class BotRunner:
             return
         os.startfile(NOTES)
 
+    def open_board(self, *_):
+        webbrowser.open(BOARD_URL)      # the bot serves it; if the bot is stopped the page won't load
+
     def open_log(self, *_):
         LOG.touch()
         os.startfile(LOG)
@@ -187,6 +192,7 @@ class BotRunner:
             pystray.MenuItem(lambda _: f"Status: {self.status_text()}", None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open notes folder", self.open_notes, default=True),
+            pystray.MenuItem("Open board", self.open_board),
             pystray.MenuItem("Open log", self.open_log),
             pystray.MenuItem("Restart bot", self.restart),
             pystray.MenuItem(lambda _: "Stop bot" if self.should_run else "Start bot", self.toggle),

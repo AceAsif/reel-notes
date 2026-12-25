@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actions board</title>
+<style>
+  :root {
+    --bg: #e9edf1; --panel: #f5f7f9; --card: #ffffff; --ink: #1b2430; --muted: #5a6573;
+    --line: #c9d1da; --pick: #2c6a8a; --pick-soft: #dceaf2; --done: #3b7a50; --drop: #9a4a3c;
+    --focus: #2c6a8a;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151a21; --panel: #1c232c; --card: #242d38; --ink: #e4e9ef; --muted: #98a3b0;
+      --line: #34404d; --pick: #7db9d6; --pick-soft: #22394a; --done: #7cc08f; --drop: #e09a8c;
+      --focus: #7db9d6; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #151a21; --panel: #1c232c; --card: #242d38; --ink: #e4e9ef; --muted: #98a3b0;
+    --line: #34404d; --pick: #7db9d6; --pick-soft: #22394a; --done: #7cc08f; --drop: #e09a8c;
+    --focus: #7db9d6; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  .display { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif; }
+  header {
+    display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: baseline;
+    padding: 20px 24px 12px;
+  }
+  h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
+  .tally { color: var(--muted); }
+  .tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  select, button { font: inherit; color: inherit; }
+  select {
+    background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+  }
+  #status {
+    margin: 0 24px; min-height: 1.6em; color: var(--muted);
+  }
+  #status.bad { color: var(--drop); }
+  main {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 16px; padding: 8px 24px 32px; align-items: start;
+  }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  h2 {
+    margin: 0 0 12px; font-size: 19px; font-weight: 600; display: flex; gap: 8px; align-items: baseline;
+  }
+  h2 .count { font-weight: 400; color: var(--muted); font-size: 16px; }
+  ol, ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  }
+  .text { margin: 0 0 4px; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+  .row button, .linkish {
+    border: 1px solid var(--line); background: transparent; border-radius: 6px;
+    padding: 3px 10px; cursor: pointer; font-size: 13px; text-decoration: none; color: var(--ink);
+  }
+  .row button:hover, .linkish:hover { background: var(--bg); }
+  .row .b-done { border-color: var(--done); color: var(--done); }
+  .row .b-drop { color: var(--drop); }
+  .row .b-pick { border-color: var(--pick); color: var(--pick); }
+  .links { margin-left: auto; display: flex; gap: 6px; }
+  button:focus-visible, select:focus-visible, a:focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 2px;
+  }
+  button:disabled { opacity: .5; cursor: wait; }
+
+  /* Pick 3: three numbered slots, the one place the page gets loud */
+  .picks { border-color: var(--pick); }
+  .slots { counter-reset: slot; }
+  .slot { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: start; }
+  .slot::before {
+    counter-increment: slot; content: counter(slot);
+    font: 600 40px/1 Bahnschrift, "DIN Alternate", system-ui, sans-serif; color: var(--pick);
+    text-align: center; padding-top: 4px;
+  }
+  .slot .card { background: var(--pick-soft); border-color: var(--pick); }
+  .slot.empty .card {
+    background: transparent; border-style: dashed; color: var(--muted); min-height: 64px;
+    display: flex; align-items: center;
+  }
+  .done .text { text-decoration: line-through; text-decoration-color: var(--done); }
+  .empty-col { color: var(--muted); margin: 4px 0; }
+  .error { margin: 24px; padding: 14px; border: 1px solid var(--drop); border-radius: 8px; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr); padding: 8px 16px 24px; }
+    header { padding: 16px 16px 8px; }
+    #status { margin: 0 16px; }
+    .picks { order: -1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="display">Actions</h1>
+  <span class="tally" id="tally"></span>
+  <div class="tools">
+    <label for="tag" class="meta">Topic</label>
+    <select id="tag"><option value="">All topics</option></select>
+    <button id="theme" type="button" class="linkish" aria-pressed="false">Dark theme</button>
+  </div>
+</header>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="err" class="error" hidden></div>
+<main>
+  <section aria-labelledby="h-open">
+    <h2 id="h-open" class="display">Open <span class="count" id="c-open"></span></h2>
+    <ol id="open"></ol>
+  </section>
+  <section class="picks" aria-labelledby="h-picks">
+    <h2 id="h-picks" class="display">Pick 3 this week <span class="count" id="c-picks"></span></h2>
+    <ol id="picks" class="slots"></ol>
+  </section>
+  <section aria-labelledby="h-done">
+    <h2 id="h-done" class="display">Done this week <span class="count" id="c-done"></span></h2>
+    <ul id="done"></ul>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let data = null;
+
+// theme: remembered per browser; storage can be blocked, so every access is guarded
+function savedTheme() { try { return localStorage.getItem("board-theme"); } catch { return null; } }
+function applyTheme(t) {
+  if (t) document.documentElement.dataset.theme = t;
+  const dark = t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  $("theme").textContent = dark ? "Light theme" : "Dark theme";
+  $("theme").setAttribute("aria-pressed", String(dark));
+}
+$("theme").onclick = () => {
+  const dark = $("theme").getAttribute("aria-pressed") === "true";
+  const t = dark ? "light" : "dark";
+  try { localStorage.setItem("board-theme", t); } catch {}
+  applyTheme(t);
+};
+applyTheme(savedTheme());
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;      // textContent only: note text is never HTML
+  return e;
+}
+function age(d) { return d == null ? "" : d === 0 ? "today" : d === 1 ? "1 day" : `${d} days`; }
+function say(msg, bad) { $("status").textContent = msg; $("status").className = bad ? "bad" : ""; }
+
+async function post(what, body, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch(`/api/${what}`, {
+      method: "POST", headers: {"Content-Type": "application/json", "X-Board": "1"},
+      body: JSON.stringify(body)});
+    const j = await r.json();
+    say(j.message, !j.ok);
+  } catch { say("The bot is not answering. Is it running? Check the tray icon.", true); }
+  if (btn) btn.disabled = false;
+  if (what !== "open-note") load();
+}
+
+function links(item) {
+  const box = el("span", "links");
+  if (item.url) {
+    const a = el("a", "linkish", "Reel");
+    a.href = item.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    box.append(a);
+  }
+  const n = el("button", null, "Note"); n.type = "button";
+  n.onclick = () => post("open-note", {file: item.file}, n);
+  box.append(n);
+  return box;
+}
+
+function actionCard(a, picked) {
+  const c = el("div", "card");
+  c.append(el("p", "text", a.action));
+  c.append(el("div", "meta", [a.title, age(a.age)].filter(Boolean).join(", ")));
+  const row = el("div", "row");
+  for (const [what, label, cls] of [["done", "Done", "b-done"], ["drop", "Drop", "b-drop"],
+                                    ["pick", picked ? "Unpick" : "Pick", "b-pick"]]) {
+    const b = el("button", cls, label); b.type = "button";
+    b.setAttribute("aria-label", `${label}: ${a.action}`);
+    b.onclick = () => post(what, {id: a.id}, b);
+    row.append(b);
+  }
+  row.append(links(a));
+  c.append(row);
+  return c;
+}
+
+function render() {
+  const tag = $("tag").value;
+  const open = data.open.filter(a => !tag || a.tags.includes(tag));
+  $("open").replaceChildren(...open.map(a => { const li = el("li"); li.append(actionCard(a, false)); return li; }));
+  if (!open.length) $("open").append(el("li", "empty-col", tag ? "No open actions with this topic." : "Nothing open. Send a reel to the bot to add more."));
+  $("c-open").textContent = tag ? `${open.length} of ${data.open.length}` : data.open.length;
+
+  const slots = [];
+  for (let i = 0; i < data.picks_max; i++) {
+    const a = data.picks[i];
+    const li = el("li", a ? "slot" : "slot empty");
+    li.append(a ? actionCard(a, true) : el("div", "card", "Free slot. Press Pick on an open action."));
+    slots.push(li);
+  }
+  $("picks").replaceChildren(...slots);
+  $("c-picks").textContent = `${data.picks.length}/${data.picks_max}`;
+
+  $("done").replaceChildren(...data.done.map(d => {
+    const li = el("li", "card done");
+    li.append(el("p", "text", d.action), el("div", "meta", `${d.title}, ${d.date}`));
+    if (d.learned) li.append(el("div", "meta", `Learned: ${d.learned}`));
+    const row = el("div", "row"); row.append(links(d)); li.append(row);
+    return li;
+  }));
+  if (!data.done.length) $("done").append(el("li", "empty-col", "Nothing finished in the last 7 days yet."));
+  $("c-done").textContent = data.done.length;
+  $("tally").textContent = `${data.open.length + data.picks.length} open, ${data.done.length} done this week`;
+}
+
+function fillTags() {
+  const counts = {};
+  for (const a of data.open) for (const t of a.tags) counts[t] = (counts[t] || 0) + 1;
+  const keep = $("tag").value;
+  const opts = Object.keys(counts).sort((x, y) => counts[y] - counts[x] || x.localeCompare(y))
+    .map(t => { const o = el("option", null, `#${t} (${counts[t]})`); o.value = t; return o; });
+  const all = el("option", null, "All topics"); all.value = "";
+  $("tag").replaceChildren(all, ...opts);
+  $("tag").value = counts[keep] ? keep : "";
+}
+$("tag").onchange = render;
+
+async function load() {
+  try {
+    const j = await (await fetch("/api/board", {cache: "no-store"})).json();
+    $("err").hidden = !j.error;
+    if (j.error) { $("err").textContent = j.error; return; }
+    data = j; fillTags(); render();
+  } catch { say("The bot is not answering. Is it running? Check the tray icon.", true); }
+}
+load();
+window.addEventListener("focus", load);   // changes made in Telegram show when you come back
+</script>
+</body>
+</html>
