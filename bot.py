@@ -31,6 +31,7 @@ from telegram.ext import (  # noqa: E402
     filters,
 )
 
+import board  # noqa: E402
 import processor  # noqa: E402
 import threads_link  # noqa: E402
 
@@ -3153,6 +3154,7 @@ def utf8_console() -> None:
 def main() -> None:
     utf8_console()
     app = build_app()
+    board.start()                        # the actions board on localhost (tray: Open board)
     print("Bot is running. Press Ctrl+C to stop.")
     app.run_polling()
 

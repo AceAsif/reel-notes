@@ -358,7 +358,7 @@ The first time, send `/start` to the bot, put your user ID in `.env` as `ALLOWED
 
 ### Run in the background with a tray icon (Windows)
 
-`tray.py` runs the bot in the background and shows a coloured **R** icon next to the clock: green = running, yellow = starting, red = stopped. Right-click it to open notes, open the log, restart, stop or quit. It restarts the bot automatically if it crashes, and output goes to `bot.log`.
+`tray.py` runs the bot in the background and shows a coloured **R** icon next to the clock: green = running, yellow = starting, red = stopped. Right-click it to open notes, open the actions board, open the log, restart, stop or quit. It restarts the bot automatically if it crashes, and output goes to `bot.log`.
 
 **Create a shortcut** (works with Windows Smart App Control, unlike `.bat`/`.vbs` launchers):
 
@@ -372,6 +372,15 @@ The first time, send `/start` to the bot, put your user ID in `.env` as `ALLOWED
 `pythonw.exe` runs Python without a console window. To stop everything, use the tray icon (**Quit**) or `stop_bot.bat`.
 
 The bot only works while it is running. Messages sent while it's off wait on Telegram for up to 24 hours and are processed when it starts again.
+
+## Actions board
+
+A web page with all your actions in three columns: **Open** (oldest first, with a topic filter), **Pick 3** (the same picks as `/week`) and **Done** (the last 7 days, like `/done week`). Each card has Done, Drop and Pick buttons, a link to the reel and a button that opens the note file.
+
+- Open it from the tray icon: **Open board**. Or go to `http://127.0.0.1:47322` while the bot runs.
+- It runs inside the bot, on this PC only. Other devices can't reach it.
+- The buttons do the same as the bot: Done = `/done`, Drop = Drop in `/triage` (`/undocleanup` puts it back), Pick = a tap in `/week`. When Pick 3 is full, nothing changes.
+- Dark or light: the button at the top right. The browser remembers your choice.
 
 ## Settings (`.env`)
 
@@ -397,6 +406,7 @@ The bot only works while it is running. Messages sent while it's off wait on Tel
 | `YTDLP_COOKIES_BROWSER` | — | Optional. A browser name, e.g. `firefox`. Used only for one retry when a video needs a login |
 | `YTDLP_COOKIES_FILE` | — | Optional. Path to a `cookies.txt`. Used only for that same retry |
 | `GITHUB_TOKEN` | — | Optional. Higher GitHub API limits for repo lookups |
+| `BOARD_PORT` | `47322` | Port of the actions board (this PC only) |
 
 ## Known limits
 
