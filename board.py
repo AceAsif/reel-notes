@@ -116,13 +116,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, b"Forbidden", "text/plain")
         what = self.path.removeprefix("/api/")
         try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)))
+            body = json.loads(self.rfile.read(min(max(0, int(self.headers.get("Content-Length") or 0)), 10_000)))
             arg = str(body.get("id") or body.get("file") or "")
         except (ValueError, AttributeError):
             return self.send_json({"ok": False, "message": "Bad request."}, 400)
         try:
             if what in ("done", "drop", "pick"):
-                ok, message = do_action(what, arg)
+                with processor._write_lock:   # Telegram can't reorder /todo between lookup and change
+                    ok, message = do_action(what, arg)
             elif what == "open-note":
                 ok, message = open_note(arg)
             else:

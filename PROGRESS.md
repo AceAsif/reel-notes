@@ -8,6 +8,7 @@ Last updated: 2026-12-25 23:30
 - Step 3: `bot.py` starts the board in `main()`. `tray.py` has a new menu item "Open board".
 - Step 4: `tests/test_board.py` (10 tests): endpoints, each button, Pick 3 full, security checks, tray item. Full suite passes.
 - Step 5: README section and `BOARD_PORT` setting.
+- Step 6: Review fixes: button changes run under the write lock (Telegram cannot reorder /todo mid-click); a bad Content-Length cannot block a thread. Chat simulator 25/25 PASS.
 
 ## In progress
 - Nothing.
