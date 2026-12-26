@@ -1747,6 +1747,7 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
     if kind != "funny" and (kind not in NEWS_KINDS or data["action_items"]):
         lines += ["## Action items", *[action_line(a) for a in data["action_items"]], "",
                   *other_ideas_lines(data)]
+    lines = mark_bad_links("\n".join(lines))[0].split("\n")   # before the transcript: the bot's links only
     lines += [
         "## Transcript",
         transcript or "(no speech)",
@@ -5806,6 +5807,114 @@ def relink_note(path: Path) -> tuple[str, int, int, int]:
             write_text_atomic(path, "\n".join(out) + "\n")
             after_notes_change()                 # INDEX.md, DONE.md and the search index
     return title, added, replaced, dropped
+
+
+# ---- link check: mark dead links in a note -------------------------------------------------
+# The local AI can make links up (a repo that does not exist). Each link the bot wrote is
+# checked once; a dead one is kept and marked. Only the link itself is sent, never note text.
+
+BAD_LINK_MARK = "⚠️ not checked"
+# these sites need a login and block checks: their links get no mark
+LOGIN_SITES = ("instagram.com", "facebook.com", "fb.com", "fb.watch", "linkedin.com", "lnkd.in",
+               "tiktok.com", "threads.net", "threads.com", "x.com", "twitter.com")
+NOTE_URL_RE = re.compile(r"(https?://[^\s<>()\[\]`\"']+)(\)?)", re.I)
+# github.com/<these>/... is a GitHub page, not a user or a repo
+GITHUB_PAGES = {"topics", "search", "features", "orgs", "marketplace", "trending", "collections",
+                "explore", "settings", "sponsors", "apps", "login", "about", "pricing", "enterprise"}
+LINK_TIMEOUT = 6
+
+
+def link_status(url: str) -> str:
+    """'ok', 'bad' (clearly dead), 'skip' (login-only site) or 'unknown' (offline, timeout,
+    rate limit, blocked). Only 'bad' gets a mark, so a network problem never marks a link."""
+    host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    if any(host == s or host.endswith("." + s) for s in LOGIN_SITES):
+        return "skip"
+    if host == "github.com":
+        parts = [s for s in urlsplit(url).path.split("/") if s]
+        if not parts or parts[0].lower() in GITHUB_PAGES:
+            return "ok"
+        if len(parts) == 1:                              # github.com/<user or org>
+            status, _ = github_request(f"/users/{parts[0]}")
+            return "ok" if status == 200 else "bad" if status == 404 else "unknown"
+        info = repo_info(parts[0], parts[1])
+        return "unknown" if info is None else "bad" if info.get("missing") else "ok"
+    headers = {"User-Agent": "Mozilla/5.0 (reel-notes link check)"}
+    try:
+        r = requests.head(url, timeout=LINK_TIMEOUT, allow_redirects=True, headers=headers)
+        if r.status_code >= 400:                         # many sites refuse HEAD: ask once with GET
+            r = requests.get(url, timeout=LINK_TIMEOUT, allow_redirects=True, headers=headers, stream=True)
+            r.close()
+    except requests.RequestException:
+        return "unknown"
+    return "ok" if r.status_code < 400 else "bad" if r.status_code in (404, 410) else "unknown"
+
+
+def mark_bad_links(text: str, seen: dict | None = None, pause: float = 0) -> tuple[str, dict]:
+    """Mark each dead link in text with BAD_LINK_MARK. `seen` (url -> status) checks a link
+    once per run; `pause` waits after each check (gentle on rate limits).
+    Returns (new text, counts {'checked', 'marked', 'skipped'})."""
+    seen = {} if seen is None else seen
+    counts = {"checked": 0, "marked": 0, "skipped": 0}
+
+    def one(m: re.Match) -> str:
+        url = m.group(1).rstrip(".,;:!?*")
+        tail = m.group(1)[len(url):] + m.group(2)         # '[name](url)': the mark goes after ')'
+        if m.string[m.end():].startswith(" " + BAD_LINK_MARK):   # marked on an earlier run
+            return m.group(0)
+        if url not in seen:
+            seen[url] = link_status(url)
+            if pause and seen[url] != "skip":
+                time.sleep(pause)
+        status = seen[url]
+        counts["skipped" if status == "skip" else "checked"] += 1
+        if status != "bad":
+            return m.group(0)
+        counts["marked"] += 1
+        return f"{url}{tail} {BAD_LINK_MARK}"
+    # '- Source:' is the reel's own link, not one the bot wrote
+    out = [line if line.startswith("- Source:") else NOTE_URL_RE.sub(one, line) for line in text.split("\n")]
+    return "\n".join(out), counts
+
+
+def note_head(text: str) -> tuple[str, str]:
+    """(the part the bot wrote, the transcript and the rest). Links in a transcript,
+    on-screen text or caption are the reel's own words, so they are not checked."""
+    at = text.find("\n## Transcript")
+    return (text, "") if at < 0 else (text[:at], text[at:])
+
+
+LINK_CHECK_PAUSE = 1.0           # seconds between checks in /checklinks
+
+
+def check_all_links() -> dict:
+    """/checklinks: mark dead links in every saved note, once. Returns the counts."""
+    total, seen, changed = {"checked": 0, "marked": 0, "skipped": 0}, {}, False
+    for _, path in _note_files():
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        head, rest = note_head(text)
+        new_head, counts = mark_bad_links(head, seen, LINK_CHECK_PAUSE)   # network: no lock held
+        for k in total:
+            total[k] += counts[k]
+        if new_head == head:
+            continue
+        with _write_lock:
+            try:
+                now = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if now != text:                               # changed meanwhile: mark the new text (cached)
+                head, rest = note_head(now)
+                new_head, _ = mark_bad_links(head, seen)
+            write_text_atomic(path, new_head + rest)
+            changed = True
+    if changed:
+        with _write_lock:
+            after_notes_change()
+    return total
 
 
 # ---- yt-dlp auto-update -----------------------------------------------------

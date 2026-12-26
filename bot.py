@@ -192,7 +192,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new  /retag\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
-        "/relink 2 (find missing links again)  /fixname cloud code -> Claude Code  "
+        "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
         "/health  /update  /weekly (the Sunday review now)  /help\n\n"
         "Or just talk to me! Ask anything about your notes, e.g. \"what did I save about Claude?\", or tell me \"I have downloaded Claude Code\" to tick it off (/newchat starts over)\n\n"
         "Every morning I'll send one action to do, and every Sunday a weekly review."
@@ -1147,6 +1147,36 @@ async def relink_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     extra = f", removed {dropped} repeated line(s)" if dropped else ""
     await update.message.reply_text(f"📝 {title}\nAdded {added} link(s), replaced {replaced} wrong link(s)"
                                     f"{extra}. /note {n} shows it.")
+
+
+_checklinks_running = False
+
+
+async def checklinks_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/checklinks marks dead links in all saved notes, then sends the counts.
+    It runs in the background, so the bot keeps answering."""
+    global _checklinks_running
+    if not is_allowed(update):
+        return
+    if _checklinks_running:
+        await update.message.reply_text("A link check is already running. I'll send the counts when it's done.")
+        return
+    _checklinks_running = True
+    await update.message.reply_text("🔗 Checking links in all notes. This can take a few minutes.")
+
+    async def run() -> None:
+        global _checklinks_running
+        try:
+            c = await asyncio.to_thread(processor.check_all_links)
+            await update.message.reply_text(
+                f"🔗 Link check done: {c['checked']} checked, {c['marked']} marked "
+                f"{processor.BAD_LINK_MARK}, {c['skipped']} skipped (login-only sites).")
+        except Exception as err:
+            print(f"checklinks failed: {err!r}")
+            await update.message.reply_text("The link check stopped with an error. See bot.log.")
+        finally:
+            _checklinks_running = False
+    context.application.create_task(run())
 
 
 async def fixname_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3090,6 +3120,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(search_button_pressed, pattern=r"^srch:(more|open:\d+)$"))
     app.add_handler(CommandHandler("delete", delete_cmd))
     app.add_handler(CommandHandler("relink", relink_cmd))
+    app.add_handler(CommandHandler("checklinks", checklinks_cmd))
     app.add_handler(CommandHandler("fixname", fixname_cmd))
     app.add_handler(CommandHandler("undelete", undelete_cmd))
     app.add_handler(CallbackQueryHandler(undelete_pressed, pattern=r"^undel:"))
