@@ -216,12 +216,15 @@ Return ONLY a JSON object with these keys:
   type "habit", e.g. "Practice saying 'Tell me more about that' in your next chat".
   When category is "funny": use [] (no actions).
   When category is "finance" or "world-news": use [] unless there is a real thing to do,
-  e.g. "Look up the VOO ETF fees" (type "lookup"). Never invent an action just to have one.
+  e.g. "Look up the fees of <the ETF named>" (type "lookup"). Never invent an action just to
+  have one.
 - ONLY when category is "finance" (use [] and "" otherwise):
   - "named": list of every stock, ETF, fund, coin and number named (prices, returns, rates),
-    e.g. "VOO (S&P 500 ETF)", "10% a year". Use [] if none.
+    including coins, price targets and returns, each with what it is, in the format
+    "XYZ (an example fund)" or "8% (yearly return claimed)". Use [] only if nothing is named.
   - "check_this": ONE short sentence: what to check before believing or acting on it
-    (money reels often hype), e.g. "Past returns are not future returns; check the fees."
+    (money reels often hype): about THIS video's claim, e.g. a missing source, a hidden fee,
+    a "guaranteed" return or a paid course behind it.
 - ONLY when category is "world-news" (use [] and "" otherwise):
   - "countries": list of the countries (or regions) involved.
   - "watch_next": ONE short sentence: what to watch for next.
@@ -642,6 +645,8 @@ NOTE_SCHEMA = _obj({
     "category": {"type": "string", "enum": list(NOTE_CATEGORIES)},
     "tags": {"type": "array", "items": _STR},
     "summary": _STR,
+    "named": {"type": "array", "items": _STR}, "check_this": _STR,     # finance
+    "countries": {"type": "array", "items": _STR}, "watch_next": _STR,  # world-news
     "key_points": {"type": "array", "items": _STR},
     "resources": {"type": "array", "items": _obj({"name": _STR, "link": _STR, "creator": _STR},
                                                  ["name", "link"])},
@@ -652,10 +657,8 @@ NOTE_SCHEMA = _obj({
     "quote": _STR, "lesson": _STR, "habit": _STR,
     "phrases": {"type": "array", "items": _STR},
     "examples_shown": {"type": "array", "items": _STR},
-    "named": {"type": "array", "items": _STR}, "check_this": _STR,
-    "countries": {"type": "array", "items": _STR}, "watch_next": _STR,
 }, required=["title", "category", "tags", "summary", "key_points", "resources",
-             "action_items", "claims"])
+             "action_items", "claims", "named", "check_this", "countries", "watch_next"])
 
 
 # ---- one idea, one to-do (a habit and an action that say the same thing) -------------------
