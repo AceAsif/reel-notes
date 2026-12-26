@@ -69,7 +69,16 @@ def format_reply(data: dict, note_path: Path) -> str:
     parts = [f"📝 {data['title']}  [Type: {data['category']}]{lang_tag}"]
     if data.get("tags"):
         parts.append("🏷 " + " ".join(f"#{t}" for t in data["tags"]))
-    parts += ["", data["summary"]]
+    label = {"finance": "💰 Main claim: ", "world-news": "📰 What happened: "}.get(data["category"], "")
+    parts += ["", label + data["summary"]]
+    if data.get("named"):
+        parts += ["", "📊 Named: " + "; ".join(data["named"])]
+    if data.get("check_this"):
+        parts += ["", f"🔎 Check this: {data['check_this']}"]
+    if data.get("countries"):
+        parts += ["", "🌍 Countries: " + ", ".join(data["countries"])]
+    if data.get("watch_next"):
+        parts += ["", f"👀 Watch next: {data['watch_next']}"]
     if data.get("quote"):
         tail = "" if data.get("quote_exact") else "  (paraphrased)"
         parts += ["", f"💬 “{data['quote']}”{tail}"]
@@ -113,10 +122,47 @@ def format_reply(data: dict, note_path: Path) -> str:
     return "\n".join(parts)[:4000]  # Telegram message limit is 4096
 
 
+TYPE_LABELS = {"tech": "💻 Tech", "finance": "💰 Finance", "world-news": "🌍 World news"}
+
+
+def type_buttons(kind: str) -> InlineKeyboardMarkup:
+    """Under each new note: change its type if the AI guessed wrong."""
+    return InlineKeyboardMarkup([[InlineKeyboardButton(f"↪ {label}", callback_data=f"ntype:{k}")
+                                  for k, label in TYPE_LABELS.items() if k != kind]])
+
+
+async def type_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A type button under a note: make the note again in that type's shape, from its saved
+    text (no download). The note is found by the 'Saved: <file>' line of the message."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    kind = query.data.split(":", 1)[1]
+    m = re.search(r"^Saved: (.+)$", query.message.text or "", re.M)
+    path = processor.find_note_file(m.group(1).strip()) if m else None
+    if kind not in TYPE_LABELS or path is None:
+        await query.edit_message_reply_markup(reply_markup=None)
+        await query.message.reply_text("I can't find that note any more. Try /redo fast.")
+        return
+    text = f"↪ Making the note again as {TYPE_LABELS[kind]} ⏳ (no download)"
+    await query.edit_message_text(text)
+    try:
+        async with video_turn(query.message, text):
+            new_path, data = await asyncio.to_thread(processor.redo_from_saved, path, kind)
+    except processor.RedoNotPossible as exc:
+        await query.edit_message_text(str(exc))
+        return
+    except Exception as exc:
+        await query.edit_message_text(f"❌ Something went wrong: {exc}\nThe old note was not changed.")
+        return
+    await send_note_reply(query.message, data, new_path)
+
+
 async def send_note_reply(status, data: dict, note_path: Path) -> None:
     """Show the finished note. If you have ticked nothing for a week, also ask about
     ONE older action ("save one, do one"). That never blocks or delays the note."""
-    await status.edit_text(format_reply(data, note_path))
+    await status.edit_text(format_reply(data, note_path), reply_markup=type_buttons(data.get("category", "")))
     reply = getattr(status, "reply_text", None)
     if reply is None or not processor.notes_ready():
         return
@@ -2729,7 +2775,8 @@ async def send_weekly_review(bot, chat_id: int, user_data: dict) -> None:
     old_lines, rows = old_actions_part(old)
     buttons = InlineKeyboardMarkup(rows) if rows else None
     health_part = await asyncio.to_thread(health_line)
-    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text()
+    roundup = await asyncio.to_thread(processor.news_roundup) if processor.notes_ready() else ""
+    review = ("📅 Weekly review\n\n" + stats_text() + done_week_text() + due_text() + roundup
               + "\n".join(["", *old_lines]) + cleanup_hint() + health_part)
     processor.write_folder_file("WEEKLY.md", "# Weekly review\n\n" + review.split("\n\n", 1)[-1])
     await bot.send_message(chat_id=chat_id, text=review[:4000], reply_markup=buttons)
@@ -3068,6 +3115,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("redo", redo))
     app.add_handler(CommandHandler("due", due))
     app.add_handler(CallbackQueryHandler(redo_button_pressed, pattern=r"^redo:"))
+    app.add_handler(CallbackQueryHandler(type_button_pressed, pattern=r"^ntype:"))
     app.add_handler(CallbackQueryHandler(save_again_pressed, pattern=r"^again:"))
     app.add_handler(CallbackQueryHandler(chat_action_pressed, pattern=r"^chatact:"))
     app.add_handler(CommandHandler("health", health))

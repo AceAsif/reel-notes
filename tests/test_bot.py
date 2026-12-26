@@ -563,7 +563,9 @@ def test_new_note_reply_shows_type_icon_other_ideas_and_no_priority_button(tmp_p
     sent = {}
     async def edit_text(t, **kw): sent.update(text=t, kw=kw)
     asyncio.run(bot.send_note_reply(types.SimpleNamespace(edit_text=edit_text), data, path))
-    assert sent["text"] == text and sent["kw"].get("reply_markup") is None
+    assert sent["text"] == text                      # the only buttons: change the type
+    assert [b.callback_data for b in sent["kw"]["reply_markup"].inline_keyboard[0]] == [
+        "ntype:finance", "ntype:world-news"]
 
 
 def test_note_without_actions_has_no_action_section_in_reply(tmp_path, monkeypatch):

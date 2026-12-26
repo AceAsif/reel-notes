@@ -151,7 +151,8 @@ def screen_text(video: Path, workdir: Path) -> str:
     return ocr_lines(sorted(frames.glob("*.png")))
 
 
-PROMPT = """You turn short social media videos (tech, motivation, communication, funny) into useful notes.
+PROMPT = """You turn short social media videos (tech, motivation, communication, finance, world news, funny)
+into useful notes.
 Below is the spoken transcript, the text that appeared on screen (from OCR, so it may have
 typos), and the post's caption written by the creator (often has links and extra details).
 A post can have several videos, marked [Video 1], [Video 2], ...: make ONE note that
@@ -168,8 +169,11 @@ Return ONLY a JSON object with these keys:
   "tech" = tools, software, apps, AI, coding, Claude skills;
   "motivation" = mindset, habits, discipline, self-improvement;
   "communication" = how to talk, write, persuade, negotiate, present or make small talk;
+  "finance" = money, investing, stocks, ETFs, crypto, the economy, personal finance;
+  "world-news" = news about countries, politics, wars, elections or world events;
   "funny" = comedy, a skit, a joke or a meme made to make people laugh;
   "other" = anything else.
+  <<CATEGORY_HINT>>
 - "tags": list of 3-6 short topic tags, lowercase, words joined with "-", no "#".
   Prefer common, reusable tags so notes group well, e.g. "python", "ai-tools",
   "github", "claude", "productivity", "communication", "career", "security".
@@ -211,6 +215,21 @@ Return ONLY a JSON object with these keys:
   When category is "communication": give 1-2 practice actions, each starting with "Practice",
   type "habit", e.g. "Practice saying 'Tell me more about that' in your next chat".
   When category is "funny": use [] (no actions).
+  When category is "finance" or "world-news": use [] unless there is a real thing to do,
+  e.g. "Look up the fees of <the ETF named>" (type "lookup"). Never invent an action just to
+  have one.
+- ONLY when category is "finance" (use [] and "" otherwise):
+  - "named": list of every stock, ETF, fund, coin and number named (prices, returns, rates),
+    including coins, price targets and returns, each with what it is, in the format
+    "XYZ (an example fund)" or "8% (yearly return claimed)". Use [] only if nothing is named.
+  - "check_this": ONE short sentence: what to check before believing or acting on it
+    (money reels often hype): about THIS video's claim, e.g. a missing source, a hidden fee,
+    a "guaranteed" return or a paid course behind it.
+- ONLY when category is "world-news" (use [] and "" otherwise):
+  - "countries": list of the countries (or regions) involved.
+  - "watch_next": ONE short sentence: what to watch for next.
+- For "finance": "summary" = the main claim in ONE sentence. For "world-news": "summary" =
+  what happened in 1-2 sentences. For both, "key_points", "resources" and "claims" = [].
 - "claims": list of objects {"claim": "...", "why": "..."} for things I should NOT take
   at face value: big numbers or results ("7 billion free tokens", "10x faster"),
   "free"/"official"/"secret"/guaranteed claims, research or statistics with no source,
@@ -576,7 +595,9 @@ def clean_tags(tags) -> list[str]:
 
 
 # The video type. Saved as "- Type:" (older notes have "- Category:", read the same way).
-NOTE_CATEGORIES = ("tech", "motivation", "communication", "funny", "other")
+NOTE_CATEGORIES = ("tech", "motivation", "communication", "finance", "world-news", "funny", "other")
+# Short news-style notes: their own shape, no default to-do, no tool lookups.
+NEWS_KINDS = ("finance", "world-news")
 
 
 def text_of(value) -> str:
@@ -624,6 +645,8 @@ NOTE_SCHEMA = _obj({
     "category": {"type": "string", "enum": list(NOTE_CATEGORIES)},
     "tags": {"type": "array", "items": _STR},
     "summary": _STR,
+    "named": {"type": "array", "items": _STR}, "check_this": _STR,     # finance
+    "countries": {"type": "array", "items": _STR}, "watch_next": _STR,  # world-news
     "key_points": {"type": "array", "items": _STR},
     "resources": {"type": "array", "items": _obj({"name": _STR, "link": _STR, "creator": _STR},
                                                  ["name", "link"])},
@@ -635,7 +658,7 @@ NOTE_SCHEMA = _obj({
     "phrases": {"type": "array", "items": _STR},
     "examples_shown": {"type": "array", "items": _STR},
 }, required=["title", "category", "tags", "summary", "key_points", "resources",
-             "action_items", "claims"])
+             "action_items", "claims", "named", "check_this", "countries", "watch_next"])
 
 
 # ---- one idea, one to-do (a habit and an action that say the same thing) -------------------
@@ -701,21 +724,26 @@ def drop_repeats(lines: list[str]) -> list[str]:
     return kept
 
 
-def summarise(transcript: str, screen: str, caption: str = "") -> dict:
-    """Ask the local Ollama model for a structured note."""
+def summarise(transcript: str, screen: str, caption: str = "", category: str = "") -> dict:
+    """Ask the local Ollama model for a structured note. `category` forces the video type
+    (the type-fix button); otherwise the AI picks it."""
     existing = [t for t, _ in all_tags()][:30]
     tag_hint = ("Tags already used in my notes (reuse them when they fit): "
                 + ", ".join(existing)) if existing else ""
     prompt = (PROMPT.replace("<<TRANSCRIPT>>", transcript or "(no speech)")
                     .replace("<<SCREEN>>", screen or "(no on-screen text)")
                     .replace("<<CAPTION>>", caption or "(no caption)")
-                    .replace("<<EXISTING_TAGS>>", tag_hint))
+                    .replace("<<EXISTING_TAGS>>", tag_hint)
+                    .replace("<<CATEGORY_HINT>>", f'This video IS "{category}": use that category.'
+                             if category else ""))
     said = transcript + "\n" + caption
     screen = screen + "\n" + caption  # links in the caption count as "shown in the post"
     data = ask_ollama_json(prompt, schema=NOTE_SCHEMA)
     if not data:
         raise RuntimeError("The AI gave no usable answer. Send the link again or try /redo.")
     clean_note_fields(data)       # wrong types can't crash the note any more
+    if category in NOTE_CATEGORIES:
+        data["category"] = category
     kind = data["category"]       # the video type
     data["action_items"], extras, data["creator_offers"] = split_actions(
         clean_actions(data.get("action_items", [])))
@@ -734,6 +762,14 @@ def summarise(transcript: str, screen: str, caption: str = "") -> dict:
         data["summary"] = " ".join(data["summary"].split())
         for key in ("action_items", "other_ideas", "claims", "creator_offers", "key_points",
                     "resources", "examples_shown"):
+            data[key] = []
+    data["named"] = text_list(data.get("named")) if kind == "finance" else []
+    data["check_this"] = text_of(data.get("check_this")) if kind == "finance" else ""
+    data["countries"] = text_list(data.get("countries")) if kind == "world-news" else []
+    data["watch_next"] = text_of(data.get("watch_next")) if kind == "world-news" else ""
+    if kind in NEWS_KINDS:        # its own short shape; no tool lookups for these
+        for key in ("other_ideas", "claims", "creator_offers", "key_points", "resources",
+                    "examples_shown"):
             data[key] = []
     data["tags"] = clean_tags([kind, *clean_tags(data.get("tags", []))])
     data["resources"] = drop_invented_links(data["resources"], transcript + "\n" + screen)
@@ -780,8 +816,9 @@ DEFAULT_ACTION_NOTICE = "⚠️ No action found, added a default"
 def ensure_action(data: dict) -> None:
     """Every new note gets a to-do. No action left (the AI gave none, or only "comment X")?
     Ask once more; still none: "Try <main resource>: <link>", or "Review this note"."""
-    if data.get("action_items") or data.get("habit") or data.get("category") == "funny":
-        return                    # a habit is the note's to-do; a funny video has none
+    if (data.get("action_items") or data.get("habit")
+            or data.get("category") in ("funny", *NEWS_KINDS)):
+        return                    # a habit is the note's to-do; funny/news notes need none
     main = next((r for r in data.get("resources", []) if isinstance(r, dict) and r.get("name")
                  and not r.get("unverified")), None)
     prompt = (ACTION_RETRY_PROMPT.replace("<<TITLE>>", data.get("title", ""))
@@ -1696,12 +1733,18 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
         lines += ["## Phrases to use", *[f"- {p}" for p in data.get("phrases", [])], "",
                   "## Techniques", *[f"- {p}" for p in data["key_points"]], "",
                   *examples_lines(data), *claims_lines(data), *creator_offer_lines(data)]
+    elif kind == "finance":
+        lines += ["## Named", *[f"- {n}" for n in data.get("named", [])], "",
+                  "## Check this", data.get("check_this") or "-", ""]
+    elif kind == "world-news":
+        lines += ["## Countries", *[f"- {c}" for c in data.get("countries", [])], "",
+                  "## Watch next", data.get("watch_next") or "-", ""]
     elif kind != "funny":          # a funny note is the summary and the transcript only
         lines += [*claims_lines(data), *creator_offer_lines(data),
                   "## Key points", *[f"- {p}" for p in data["key_points"]], "",
                   *examples_lines(data),
                   "## Resources", *[f"- {resource_line(r, kind)}" for r in data["resources"]], ""]
-    if kind != "funny":
+    if kind != "funny" and (kind not in NEWS_KINDS or data["action_items"]):
         lines += ["## Action items", *[action_line(a) for a in data["action_items"]], "",
                   *other_ideas_lines(data)]
     lines += [
@@ -2415,7 +2458,7 @@ def remember_video_key(key: str, source: str) -> None:
         _log_notes(f"could not save {VIDEO_KEYS_FILE.name}: {exc!r}")
 
 
-SHORT_NOTE_SECTIONS = ("Summary", "Key points", "Examples shown", "Phrases to use", "Techniques", "Resources",
+SHORT_NOTE_SECTIONS = ("Summary", "Named", "Check this", "Countries", "Watch next", "Key points", "Examples shown", "Phrases to use", "Techniques", "Resources",
                        "Action items")
 
 
@@ -3123,7 +3166,7 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
     return done
 
 
-SECTION_WEIGHT = {"title": 5, "Key points": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
+SECTION_WEIGHT = {"title": 5, "Key points": 3, "Named": 3, "Countries": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
                   "Key quote": 3, "Main lesson": 3, "Habit to try": 2, "Claims to check": 2,
                   "Action items": 2, "Post caption": 1, "Transcript": 1, "On-screen text": 1}
 
@@ -3177,7 +3220,7 @@ def search_notes(query: str, limit: int = 15, match_all: bool = True) -> list[di
 
 SEARCH_INDEX_FILE = Path(os.getenv("SEARCH_INDEX_FILE", "search_index.json"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
-EMBED_SECTIONS = ("Summary", "Key points", "Phrases to use", "Techniques", "Resources")
+EMBED_SECTIONS = ("Summary", "Named", "Countries", "Key points", "Phrases to use", "Techniques", "Resources")
 MEANING_WEIGHT = 0.7                     # the rest (0.3) is the exact-word score
 # A note with no exact or near-exact title match needs at least this raw meaning score (cosine 0-1).
 # 0.6 from real notes: unrelated queries top out near 0.55, real matches start near 0.62.
@@ -3848,6 +3891,28 @@ def backfill_notes(apply: bool = False, limit: int | None = None) -> list[tuple[
                     write_text_atomic(path, new)
         after_notes_change()
     return changes
+
+
+def news_roundup(today: date | None = None, days: int = 7) -> str:
+    """The weekly review's short roundup of the week's finance and world-news notes
+    ('' when there are none): one line each, the main claim or what happened."""
+    since = (today or date.today()) - timedelta(days=days - 1)
+    found = {"finance": [], "world-news": []}
+    for path in note_paths(NOTES_DIR) if NOTES_DIR.is_dir() else []:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+            s = note_sections(path)
+        except FileNotFoundError:                # moved or deleted since the list
+            continue
+        saved = _note_date(path, lines)
+        if s.get("category") in found and saved and saved.date() >= since:
+            found[s["category"]].append(" ".join(s.get("Summary", [])) or s["title"])
+    parts = []
+    for kind, label in (("finance", "💰 Finance claims this week:"),
+                        ("world-news", "🌍 World news this week:")):
+        if found[kind]:
+            parts += ["", label, *[f"• {t[:150]}" for t in found[kind][-5:]]]
+    return "\n".join(parts) + ("\n" if parts else "")
 
 
 def weekly_stats(today: date | None = None, days: int = 7) -> dict:
@@ -5639,21 +5704,23 @@ def carry_over(path: Path, finished: list[list[str]]) -> None:
     write_text_atomic(path, "\n".join(out) + "\n")
 
 
-def redo_from_saved(path: Path) -> tuple[Path, dict]:
+def redo_from_saved(path: Path, category: str = "") -> tuple[Path, dict]:
     """/redo fast: make the note again from its saved text, in the same file. Returns (note, data).
-    If anything fails, the old note stays as it was."""
+    `category` forces the type (the type-fix button). If anything fails, the old note stays."""
     saved = saved_inputs(path)
     if saved is None:
         raise RedoNotPossible(MSG_NO_SAVED_TEXT)
     old_text = path.read_text(encoding="utf-8")
     saved["transcript"] = fix_names(saved["transcript"])
     started = time.perf_counter()
-    data = summarise(saved["transcript"], saved["screen"], saved["caption"])   # the only slow step
+    old_kind = note_sections(path).get("category", "")
+    data = summarise(saved["transcript"], saved["screen"], saved["caption"], category)  # the only slow step
     timings = {"ai": time.perf_counter() - started}
     data.update(language=saved["language"], video_count=saved["video_count"],
                 photo_count=saved["photo_count"], creator=saved["creator"], timings=timings)
-    if saved["tags"]:
-        data["tags"] = saved["tags"]                 # keep your tags (you may have renamed them)
+    if saved["tags"]:                                # keep your tags (you may have renamed them)
+        data["tags"] = saved["tags"] if data["category"] == old_kind else clean_tags(
+            [data["category"], *[t for t in saved["tags"] if t != old_kind]])   # new type, new type tag
     new_path = save_note(data, saved["transcript"], saved["screen"], saved["source"],
                          saved["language"], saved["caption"], saved_at=saved["date"],
                          keep_existing=True)        # a _2 name next to the old note, for a moment
