@@ -1,29 +1,28 @@
-# Progress - Actions board (version 1)
-Branch: feature/actions-board
-Last updated: 2026-12-25 23:30
+# Progress - Finance and world news reel notes
+Branch: feature/finance-news-notes
+Last updated: 2026-12-26 19:30
 
 ## Done
-- Step 1: `board.py`: a small web server inside the bot (127.0.0.1 only, port `BOARD_PORT`, default 47322). Columns Open / Pick 3 / Done, buttons Done / Drop / Pick, Reel link, Note button.
-- Step 2: `board.html`: the page. Plain HTML, CSS and JS, no framework. Dark and light theme with a toggle (saved in the browser). Topic (tag) filter on Open.
-- Step 3: `bot.py` starts the board in `main()`. `tray.py` has a new menu item "Open board".
-- Step 4: `tests/test_board.py` (10 tests): endpoints, each button, Pick 3 full, security checks, tray item. Full suite passes.
-- Step 5: README section and `BOARD_PORT` setting.
-- Step 6: Review fixes: button changes run under the write lock (Telegram cannot reorder /todo mid-click); a bad Content-Length cannot block a thread. Chat simulator 25/25 PASS.
+- Step 1: Two new note types the local AI can pick: `finance` and `world-news` (prompt, schema, `NOTE_CATEGORIES`, `NEWS_KINDS`).
+- Step 2: Note shapes. Finance: Summary (= main claim), Named (stocks/ETFs/numbers), Check this. World news: Summary (= what happened), Countries, Watch next. No key points, resources, claims or tool lookups for these.
+- Step 3: Actions only when real. `ensure_action` adds no default to-do for finance/news; the Action items section is left out when empty, so the note is not in /todo or Pick 3.
+- Step 4: Type-fix buttons under each new note (Tech / Finance / World news, minus the current type). A tap re-makes the note from its saved text with the forced type (`redo_from_saved(path, category)`), same file, type tag swapped.
+- Step 5: /weekly gets a roundup of the week's finance claims and world news (`news_roundup`).
+- Step 6: Tests in `tests/test_finance_news.py`; two old tests updated. README updated.
 
 ## In progress
 - Nothing.
 
 ## Next step
-- Owner: review and merge the PR, then restart the bot from the tray and test (steps in the PR).
+- Chat simulator, ponytail review, push, open the PR. Then the owner tests in Telegram and merges.
 
 ## Decisions
-- No new logic: Done = `complete_actions` + `remove_reminder` (the nudge Done), Drop = `skip_with_undo([id], True)` (the /triage Drop), Pick = `toggle_pick` (a tap in /week; Pick on a picked card unpicks it). Full Pick 3 returns a message and changes nothing.
-- Open column leaves out the picks, so a card is never in two columns.
-- Done column = last 7 days, the same as `/done week`.
-- Note button opens the file with the default app (`os.startfile`); browsers block `file://` links from a web page. Only a real note's file name is accepted.
-- Safety: server binds to 127.0.0.1 only. Requests must have a `Host` of 127.0.0.1 or localhost (stops DNS rebinding). Button POSTs need an `X-Board: 1` header (another web site can't send it without a CORS preflight, which the board never allows).
-- Port already in use: the board is not started and a line goes to bot.log. The bot keeps running.
-- `tray.py` line endings changed from CRLF to LF on disk (the repo rule since #116).
+- "Short reels only": no new length check. The bot already refuses videos over `MAX_MINUTES` (10). The type choice runs for every reel, as tech did.
+- The note keeps the `## Summary` heading (it holds the main claim / what happened). Search, /topic, embeddings and the weekly roundup all read Summary, so the note contract does not change. New headings: Named, Check this, Countries, Watch next.
+- Tags: the type is the first tag, so `#finance` and `#world-news` show in the board's topic filter.
+- The type button finds the note from the "Saved: <file>" line of the message, so it still works after a bot restart. No extra state file.
+- A plain /redo fast keeps your tags exactly; only a type change swaps the old type tag for the new one.
+- Roundup: up to 5 lines per type, 150 characters each, last 7 days.
 
 ## Problems / questions for the user
-- The new tray menu item needs the tray app itself restarted (Quit, then start the tray shortcut). "Restart bot" only restarts the bot, which is enough for the board page.
+- None.
