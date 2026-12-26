@@ -6,6 +6,7 @@ its own: every button calls the same processor functions as /done, /triage Drop 
 """
 import json
 import os
+import sys
 import threading
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,6 +17,7 @@ import processor
 HOST = "127.0.0.1"                 # never 0.0.0.0: the board must not be reachable from other devices
 PORT = int(os.getenv("BOARD_PORT", "47322"))   # tray.py reads the same setting for "Open board"
 PAGE = Path(__file__).resolve().parent / "board.html"
+DISCONNECTS = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 
 
 def card(a: dict) -> dict:
@@ -105,9 +107,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         if self.path == "/api/board":
             try:
-                return self.send_json(board_data())
+                data = board_data()
             except OSError:               # notes folder went away mid-read (Drive)
-                return self.send_json({"error": processor.notes_missing_text()})
+                data = {"error": processor.notes_missing_text()}
+            return self.send_json(data)   # outside the try: a dropped page is not a notes problem
         self.send(404, b"Not found", "text/plain")
 
     def do_POST(self):
@@ -136,6 +139,11 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False    # on Windows reuse would let a second copy share the port silently
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], DISCONNECTS):   # browser dropped the page mid-load
+            return
+        super().handle_error(request, client_address)
 
 
 def start(port: int = PORT) -> ThreadingHTTPServer | None:
