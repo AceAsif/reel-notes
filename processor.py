@@ -9,6 +9,7 @@ Pipeline (all free, all local):
 import difflib
 import functools
 import hashlib
+import ipaddress
 import json
 import os
 import random
@@ -5824,12 +5825,25 @@ GITHUB_PAGES = {"topics", "search", "features", "orgs", "marketplace", "trending
 LINK_TIMEOUT = 6
 
 
+def is_local_host(host: str) -> bool:
+    """localhost, *.local, or a private / loopback IP address (the home network)."""
+    if not host or "." not in host or host == "localhost" or host.endswith((".local", ".localhost")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return not ip.is_global
+
+
 def link_status(url: str) -> str:
     """'ok', 'bad' (clearly dead), 'skip' (login-only site) or 'unknown' (offline, timeout,
     rate limit, blocked). Only 'bad' gets a mark, so a network problem never marks a link."""
     host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
     if any(host == s or host.endswith("." + s) for s in LOGIN_SITES):
         return "skip"
+    if is_local_host(host):                              # never call the router or this PC from a note
+        return "unknown"
     if host == "github.com":
         parts = [s for s in urlsplit(url).path.split("/") if s]
         if not parts or parts[0].lower() in GITHUB_PAGES:

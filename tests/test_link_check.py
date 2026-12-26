@@ -70,6 +70,15 @@ def test_login_sites_and_source_line_are_skipped(monkeypatch):
         assert p.link_status(url) == "skip"
 
 
+def test_home_network_links_are_never_called(monkeypatch):
+    calls = []
+    monkeypatch.setattr(p.requests, "head", fake_head({}, calls))
+    for url in ("http://192.168.1.1/reboot", "http://localhost:8080/x", "http://127.0.0.1/",
+                "http://router.local/", "http://10.0.0.5/", "http://[::1]/"):
+        assert p.link_status(url) == "unknown"
+    assert calls == []
+
+
 def test_marked_link_is_not_marked_twice(monkeypatch):
     monkeypatch.setattr(p, "link_status", lambda url: "bad")
     once, _ = p.mark_bad_links("- X https://dead.example/")

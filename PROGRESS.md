@@ -6,12 +6,13 @@ Last updated: 2026-12-27
 - Step 1: New notes: every link the bot wrote (above `## Transcript`, not the `- Source:` line) is checked in `save_note`. A dead one is kept and marked `⚠️ not checked`. GitHub: repo (or user) must exist via the GitHub API. Other links: HEAD, then GET if HEAD fails, 6 s timeout.
 - Step 2: `/checklinks` goes through all saved notes once in the background (`create_task` + thread), 1 s pause between checks, each link checked once per run, writes under `_write_lock`, then sends counts (checked, marked, skipped).
 - Step 3: `/checklinks` in `/start` + `/help`, README and `botfather-commands.txt`. Tests in `tests/test_link_check.py` (9, no network). Full suite 1129 passed.
+- Step 4: Review fix: links to localhost, *.local or private IPs are never called (no request into the home network). Full suite 1130 passed.
 
 ## In progress
 - Nothing.
 
 ## Next step
-- Chat simulator, review, push, open the PR.
+- Chat simulator, push, open the PR.
 
 ## Decisions
 - Only a clear 404 or 410 (or GitHub API 404) marks a link. Timeout, network error, DNS error, 403, 429, 5xx and GitHub rate limit give "unknown": no mark. So an offline PC never marks links. Cost: a made-up domain that does not resolve is not marked.
