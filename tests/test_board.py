@@ -146,6 +146,30 @@ def test_notes_folder_missing_shows_the_message(server, monkeypatch, tmp_path):
     assert board_json(base) == {"error": processor.notes_missing_text()}
 
 
+@pytest.mark.parametrize("err", board.DISCONNECTS)
+def test_dropped_page_stops_quietly(server, monkeypatch, capsys, err):
+    base, _ = server
+    note(0, "Try it", name="Tool")
+    sent = []
+
+    def dead_socket(self, data, code=200):
+        sent.append(data)
+        raise err(10053, "the browser dropped the page")
+    monkeypatch.setattr(board.Handler, "send_json", dead_socket)
+    with pytest.raises(Exception):                            # server closes without a reply
+        get(base)
+    assert len(sent) == 1 and "error" not in sent[0]          # no "notes missing" retry
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_real_error_still_shows_traceback(server, monkeypatch, capsys):
+    base, _ = server
+    monkeypatch.setattr(board, "board_data", lambda: 1 / 0)
+    with pytest.raises(Exception):
+        get(base)
+    assert "ZeroDivisionError" in capsys.readouterr().err
+
+
 def test_only_this_pc_and_busy_port_keeps_bot_running(server, capsys):
     base, port = server
     assert board.HOST == "127.0.0.1"
