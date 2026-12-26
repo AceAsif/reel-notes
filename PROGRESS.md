@@ -8,13 +8,15 @@ Last updated: 2026-12-26 19:30
 - Step 3: Actions only when real. `ensure_action` adds no default to-do for finance/news; the Action items section is left out when empty, so the note is not in /todo or Pick 3.
 - Step 4: Type-fix buttons under each new note (Tech / Finance / World news, minus the current type). A tap re-makes the note from its saved text with the forced type (`redo_from_saved(path, category)`), same file, type tag swapped.
 - Step 5: /weekly gets a roundup of the week's finance claims and world news (`news_roundup`).
-- Step 6: Tests in `tests/test_finance_news.py`; two old tests updated. README updated.
+- Step 6: Tests in `tests/test_finance_news.py`; one old test updated. README updated.
+- Step 7: Real qwen3:8b check (VOO, crypto, trade-deal, Ollama samples): all four typed right. Prompt examples made generic (the model copied them), new fields required and placed next to summary (Named was empty before).
+- Step 8: Chat simulator 25/25 PASS. Ponytail review: Named and Countries added to search weights and AI search sections.
 
 ## In progress
 - Nothing.
 
 ## Next step
-- Chat simulator, ponytail review, push, open the PR. Then the owner tests in Telegram and merges.
+- Owner: test in Telegram (steps in the PR), merge, pull main in the local folder, then restart the bot from the tray.
 
 ## Decisions
 - "Short reels only": no new length check. The bot already refuses videos over `MAX_MINUTES` (10). The type choice runs for every reel, as tech did.

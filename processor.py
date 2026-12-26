@@ -3166,7 +3166,7 @@ def tag_untagged_notes() -> list[tuple[str, list[str]]]:
     return done
 
 
-SECTION_WEIGHT = {"title": 5, "Key points": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
+SECTION_WEIGHT = {"title": 5, "Key points": 3, "Named": 3, "Countries": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
                   "Key quote": 3, "Main lesson": 3, "Habit to try": 2, "Claims to check": 2,
                   "Action items": 2, "Post caption": 1, "Transcript": 1, "On-screen text": 1}
 
@@ -3220,7 +3220,7 @@ def search_notes(query: str, limit: int = 15, match_all: bool = True) -> list[di
 
 SEARCH_INDEX_FILE = Path(os.getenv("SEARCH_INDEX_FILE", "search_index.json"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
-EMBED_SECTIONS = ("Summary", "Key points", "Phrases to use", "Techniques", "Resources")
+EMBED_SECTIONS = ("Summary", "Named", "Countries", "Key points", "Phrases to use", "Techniques", "Resources")
 MEANING_WEIGHT = 0.7                     # the rest (0.3) is the exact-word score
 # A note with no exact or near-exact title match needs at least this raw meaning score (cosine 0-1).
 # 0.6 from real notes: unrelated queries top out near 0.55, real matches start near 0.62.
