@@ -7,12 +7,13 @@ Last updated: 2026-12-27
 - Step 2: `/checklinks` goes through all saved notes once in the background (`create_task` + thread), 1 s pause between checks, each link checked once per run, writes under `_write_lock`, then sends counts (checked, marked, skipped).
 - Step 3: `/checklinks` in `/start` + `/help`, README and `botfather-commands.txt`. Tests in `tests/test_link_check.py` (9, no network). Full suite 1129 passed.
 - Step 4: Review fix: links to localhost, *.local or private IPs are never called (no request into the home network). Full suite 1130 passed.
+- Step 5: Chat simulator 50 PASS, 0 FAIL. PR opened.
 
 ## In progress
 - Nothing.
 
 ## Next step
-- Chat simulator, push, open the PR.
+- Owner: merge the PR, restart the bot from the tray, run the Telegram test steps in the PR.
 
 ## Decisions
 - Only a clear 404 or 410 (or GitHub API 404) marks a link. Timeout, network error, DNS error, 403, 429, 5xx and GitHub rate limit give "unknown": no mark. So an offline PC never marks links. Cost: a made-up domain that does not resolve is not marked.
