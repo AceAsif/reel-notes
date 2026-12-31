@@ -663,8 +663,10 @@ async def redo_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     await query.edit_message_text("🔁 Making the note again ⏳ Downloading...")
     old = path.with_suffix(".redo")          # hide it so the duplicate check doesn't stop us
     path.replace(old)
-    new_note = await note_from_link(query.message, url)
-    old.replace(path)                       # the old file back in its place
+    try:
+        new_note = await note_from_link(query.message, url)
+    finally:                                # also when the bot stops midway (a hard stop: see start)
+        old.replace(path)                   # the old file back in its place
     if new_note:                            # same file name: the new text replaces the old
         await asyncio.to_thread(processor.replace_note, path, path.read_text(encoding="utf-8"), new_note)
 
@@ -3211,6 +3213,7 @@ def build_app() -> Application:
 async def resume_pending_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs once at startup: finish links the bot was working on when it stopped."""
     try:
+        await asyncio.to_thread(processor.unhide_redo_notes)   # first: a stopped /redo's note is found
         resume, give_up = processor.pending_jobs_on_startup()
     except Exception as exc:         # a bad file must never stop the bot
         print(f"pending jobs not resumed: {exc!r}", flush=True)

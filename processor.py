@@ -5579,6 +5579,19 @@ def find_note_for_redo(query: str = "") -> Path | None:
 
 
 @_locked(_write_lock)
+def unhide_redo_notes() -> list[Path]:
+    """At start: a /redo hides its note as .redo while it downloads. If the bot was stopped
+    then, put the note back (a new note with that name is never overwritten)."""
+    back = []
+    for hidden in NOTES_DIR.glob("*.redo") if NOTES_DIR.is_dir() else []:
+        note = hidden.with_suffix(".md")
+        if not note.exists():
+            guard_write(note)
+            hidden.replace(note)
+            back.append(note)
+    return back
+
+
 def replace_note(old: Path, old_text: str, new: Path) -> Path:
     """/redo: put the new note's text into the old note's file (same name, same place, so
     there is never a second copy) and keep the old done/skipped to-dos. The just-saved new
@@ -5734,7 +5747,6 @@ def redo_from_saved(path: Path, category: str = "") -> tuple[Path, dict]:
     saved = saved_inputs(path)
     if saved is None:
         raise RedoNotPossible(MSG_NO_SAVED_TEXT)
-    old_text = path.read_text(encoding="utf-8")
     saved["transcript"] = fix_names(saved["transcript"])
     started = time.perf_counter()
     old_kind = note_sections(path).get("category", "")
@@ -5749,7 +5761,8 @@ def redo_from_saved(path: Path, category: str = "") -> tuple[Path, dict]:
                          saved["language"], saved["caption"], saved_at=saved["date"],
                          keep_existing=True)        # a _2 name next to the old note, for a moment
     try:
-        replace_note(path, old_text, new_path)
+        with _write_lock:          # read again: a Done tapped while the AI ran is kept
+            replace_note(path, path.read_text(encoding="utf-8"), new_path)
     except Exception:
         new_path.unlink(missing_ok=True)            # save_note never overwrites, so this is never `path`
         raise
