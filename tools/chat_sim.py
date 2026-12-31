@@ -64,6 +64,8 @@ SAMPLE_REEL = "https://www.instagram.com/reel/SAMPLE1/"   # a fake link: the Rem
 
 def write_sample_notes(folder: Path) -> None:
     """Write the sample notes into `folder` (save_note writes to processor.NOTES_DIR, so point it there)."""
+    if processor.PROTECTED_NOTES_DIR is None:      # outside sandbox() the real folder has no guard
+        raise SystemExit("chat_sim: sample notes are written only inside sandbox(). Stopped.")
     processor.NOTES_DIR = folder
     start = datetime(2026, 1, 1, 9, 0)
     for n, (title, actions, resources, file_name) in enumerate(SAMPLE_NOTES):
@@ -112,7 +114,7 @@ def guard_network() -> dict:
 def sandbox(real_notes: Path | None = None):
     """Point every notes folder and state file at a temporary folder, then put them back."""
     saved = {name: getattr(processor, name) for name in ("NOTES_DIR", "PENDING_DIR", *STATE_FILES)}
-    protected = processor.PROTECTED_NOTES_DIR
+    protected = processor.PROTECTED_NOTES_DIR, processor.PROTECTED_PENDING_DIR
     saved_bot = {"ALLOWED_USER_ID": bot.ALLOWED_USER_ID, "TOKEN": getattr(bot, "TOKEN", None)}
     real = [Path(p).resolve() for p in saved.values()]
     net = guard_network()
@@ -125,13 +127,14 @@ def sandbox(real_notes: Path | None = None):
                 setattr(processor, name, tmp / f"{name.lower()}.json")
             bot.ALLOWED_USER_ID, bot.TOKEN = "1", "123:ABC"
             processor.PROTECTED_NOTES_DIR = saved["NOTES_DIR"]
+            processor.PROTECTED_PENDING_DIR = saved["PENDING_DIR"]
             in_use = [Path(getattr(processor, n)).resolve() for n in saved]
             if any(tmp not in p.parents for p in in_use) or set(in_use) & set(real):
                 raise SystemExit("chat_sim: a notes folder or state file is not in the temp folder. Stopped.")
             fill_notes(processor.NOTES_DIR, real_notes)
             yield tmp
         finally:
-            processor.PROTECTED_NOTES_DIR = protected
+            processor.PROTECTED_NOTES_DIR, processor.PROTECTED_PENDING_DIR = protected
             for name, value in saved.items():
                 setattr(processor, name, value)
             bot.ALLOWED_USER_ID, bot.TOKEN = saved_bot["ALLOWED_USER_ID"], saved_bot["TOKEN"]

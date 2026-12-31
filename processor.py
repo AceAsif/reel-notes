@@ -2302,15 +2302,17 @@ def _index_entry(label: str, path: Path) -> tuple[str, dict] | None:
 
 # Tests and the chat simulator set this to the real notes folder, so nothing can write there.
 PROTECTED_NOTES_DIR: Path | None = None
+PROTECTED_PENDING_DIR: Path | None = None       # the same for the real pending folder
 
 
 def guard_write(path: Path) -> None:
-    """Stop (loudly) before writing into PROTECTED_NOTES_DIR."""
-    if PROTECTED_NOTES_DIR is not None:
-        real = Path(PROTECTED_NOTES_DIR).resolve()
-        target = Path(path).resolve()
-        if target == real or real in target.parents:
-            raise RuntimeError(f"refusing to write into the real notes folder: {target.name}")
+    """Stop (loudly) before writing into PROTECTED_NOTES_DIR or PROTECTED_PENDING_DIR."""
+    target = Path(path).resolve()
+    for folder in (PROTECTED_NOTES_DIR, PROTECTED_PENDING_DIR):
+        if folder is not None:
+            real = Path(folder).resolve()
+            if target == real or real in target.parents:
+                raise RuntimeError(f"refusing to write into the real notes folder: {target.name}")
 
 
 def tidy_headings(text: str) -> str:
