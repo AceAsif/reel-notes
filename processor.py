@@ -4184,6 +4184,14 @@ def save_state(state: dict) -> None:
     write_json_atomic(STATE_FILE, state)
 
 
+@_locked(_write_lock)
+def set_state(key: str, value) -> None:
+    """Save one value in the state file, so it is still there after a bot restart."""
+    state = load_state()
+    state[key] = value
+    save_state(state)
+
+
 # ---- what you need to do an action: link and key points ----------------------------------
 
 URL_RE = re.compile(r"https?://[^\s)>\]]+")

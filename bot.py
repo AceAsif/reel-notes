@@ -781,6 +781,15 @@ def remember_todo(user_data: dict | None) -> None:
     you SAW as number 3, even if a new note or a new day has moved the list."""
     if user_data is not None:
         user_data["todo_map"] = [processor.action_id(a) for a in processor.open_actions()]
+        processor.set_state("todo_map", user_data["todo_map"])     # kept after a restart
+
+
+def restore_user_data(user_data: dict) -> None:
+    """At start: the last /todo numbers and the Undo buttons from before the restart."""
+    state = processor.load_state()
+    for key in ("todo_map", "undo_done"):
+        if state.get(key):
+            user_data[key] = state[key]
 
 
 def shown_numbers(context, numbers: list[int]) -> list[int]:
@@ -904,7 +913,7 @@ async def mark_actions(update: Update, context: ContextTypes.DEFAULT_TYPE,
         await ask_learning(update.message, context, picked[0])
 
 
-MAX_UNDO = 20          # Done replies that keep a working Undo button (in memory only)
+MAX_UNDO = 20          # Done replies that keep a working Undo button (also in the state file)
 
 
 def undo_button(context, actions: list[dict]) -> InlineKeyboardMarkup | None:
@@ -917,6 +926,7 @@ def undo_button(context, actions: list[dict]) -> InlineKeyboardMarkup | None:
     saved[key] = [(a["path"].name, a["action"]) for a in actions]
     while len(saved) > MAX_UNDO:                      # forget the oldest
         saved.pop(next(iter(saved)))
+    processor.set_state("undo_done", saved)           # the button still works after a restart
     return InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Undo", callback_data=f"undone:{key}")]])
 
 
@@ -926,8 +936,10 @@ async def undo_done_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     await query.answer()
     if not is_allowed(update):
         return
-    items = (getattr(context, "user_data", None) or {}).get("undo_done", {}).pop(
-        query.data.split(":", 1)[1], None)
+    saved = (getattr(context, "user_data", None) or {}).get("undo_done", {})
+    items = saved.pop(query.data.split(":", 1)[1], None)
+    if items:
+        await asyncio.to_thread(processor.set_state, "undo_done", saved)
     with contextlib.suppress(BadRequest):            # the button goes away
         await query.edit_message_reply_markup(None)
     if not items:
@@ -2872,6 +2884,8 @@ async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
         for key in ("todo_map", "cleanup_ids"):
             if user_data.get(key):
                 user_data[key] = [moved.get(i, i) for i in user_data[key]]
+        if user_data.get("todo_map"):
+            await asyncio.to_thread(processor.set_state, "todo_map", user_data["todo_map"])
     reminders = {r["action_id"]: r for r in processor.load_reminders()}
     for old, new in moved.items():
         for job in app.job_queue.get_jobs_by_name(f"remind:{old}"):
@@ -3177,6 +3191,7 @@ def build_app() -> Application:
     app.job_queue.run_once(resume_pending_jobs, when=3)
     if ALLOWED_USER_ID:
         chat_id = int(ALLOWED_USER_ID)
+        restore_user_data(app.user_data[chat_id])
         # Daily nudge, Sunday review, Wednesday "remember this?", monthly summary and the
         # yt-dlp update all run through run_due_jobs: at their exact time, 20 seconds after
         # the bot starts, and every 5 minutes. A message missed while the PC was off or
