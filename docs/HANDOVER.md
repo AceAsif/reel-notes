@@ -140,7 +140,7 @@ learn?"). It is not an action and the to-do code ignores it (`LEARNED_PREFIX`, `
 survives hand edits and priority / due-date changes. Old `hash:line` ids in saved
 reminders still work (`legacy_action_id`).
 `/todo` numbers: the bot saves the list it last showed (`todo_map` in `user_data`).
-`/done 3`, `/due 3`, `/remind 3`... mean the action shown as 3, until the next `/todo`.
+`/done 3`, `/due 3`... mean the action shown as 3, until the next `/todo`.
 
 ## 6. Features (commands)
 
@@ -152,12 +152,12 @@ reminders still work (`legacy_action_id`).
 - **Outside notes:** a note put in the notes folder by another tool (e.g. Muse) is tidied at start and
   every 5 minutes (`adopt_outside_notes`): header, `[open]` to-dos, date-first file name. Reminders and
   saved lists follow the new to-do ids.
-- **Actions:** `/todo` (paged, ⭐ picks first, then oldest first), `/done`, `/skip`, `/due` (dates), `/remind` (+ `/reminders`, `/unremind`; natural-language dates via
+- **Actions:** `/todo` (paged, ⭐ picks first, then oldest first), `/done`, `/skip`, `/due` (a date and a reminder; old name `/remind`) (+ `/reminders`, `/unremind`; natural-language dates via
   `parse_when`), `/nudge`.
-- **Find:** `/search`, `/notes`, `/note`, `/file`, `/tags`, `/tag`, `/retag`, `/renametag`.
+- **Find:** `/search`, `/notes`, `/note`, `/file`, `/tags`, `/tag`, `/renametag`.
 - **Ask:** `/ask` (meaning search like /search, then a short answer per note with its open to-dos and an Open button; notes only), plain-text **chat mode** with
   follow-ups (`is_follow_up`, last 6 turns, `/newchat` resets).
-- **Reflect:** `/stats` (weekly), `/month`, `/remember` (spaced-repetition style resurfacing).
+- **Reflect:** `/month`, `/quiz` (old name `/remember`; the Wednesday "Remember this?" message still comes).
 - **Plans:** `/plan 2`, `/plan 1 3 5`, `/plan #tag` build an ART-format prompt for Claude
   from the note(s) only (no AI call, nothing invented).
 - **Ops:** `/redo` (rebuild a note, old one moved to `old/`), `/health`, `/update`
@@ -177,7 +177,7 @@ reminders still work (`legacy_action_id`).
   `/prompt N` uses the saved `/todo` numbers. `save_one_candidate`: after a new note, if nothing
   was ticked in 7 days, one older action is offered (once a day, state in `bot_state.json`).
   `LOW_PRIORITY_RE` now needs "link in bio", "DM me" etc. (not "LinkedIn bio", "DM your manager").
-  `/undocleanup` restores the last clean-up (`cleanup_undo.json`). `/usage` counts command
+  `/undo` (old name `/undocleanup`) restores the last clean-up (`cleanup_undo.json`). `/usage` counts command
   names only (`count_use`, group -2 handler). `question_words` keeps short topic words (ai, uv).
 - **Private files (all in .gitignore):** `.env`, `reminders.json`, `sent_jobs.json`,
   `pending_jobs.json`, `bot_state.json`, `cleanup_undo.json`. Tests redirect them to a temp folder (`tests/conftest.py`).
@@ -260,7 +260,7 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
 
 - **Capture:** Instagram, Facebook, YouTube Shorts, TikTok, X (video posts), screenshots, a video
   file. Threads: coded, but a real test gave no video (see section 9), so it is not reliable.
-- **Do-features:** one action per reel, action types (🤖 🧠 🔗), `/cleanup` and `/undocleanup`,
+- **Do-features:** one action per reel, action types (🤖 🧠 🔗), `/cleanup` and `/undo` (old name `/undocleanup`),
   "save one, do one" after a new note, a nudge with the link and key points, 🤖 Get prompt
   (`/prompt`), "What did you learn?" after a Done (shown in `/month`), habit and action merged into
   one to-do, `/redo fast` (rebuild a note from its saved text, no download), stable `/todo` numbers, catch-up of missed messages when the PC starts.
@@ -290,10 +290,10 @@ open ones, 56 are 🔥 high (so "high" tells very little) and 32 are habits (�
   OCR is only 2 to 9 s. Test Whisper on the GPU (`WHISPER_DEVICE` with a fallback to CPU).
   It shares the graphics card with Ollama, so measure first. 🟡
 - After 2 weeks of `/usage`: hide the commands nobody uses. Candidates: `/ask`,
-  `/tags`, `/retag`, `/renametag`, `/file`, `/update`. Decide from the counts.
+  `/tags`, `/renametag`, `/file`, `/update`. Decide from the counts.
 - (Done) Skip junk resources that are file names (.xlsx).
 - Show `/health` in the weekly review. 🟢
-- Backup copy before `/renametag` and `/retag`. 🟢
+- Backup copy before `/renametag`. 🟢
 - Check: send one Facebook share link again. The failure on 2026-11-19 was the missing notes folder,
   not Facebook.
 - Check: paste the BotFather list (`botfather-commands.txt`) into BotFather when commands are added.

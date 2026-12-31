@@ -2582,7 +2582,6 @@ def mark_triaged(aid: str, today: date | None = None) -> None:
 # ---- Due dates (Obsidian Tasks style: "📅 2026-11-20" at the end) -------------
 
 DUE_RE = re.compile(r"\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$")
-DUE_SOON_DAYS = 2
 
 
 def split_due(text: str) -> tuple[str, date | None]:
@@ -2593,11 +2592,6 @@ def split_due(text: str) -> tuple[str, date | None]:
         return text[:m.start()].rstrip(), date.fromisoformat(m.group(1))
     except ValueError:
         return text, None
-
-
-def is_due_soon(action: dict, today: date | None = None) -> bool:
-    due = action.get("due")
-    return bool(due) and due <= (today or date.today()) + timedelta(days=DUE_SOON_DAYS)
 
 
 def todo_line(action: dict, due: date | None | str = "keep") -> str:
@@ -3125,49 +3119,6 @@ def all_tags() -> list[tuple[str, int]]:
             for t in read_tags(p):
                 counts[t] = counts.get(t, 0) + 1
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-
-
-RETAG_PROMPT = """Here is a note about a short social media video.
-Return ONLY a JSON object: {"tags": [...]} with 3-6 short topic tags,
-lowercase, words joined with "-", no "#". Prefer common, reusable tags,
-e.g. "python", "ai-tools", "github", "claude", "productivity", "communication".
-<<EXISTING>>
-NOTE:
-<<NOTE>>
-"""
-
-
-def tag_untagged_notes() -> list[tuple[str, list[str]]]:
-    """Add tags to older notes that don't have any. Returns (title, tags) per note."""
-    done = []
-    if not NOTES_DIR.exists():
-        return done
-    backup = new_backup_folder("retag")
-    for path in note_paths(NOTES_DIR):
-        if read_tags(path):
-            continue
-        existing = [t for t, _ in all_tags()][:30]
-        hint = ("Reuse these existing tags where they fit: " + ", ".join(existing)) if existing else ""
-        prompt = (RETAG_PROMPT.replace("<<EXISTING>>", hint)
-                  .replace("<<NOTE>>", note_summary_text(path)[:4000]))
-        tags = clean_tags(ask_ollama_json(prompt).get("tags", []))
-        if not tags:
-            continue
-        with _write_lock:                       # read after the AI: a tick made meanwhile is kept
-            lines = path.read_text(encoding="utf-8").splitlines()
-            existing_line = next((i for i, ln in enumerate(lines[:12]) if ln.startswith("- Tags:")), None)
-            if existing_line is not None:       # an empty '- Tags:' line: fill it in
-                lines[existing_line] = tags_line(tags)
-            else:                               # after the other '- Key: value' header lines
-                i = 2
-                while i < len(lines) and lines[i].startswith("- "):
-                    i += 1
-                lines.insert(i, tags_line(tags))
-            backup_note(path, backup)
-            write_text_atomic(path, "\n".join(lines) + "\n")
-        title = lines[0].lstrip("# ").strip()
-        done.append((title, tags))
-    return done
 
 
 SECTION_WEIGHT = {"title": 5, "Key points": 3, "Named": 3, "Countries": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
@@ -5136,7 +5087,7 @@ How to talk:
   "/plan <number>" to get a ready-made prompt for Claude.
 - If a note lists something under "Claims to check", say it's not verified yet.
 - Small talk (hello, thanks, how are you) is fine: answer briefly and kindly.
-- When it helps, suggest a next step, e.g. "Want a reminder? /remind 2 friday".
+- When it helps, suggest a next step, e.g. "Want a reminder? /due 2 friday".
 - Use plain text only, no Markdown symbols like ** or ##.
 - You CANNOT change tasks or notes in this chat. Never say you marked, ticked, skipped,
   completed, deleted, added or changed anything. Instead suggest the right command,

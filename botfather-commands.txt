@@ -3,7 +3,6 @@ triage - Sort old actions 10 at a time: Do, Later or Drop
 nudge - One action to do now
 done - Tick off actions (/done 2), or list what you finished (/done, /done week)
 skip - Drop actions, e.g. /skip 3
-stats - Last 7 days summary
 search - Search notes, e.g. /search strix
 notes - List latest notes
 note - Open a note, e.g. /note 1
@@ -20,7 +19,6 @@ dupes - Videos saved more than once (deletes nothing)
 tag - Notes with a tag, e.g. /tag python
 topic - One cheat sheet for a tag, e.g. /topic claude
 renametag - Rename a tag, e.g. /renametag claudie claude
-retag - Add tags to older notes
 start - Show help and your user ID
 help - Show the command list
 weekly - Send the weekly review now
@@ -29,18 +27,16 @@ review - Old notes one at a time: keep or drop
 habit - One habit for 7 days, checked each evening
 ask - Ask a question about your notes
 quiz - One question to check you remember an older note
-remind - Set a reminder, e.g. /remind 3 friday
 reminders - List upcoming reminders
 unremind - Cancel a reminder, e.g. /unremind 1
 newchat - Start a fresh conversation
-remember - Refresh an older note
 month - This month's learning summary
 redo - Make a note again: /redo 2, or /redo fast 2 (no download)
 health - Check that everything is working
 update - Update yt-dlp now
-due - Set a due date: /due 3 friday
+due - Set a due date and a reminder: /due 3 friday
 plan - Plan for Claude: /plan 2, /plan 1 3, /plan #tag
 cleanup - Skip junk and extra actions (asks first)
-undocleanup - Put back the last clean-up
+undo - Put back the last clean-up, skip or drop
 prompt - Ready prompt for one action, e.g. /prompt 3
 usage - How often you used each command
