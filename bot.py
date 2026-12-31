@@ -3039,6 +3039,8 @@ async def skip_repeat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     _last_command[update.effective_chat.id] = (key, now)
     if last and last[0] == key and now - last[1] < REPEAT_SECONDS:
         print(f"skipped a repeated /{key[0]} (sent again within {REPEAT_SECONDS} s)", flush=True)
+        with contextlib.suppress(NetworkError, TimedOut):   # say so, so it is not silent
+            await update.message.reply_text("Already sent above ☝️")
         raise ApplicationHandlerStop
 
 

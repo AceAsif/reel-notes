@@ -3913,8 +3913,20 @@ def news_roundup(today: date | None = None, days: int = 7) -> str:
     for kind, label in (("finance", "💰 Finance claims this week:"),
                         ("world-news", "🌍 World news this week:")):
         if found[kind]:
-            parts += ["", label, *[f"• {t[:150]}" for t in found[kind][-5:]]]
-    return "\n".join(parts) + ("\n" if parts else "")
+            parts += ["", label, *[f"• {full_sentences(t)}" for t in found[kind][-5:]]]
+    return "\n".join(parts)          # no trailing newline: the next part brings its own gap
+
+
+def full_sentences(text: str, limit: int = 150) -> str:
+    """As many whole sentences as fit in `limit` (always the whole first one),
+    so a claim is never cut mid-sentence."""
+    sentences = re.split(r"(?<=[.!?])\s+", " ".join(text.split()))
+    out = sentences[0]
+    for s in sentences[1:]:
+        if len(out) + 1 + len(s) > limit:
+            break
+        out += " " + s
+    return out
 
 
 def weekly_stats(today: date | None = None, days: int = 7) -> dict:

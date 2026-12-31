@@ -842,8 +842,11 @@ def test_same_command_within_a_minute_runs_once(monkeypatch):
     bot._last_command.clear()
     clock = [1000.0]
     monkeypatch.setattr(bot.time, "monotonic", lambda: clock[0])
+    replies = []
+    async def reply_text(text, **k):
+        replies.append(text)
     def send(text):
-        upd = types.SimpleNamespace(message=types.SimpleNamespace(text=text),
+        upd = types.SimpleNamespace(message=types.SimpleNamespace(text=text, reply_text=reply_text),
                                     effective_chat=types.SimpleNamespace(id=1))
         try:
             asyncio.run(bot.skip_repeat(upd, None))
@@ -852,6 +855,7 @@ def test_same_command_within_a_minute_runs_once(monkeypatch):
             return "skipped"
     assert send("/weekly") == "ran"
     assert send("/weekly.") == "skipped"                 # the same command, a moment later
+    assert replies == ["Already sent above ☝️"]     # not silent
     assert send("/done 2") == "ran" and send("/done 3") == "ran"   # other words: runs
     clock[0] += 61
     assert send("/done 3") == "ran"                      # a minute later: runs again
