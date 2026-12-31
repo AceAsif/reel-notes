@@ -61,9 +61,9 @@ def do_action(what: str, aid: str) -> tuple[bool, str]:
         processor.complete_actions([number], "x")
         processor.remove_reminder(aid)
         return True, f"Done: {action['action']}"
-    if what == "drop":                    # like 🗑 Drop in /triage (/undocleanup puts it back)
+    if what == "drop":                    # like 🗑 Drop in /triage (/undo puts it back)
         processor.skip_with_undo([aid], True)
-        return True, f"Dropped: {action['action']}. /undocleanup in Telegram puts it back."
+        return True, f"Dropped: {action['action']}. /undo in Telegram puts it back."
     picked = processor.toggle_pick(aid)   # like a tap in /week
     if picked is None:
         return False, (f"Pick 3 is full: you already picked {processor.PICKS_MAX} for this week. "

@@ -19,8 +19,9 @@ def real_notes_folder_is_protected():
     import processor
     real = dotenv_values(ROOT / ".env").get("NOTES_DIR") or os.getenv("NOTES_DIR") or str(ROOT / "notes")
     processor.PROTECTED_NOTES_DIR = Path(real)
+    processor.PROTECTED_PENDING_DIR = processor.PENDING_DIR
     yield
-    processor.PROTECTED_NOTES_DIR = None
+    processor.PROTECTED_NOTES_DIR = processor.PROTECTED_PENDING_DIR = None
 
 
 @pytest.fixture(autouse=True)

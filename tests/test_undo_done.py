@@ -72,6 +72,32 @@ def test_done_command_reply_has_undo(monkeypatch):
     assert replies == ["↩️ Open again:\n• A\n• B"] and len(processor.open_actions()) == 2
 
 
+def test_undo_and_done_numbers_work_after_a_restart(monkeypatch):
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    monkeypatch.setattr(bot, "ASK_LEARNING", False)
+    note("🔗 A", "🔗 B", "🔗 C")
+    sent = []
+    async def reply_text(t, reply_markup=None, **k): sent.append((t, reply_markup))
+    upd = types.SimpleNamespace(message=types.SimpleNamespace(reply_text=reply_text),
+                                effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.todo(upd, types.SimpleNamespace(user_data={}, args=[])))   # A=1 B=2 C=3
+    restarted = {}
+    bot.restore_user_data(restarted)              # a fresh, empty user_data after a restart
+    asyncio.run(bot.done(upd, types.SimpleNamespace(user_data=restarted, args=["1"])))
+    button = sent[-1][1].inline_keyboard[0][0].callback_data
+    (processor.NOTES_DIR / "2020-01-01_1200_old.md").write_text(   # the list moves (oldest first)
+        "# Old\n\n- Date: 2020-01-01 12:00\n\n## Action items\n- [ ] [open] 🔗 New\n- [ ] [open] 🔗 Newer\n", encoding="utf-8")
+    assert processor.open_actions()[1]["action"] != "B"   # /done 2 must still mean B
+    again = {}
+    bot.restore_user_data(again)                  # restart once more
+    asyncio.run(bot.done(upd, types.SimpleNamespace(user_data=again, args=["2"])))
+    assert sent[-1][0].startswith("✅ Done:\n• B")
+    after = {}
+    bot.restore_user_data(after)
+    _, replies = press(button, types.SimpleNamespace(user_data=after))
+    assert replies == ["↩️ Open again:\n• A"]
+
+
 def test_undelete_remembers_several_and_shows_a_list(monkeypatch):
     monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     folder = processor.NOTES_DIR

@@ -151,7 +151,7 @@ def test_drop_skips_and_undo_puts_it_back(monkeypatch):
     note(1, "🔗 Look up uv", "🔗 Keep me")
     aid = ids_of(["Look up uv"])[0]
     _, replies, boards = press(f"drop:{aid}", monkeypatch)
-    assert replies[0].startswith("⏭ Skipped: Look up uv") and "/undocleanup" in replies[0]
+    assert replies[0].startswith("⏭ Skipped: Look up uv") and "/undo " in replies[0]
     assert boards[0].inline_keyboard == () or boards[0].inline_keyboard == []
     assert [a["action"] for a in processor.open_actions()] == ["Keep me"]
     assert processor.undo_cleanup() == 1

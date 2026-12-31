@@ -39,6 +39,26 @@ def test_sample_notes_go_into_the_given_folder(tmp_path, monkeypatch):
     assert len(p.note_paths(target)) == len(chat_sim.SAMPLE_NOTES) and not other.exists()
 
 
+def test_sample_notes_are_refused_outside_the_sandbox(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import chat_sim
+    monkeypatch.setattr(p, "PROTECTED_NOTES_DIR", None)
+    with pytest.raises(SystemExit):
+        chat_sim.write_sample_notes(tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_real_pending_folder_is_protected_too(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import chat_sim
+    real_pending = tmp_path / "pending"
+    monkeypatch.setattr(p, "PENDING_DIR", real_pending)
+    with chat_sim.sandbox():
+        with pytest.raises(RuntimeError):
+            p.write_text_atomic(real_pending / "x.md", "x")
+    assert not real_pending.exists()
+
+
 def test_the_simulator_protects_the_real_folder_while_it_runs(tmp_path, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import chat_sim

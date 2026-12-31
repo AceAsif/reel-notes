@@ -2302,15 +2302,17 @@ def _index_entry(label: str, path: Path) -> tuple[str, dict] | None:
 
 # Tests and the chat simulator set this to the real notes folder, so nothing can write there.
 PROTECTED_NOTES_DIR: Path | None = None
+PROTECTED_PENDING_DIR: Path | None = None       # the same for the real pending folder
 
 
 def guard_write(path: Path) -> None:
-    """Stop (loudly) before writing into PROTECTED_NOTES_DIR."""
-    if PROTECTED_NOTES_DIR is not None:
-        real = Path(PROTECTED_NOTES_DIR).resolve()
-        target = Path(path).resolve()
-        if target == real or real in target.parents:
-            raise RuntimeError(f"refusing to write into the real notes folder: {target.name}")
+    """Stop (loudly) before writing into PROTECTED_NOTES_DIR or PROTECTED_PENDING_DIR."""
+    target = Path(path).resolve()
+    for folder in (PROTECTED_NOTES_DIR, PROTECTED_PENDING_DIR):
+        if folder is not None:
+            real = Path(folder).resolve()
+            if target == real or real in target.parents:
+                raise RuntimeError(f"refusing to write into the real notes folder: {target.name}")
 
 
 def tidy_headings(text: str) -> str:
@@ -2580,7 +2582,6 @@ def mark_triaged(aid: str, today: date | None = None) -> None:
 # ---- Due dates (Obsidian Tasks style: "📅 2026-11-20" at the end) -------------
 
 DUE_RE = re.compile(r"\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$")
-DUE_SOON_DAYS = 2
 
 
 def split_due(text: str) -> tuple[str, date | None]:
@@ -2591,11 +2592,6 @@ def split_due(text: str) -> tuple[str, date | None]:
         return text[:m.start()].rstrip(), date.fromisoformat(m.group(1))
     except ValueError:
         return text, None
-
-
-def is_due_soon(action: dict, today: date | None = None) -> bool:
-    due = action.get("due")
-    return bool(due) and due <= (today or date.today()) + timedelta(days=DUE_SOON_DAYS)
 
 
 def todo_line(action: dict, due: date | None | str = "keep") -> str:
@@ -3123,49 +3119,6 @@ def all_tags() -> list[tuple[str, int]]:
             for t in read_tags(p):
                 counts[t] = counts.get(t, 0) + 1
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-
-
-RETAG_PROMPT = """Here is a note about a short social media video.
-Return ONLY a JSON object: {"tags": [...]} with 3-6 short topic tags,
-lowercase, words joined with "-", no "#". Prefer common, reusable tags,
-e.g. "python", "ai-tools", "github", "claude", "productivity", "communication".
-<<EXISTING>>
-NOTE:
-<<NOTE>>
-"""
-
-
-def tag_untagged_notes() -> list[tuple[str, list[str]]]:
-    """Add tags to older notes that don't have any. Returns (title, tags) per note."""
-    done = []
-    if not NOTES_DIR.exists():
-        return done
-    backup = new_backup_folder("retag")
-    for path in note_paths(NOTES_DIR):
-        if read_tags(path):
-            continue
-        existing = [t for t, _ in all_tags()][:30]
-        hint = ("Reuse these existing tags where they fit: " + ", ".join(existing)) if existing else ""
-        prompt = (RETAG_PROMPT.replace("<<EXISTING>>", hint)
-                  .replace("<<NOTE>>", note_summary_text(path)[:4000]))
-        tags = clean_tags(ask_ollama_json(prompt).get("tags", []))
-        if not tags:
-            continue
-        with _write_lock:                       # read after the AI: a tick made meanwhile is kept
-            lines = path.read_text(encoding="utf-8").splitlines()
-            existing_line = next((i for i, ln in enumerate(lines[:12]) if ln.startswith("- Tags:")), None)
-            if existing_line is not None:       # an empty '- Tags:' line: fill it in
-                lines[existing_line] = tags_line(tags)
-            else:                               # after the other '- Key: value' header lines
-                i = 2
-                while i < len(lines) and lines[i].startswith("- "):
-                    i += 1
-                lines.insert(i, tags_line(tags))
-            backup_note(path, backup)
-            write_text_atomic(path, "\n".join(lines) + "\n")
-        title = lines[0].lstrip("# ").strip()
-        done.append((title, tags))
-    return done
 
 
 SECTION_WEIGHT = {"title": 5, "Key points": 3, "Named": 3, "Countries": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
@@ -3913,8 +3866,20 @@ def news_roundup(today: date | None = None, days: int = 7) -> str:
     for kind, label in (("finance", "💰 Finance claims this week:"),
                         ("world-news", "🌍 World news this week:")):
         if found[kind]:
-            parts += ["", label, *[f"• {t[:150]}" for t in found[kind][-5:]]]
-    return "\n".join(parts) + ("\n" if parts else "")
+            parts += ["", label, *[f"• {full_sentences(t)}" for t in found[kind][-5:]]]
+    return "\n".join(parts)          # no trailing newline: the next part brings its own gap
+
+
+def full_sentences(text: str, limit: int = 150) -> str:
+    """As many whole sentences as fit in `limit` (always the whole first one),
+    so a claim is never cut mid-sentence."""
+    sentences = re.split(r"(?<=[.!?])\s+", " ".join(text.split()))
+    out = sentences[0]
+    for s in sentences[1:]:
+        if len(out) + 1 + len(s) > limit:
+            break
+        out += " " + s
+    return out
 
 
 def weekly_stats(today: date | None = None, days: int = 7) -> dict:
@@ -4170,6 +4135,14 @@ def load_state() -> dict:
 
 def save_state(state: dict) -> None:
     write_json_atomic(STATE_FILE, state)
+
+
+@_locked(_write_lock)
+def set_state(key: str, value) -> None:
+    """Save one value in the state file, so it is still there after a bot restart."""
+    state = load_state()
+    state[key] = value
+    save_state(state)
 
 
 # ---- what you need to do an action: link and key points ----------------------------------
@@ -5114,7 +5087,7 @@ How to talk:
   "/plan <number>" to get a ready-made prompt for Claude.
 - If a note lists something under "Claims to check", say it's not verified yet.
 - Small talk (hello, thanks, how are you) is fine: answer briefly and kindly.
-- When it helps, suggest a next step, e.g. "Want a reminder? /remind 2 friday".
+- When it helps, suggest a next step, e.g. "Want a reminder? /due 2 friday".
 - Use plain text only, no Markdown symbols like ** or ##.
 - You CANNOT change tasks or notes in this chat. Never say you marked, ticked, skipped,
   completed, deleted, added or changed anything. Instead suggest the right command,
@@ -5557,6 +5530,19 @@ def find_note_for_redo(query: str = "") -> Path | None:
 
 
 @_locked(_write_lock)
+def unhide_redo_notes() -> list[Path]:
+    """At start: a /redo hides its note as .redo while it downloads. If the bot was stopped
+    then, put the note back (a new note with that name is never overwritten)."""
+    back = []
+    for hidden in NOTES_DIR.glob("*.redo") if NOTES_DIR.is_dir() else []:
+        note = hidden.with_suffix(".md")
+        if not note.exists():
+            guard_write(note)
+            hidden.replace(note)
+            back.append(note)
+    return back
+
+
 def replace_note(old: Path, old_text: str, new: Path) -> Path:
     """/redo: put the new note's text into the old note's file (same name, same place, so
     there is never a second copy) and keep the old done/skipped to-dos. The just-saved new
@@ -5712,7 +5698,6 @@ def redo_from_saved(path: Path, category: str = "") -> tuple[Path, dict]:
     saved = saved_inputs(path)
     if saved is None:
         raise RedoNotPossible(MSG_NO_SAVED_TEXT)
-    old_text = path.read_text(encoding="utf-8")
     saved["transcript"] = fix_names(saved["transcript"])
     started = time.perf_counter()
     old_kind = note_sections(path).get("category", "")
@@ -5727,7 +5712,8 @@ def redo_from_saved(path: Path, category: str = "") -> tuple[Path, dict]:
                          saved["language"], saved["caption"], saved_at=saved["date"],
                          keep_existing=True)        # a _2 name next to the old note, for a moment
     try:
-        replace_note(path, old_text, new_path)
+        with _write_lock:          # read again: a Done tapped while the AI ran is kept
+            replace_note(path, path.read_text(encoding="utf-8"), new_path)
     except Exception:
         new_path.unlink(missing_ok=True)            # save_note never overwrites, so this is never `path`
         raise

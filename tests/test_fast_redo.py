@@ -299,3 +299,40 @@ def test_cancel_keeps_the_note(notes):
     path = old_note()
     message = press(ctx(redo_path=str(path)), "redo:no")
     assert message.edits == ["OK, kept the note as it is."] and path.exists()
+
+
+def test_a_done_tapped_while_the_fast_redo_runs_is_kept(notes, monkeypatch):
+    path = old_note()
+    fake_ai(monkeypatch, actions=("Install the Strix CLI tool",))
+    ask = p.ask_ollama_json
+
+    def slow_ai(prompt, schema=None):            # you tap Done while the AI is still working
+        tick("Install the Strix CLI tool")
+        return ask(prompt, schema)
+    monkeypatch.setattr(p, "ask_ollama_json", slow_ai)
+    p.redo_from_saved(path)
+    assert "Install the Strix CLI tool" not in [a["action"] for a in p.open_actions()]
+    assert "- [x] " in path.read_text(encoding="utf-8")
+
+
+def test_a_note_hidden_by_a_stopped_redo_comes_back_at_start(notes):
+    path = old_note()
+    hidden = path.with_suffix(".redo")
+    path.replace(hidden)                          # the bot stopped while /redo was downloading
+    assert p.unhide_redo_notes() == [path] and path.is_file() and not hidden.exists()
+
+
+def test_slow_redo_puts_the_note_back_when_it_is_stopped(notes, monkeypatch):
+    path = old_note()
+    async def stopped(*a, **k):
+        raise asyncio.CancelledError                # the bot stops mid-download
+    monkeypatch.setattr(bot, "note_from_link", stopped)
+    async def answer(*a, **k): pass
+    async def edit(*a, **k): pass
+    query = types.SimpleNamespace(data="redo:yes", answer=answer, edit_message_text=edit,
+                                  message=types.SimpleNamespace())
+    upd = types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1))
+    ctx = types.SimpleNamespace(user_data={"redo_path": str(path)})
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(bot.redo_button_pressed(upd, ctx))
+    assert path.is_file() and not path.with_suffix(".redo").exists()

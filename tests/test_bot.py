@@ -354,7 +354,9 @@ def test_download_gives_clear_error(tmp_path, monkeypatch):
 def run_due(text, monkeypatch):
     msg = FakeMessage(text)
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
-    ctx = types.SimpleNamespace(args=text.split()[1:])
+    upd.effective_chat = types.SimpleNamespace(id=1)
+    jobs = types.SimpleNamespace(get_jobs_by_name=lambda name: [], run_once=lambda *a, **k: None)
+    ctx = types.SimpleNamespace(args=text.split()[1:], job_queue=jobs)
     monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     asyncio.run(bot.due(upd, ctx))
     return msg.replies[-1]
@@ -364,11 +366,16 @@ def test_due_command(tmp_path, monkeypatch):
     monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
     (tmp_path / "a.md").write_text("# A\n\n## Action items\n- [ ] Learn Pandas\n", encoding="utf-8")
     assert "No actions have a due date" in run_due("/due", monkeypatch)
-    assert "Learn Pandas" in run_due("/due 1 in 3 days", monkeypatch)
+    reply = run_due("/due 1 in 3 days", monkeypatch)
+    assert "Learn Pandas" in reply and "I'll remind you" in reply      # /due also reminds (was /remind)
+    assert len(bot.processor.load_reminders()) == 1
     assert "📅" in (tmp_path / "a.md").read_text(encoding="utf-8")
     assert "Learn Pandas" in run_due("/due", monkeypatch)
     assert "don't understand" in run_due("/due 1 banana", monkeypatch)
+    assert len(bot.processor.load_reminders()) == 1                     # a typo keeps the reminder
     assert "Removed" in run_due("/due 1 off", monkeypatch)
+    assert bot.processor.load_reminders() == []                         # off removes the reminder too
+    assert first_matching_handler("/remind 1 friday") == first_matching_handler("/due 1 friday")
     assert "/due" in first_matching_handler("/due 1 friday") or first_matching_handler("/due 1 friday") == "due"
 
 
@@ -706,10 +713,11 @@ def test_undocleanup_command(tmp_path, monkeypatch):
     ctx = types.SimpleNamespace(user_data={})
     show_cleanup(ctx)
     replies, _ = press_cleanup("cleanup:yes", ctx)
-    assert "/undocleanup" in replies[0] and len(bot.processor.open_actions()) == 1
+    assert "/undo " in replies[0] and len(bot.processor.open_actions()) == 1
     asyncio.run(bot.undo_cleanup_cmd(upd, None))
     assert "Put back 2 of 2" in sent[1] and len(bot.processor.open_actions()) == 3
-    assert first_matching_handler("/undocleanup") is not None
+    assert first_matching_handler("/undo") is not None
+    assert first_matching_handler("/undocleanup") == first_matching_handler("/undo")   # old name works
 
 
 # ---- nudge with details, Get prompt, save one do one ---------------------------------------
@@ -834,17 +842,23 @@ def test_usage_lists_never_used_commands(monkeypatch):
                                 effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.usage(upd, types.SimpleNamespace(application=bot.build_app())))
     unused = sent[0].split("candidates to hide:\n")[1].split()
-    assert "/retag" in unused and "/todo" not in unused and "/usage" in unused
+    assert "/usage" in unused and "/todo" not in unused
+    assert not {"/retag", "/stats", "/remember", "/remind", "/undocleanup"} & set(unused)   # gone or old names
     assert "tdoo" not in sent[0] and "1× /todo" in sent[0]
 
 
 def test_same_command_within_a_minute_runs_once(monkeypatch):
     bot._last_command.clear()
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     clock = [1000.0]
     monkeypatch.setattr(bot.time, "monotonic", lambda: clock[0])
+    replies = []
+    async def reply_text(text, **k):
+        replies.append(text)
     def send(text):
-        upd = types.SimpleNamespace(message=types.SimpleNamespace(text=text),
-                                    effective_chat=types.SimpleNamespace(id=1))
+        upd = types.SimpleNamespace(message=types.SimpleNamespace(text=text, reply_text=reply_text),
+                                    effective_chat=types.SimpleNamespace(id=1),
+                                    effective_user=types.SimpleNamespace(id=1))
         try:
             asyncio.run(bot.skip_repeat(upd, None))
             return "ran"
@@ -852,6 +866,7 @@ def test_same_command_within_a_minute_runs_once(monkeypatch):
             return "skipped"
     assert send("/weekly") == "ran"
     assert send("/weekly.") == "skipped"                 # the same command, a moment later
+    assert replies == ["Already sent above ☝️"]     # not silent
     assert send("/done 2") == "ran" and send("/done 3") == "ran"   # other words: runs
     clock[0] += 61
     assert send("/done 3") == "ran"                      # a minute later: runs again
@@ -1216,3 +1231,14 @@ def test_ask_long_reply_is_split_and_buttons_go_last(tmp_path, monkeypatch):
     assert len(sent) > 1 and all(len(t) <= 4000 for t, _ in sent)
     assert [m is not None for _, m in sent] == [False] * (len(sent) - 1) + [True]
     assert sum(t.count("x" * 1500) for t, _ in sent) == 4                    # nothing lost
+
+
+def test_command_clean_up_old_names_and_removed_commands():
+    assert first_matching_handler("/remember") == first_matching_handler("/quiz")
+    assert first_matching_handler("/remind 1 friday") == first_matching_handler("/due 1 friday")
+    assert first_matching_handler("/undocleanup") == first_matching_handler("/undo")
+    unknown = first_matching_handler("/not_a_command")
+    assert first_matching_handler("/stats") == unknown and first_matching_handler("/retag") == unknown
+    listed = {line.split(" - ")[0] for line in
+              open(bot.Path(bot.__file__).with_name("botfather-commands.txt"), encoding="utf-8")}
+    assert not {"stats", "retag", "remember", "remind", "undocleanup"} & listed and "undo" in listed

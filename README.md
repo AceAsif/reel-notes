@@ -43,12 +43,11 @@ Reel video ───────────────────────
 | `/done 2` | Ticks off item 2 (or several: `/done 1 3 4`). Tapped by mistake? The ↩️ Undo button under the reply (and under a nudge Done) puts it back to open |
 | `/done` | Lists what you finished, newest first, 10 per page (with what you learned) |
 | `/done week` | The same, for the last 7 days |
-| `/remind 3 friday` | Reminds you about `/todo` item 3. Understands `tomorrow 5pm`, `monday`, `in 2 hours`, `in 3 days`, `next week`, `20/11 9am`, `25 dec`. No time means 9:00 am. The reminder has ✅ Done / ⏭ Skip / ⏰ Tomorrow buttons, and a reminder missed while the PC was off is sent when the bot starts again |
+| `/due 3 friday` | Gives `/todo` item 3 a due date **and** reminds you then. Understands `tomorrow 5pm`, `monday`, `in 2 hours`, `in 3 days`, `next week`, `20/11 9am`, `25 dec`. No time means 9:00 am. The reminder has ✅ Done / ⏭ Skip / ⏰ Tomorrow buttons, and a reminder missed while the PC was off is sent when the bot starts again. `/due 3 off` removes both. (`/remind` still works: it is the old name) |
 | `/reminders`, `/unremind 1` | List upcoming reminders, or cancel one. Actions with a reminder show 🔔 in `/todo` |
 | `/skip 3` | Drops an action you've decided not to do. It's kept in the note as `- [-]` but hidden from `/todo` |
-| *(type a normal message)* | **Chat mode**: talk to the bot about your notes, e.g. *"what did I save about Claude?"*, then follow-ups like *"how do I install it?"*. It uses only facts from your notes (with the notes listed under the reply) and remembers the last 6 back-and-forth messages. Runs on your local Ollama model, free and private. You can also **ask it to do things**: *"I finished the Hallmark task"* or *"skip the BLA one"* finds the matching open action and asks first (✅ Yes, tick it / Not this one / Cancel); nothing changes until you press Yes. *"show my todo list"*, *"how did I do this week?"*, *"find my notes about strix"*, *"open the strix note"*, *"which videos did I save twice?"* and *"list my tools"* run `/todo`, `/stats`, `/search`, `/note`, `/dupes` and `/tools`. A normal chat reply never claims it changed anything |
+| *(type a normal message)* | **Chat mode**: talk to the bot about your notes, e.g. *"what did I save about Claude?"*, then follow-ups like *"how do I install it?"*. It uses only facts from your notes (with the notes listed under the reply) and remembers the last 6 back-and-forth messages. Runs on your local Ollama model, free and private. You can also **ask it to do things**: *"I finished the Hallmark task"* or *"skip the BLA one"* finds the matching open action and asks first (✅ Yes, tick it / Not this one / Cancel); nothing changes until you press Yes. *"show my todo list"*, *"how did I do this week?"*, *"find my notes about strix"*, *"open the strix note"*, *"which videos did I save twice?"* and *"list my tools"* run `/todo`, the 7-day summary, `/search`, `/note`, `/dupes` and `/tools`. A normal chat reply never claims it changed anything |
 | `/plan 2` | Turns note 2 (from `/notes`, `/search`, `/tag` or a chat reply) into a **ready-to-paste prompt for Claude** in ART format (Act as / Request / Terms: Instructions, Constraints, Output). Built only from the note: open actions, key points, links and claims to verify. Add your own goal: `/plan 2 I want to use it in my bot` |
-| `/remember` | One older note's key quote or key point, to refresh your memory (🔁 for another) |
 | `/month`, `/month last` | Your learning this month so far, or last month: topics, reels saved, actions finished. An action shown under *What you learned* with its lesson is not listed again under *What you finished* |
 | `/newchat` | Forget the current conversation and start fresh |
 | `/ask your question` | Answers from **your saved notes only**, e.g. `/ask which tools help Claude remember things?`. Finds notes like `/search` (by meaning), then the local AI says what each note says, grouped by note, with its date, open to-dos and an Open button. If no note matches, it says so and does not ask the AI |
@@ -63,18 +62,16 @@ Reel video ───────────────────────
 | `/tag python` | Shows notes tagged `#python`. `/tag ai` also matches `#ai-tools` |
 | `/topic claude` | A cheat sheet for one tag: the local AI merges the key points of your 8 newest `#claude` notes into one short page (main ideas, tools, one next step picked only from the open action items of those notes, and the 5 most useful "Claims to check" (security first, then money, then product facts), with a *More claims* button for the rest; "comment X and I'll send you..." lines fold into one *Engagement bait* line; a claim is never the next step), with the source notes and Open buttons under it. `/topic` alone shows tag buttons |
 | `/tag` | On its own: shows buttons for your 12 most-used tags; tap one to see its notes |
-| `/retag` | Adds tags to older notes saved before tags existed. A copy of each changed note goes to `backup/` in the notes folder first (the newest 10 backups are kept) |
 | `/renametag claudie claude` | Renames a tag in every note (merges it if the new tag is already used). A copy of each changed note goes to `backup/` in the notes folder first (the newest 10 backups are kept) |
 | `/nudge` | One action to do right now, with the link, two key points and buttons: ✅ Done, ⏭ Skip, 🔁 Another one, 📖 Open note, 🤖 Get prompt (🤖 actions only) |
 | `/prompt 3` | A ready prompt for action 3 of your last `/todo`, to paste into Claude |
-| `/cleanup` | Skip junk and extra old actions (asks first). `/undocleanup` puts the last clean-up back |
+| `/cleanup` | Skip junk and extra old actions (asks first). `/undo` puts the last clean-up back |
 | `/usage` | How often you used each command (only the names are counted), and the ones never used |
-| `/stats` | The last 7 days: reels saved, actions done and skipped, top topics |
 | `/weekly` | Sends the Sunday weekly review now. The Sunday review still comes as usual |
-| `/review` | **Old notes, Keep or Drop.** Shows your oldest notes that still have open actions, one at a time (5 per round). ✅ Keep leaves them (the note comes back after 30 days); 🗑 Drop skips all its open actions (`/undocleanup` puts them back) |
+| `/review` | **Old notes, Keep or Drop.** Shows your oldest notes that still have open actions, one at a time (5 per round). ✅ Keep leaves them (the note comes back after 30 days); 🗑 Drop skips all its open actions (`/undo` puts them back) |
 | `/habit` | **One habit at a time.** Pick ONE 🧠 habit action. For 7 days the bot asks each evening (`HABIT_TIME`, default 20:00) "Did you do it today?". After 7 days: ✅ It's a habit now (ticked done), 🔁 One more week, or 🗑 Drop it. Picking another habit replaces the current one |
 | `/quiz` | **Quiz from your notes.** The local AI makes one multiple-choice question (A / B / C) from the key points of a random note saved 3 or more days ago. Tap an answer to see if you were right, the reason, and which note it came from (`/note 1` opens it). 🧩 Next question asks another |
-| `/triage` | **Sort the pile, 10 at a time.** Shows your 10 oldest open actions, each with ✅ Do now, ⏳ Later and 🗑 Drop. Do now adds it to ⭐ Pick 3 for the week (if 3 are already picked, it says Pick 3 is full and changes nothing). Later keeps it and hides it from `/triage` for 30 days. Drop skips it (`/undocleanup` puts it back). ➡️ Next 10 shows the next ones |
+| `/triage` | **Sort the pile, 10 at a time.** Shows your 10 oldest open actions, each with ✅ Do now, ⏳ Later and 🗑 Drop. Do now adds it to ⭐ Pick 3 for the week (if 3 are already picked, it says Pick 3 is full and changes nothing). Later keeps it and hides it from `/triage` for 30 days. Drop skips it (`/undo` puts it back). ➡️ Next 10 shows the next ones |
 | `/week` | **Pick 3 for this week.** Shows your top 8 open actions as buttons (picks, then oldest first). Tap up to 3; tap again to remove. The daily nudge then uses only your picks, and `/todo` shows them at the top under ⭐ This week. The last row sets **when to do them**: 📅 day and 🕙 time (default Saturday 10:00, in your `TIMEZONE`). Each tap moves to the next day or time. At that time the bot sends your open picks, each with a ✅ Done button |
 | `/file 1` | Sends note 1 (from your last `/notes`, `/search` or `/tag`) as a `.md` file |
 | `/delete 1` | Moves note 1 (from your last `/notes`) to the `deleted` folder, after Yes. `/undelete` puts it back; with several deleted, it shows the last 10 to pick from |
@@ -82,7 +79,7 @@ Reel video ───────────────────────
 | `/checklinks` | Checks every link in all saved notes once, in the background, and marks a dead one with ⚠️ not checked (the link is kept). GitHub links: the repo or user must exist (GitHub API). Other links: the page must load (HEAD, then GET, 6 s timeout). Only a clear 404 or 410 marks a link; a timeout, network error, rate limit or blocked check does not. Instagram, Facebook, LinkedIn, TikTok, Threads and X links are skipped (they need a login). Links in the transcript, on-screen text, caption and Source line are not checked. Only the link is sent. Replies with the counts: checked, marked, skipped. New notes get the same check when they are saved |
 | `/fixname cloud code -> Claude Code` | Fixes a name that speech-to-text mishears. The pair is saved in `name_fixes.local.json` (not in git) and fixed in the transcript of every new note before the AI reads it. The newest note is fixed now too |
 
-**Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, from your picks first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Below it come one **⚡ quick win** (a short action, one the AI can do first) and up to 3 **old actions to skip?** (open 30+ days, no due date, never reminded), each with a ⏭ Skip button. Every Sunday at 9:00 a **weekly review** sends your stats, what you finished this week and up to 5 old actions to skip. Then it asks you to **pick 3 for this week** (same buttons as `/week`); last week's picks are cleared first. While any pick is open, the morning nudge uses only your picks. When all are done or dropped, the nudge goes back to normal and suggests `/week`. Nothing is skipped without a button press, and `/undocleanup` puts the last skip back. When the nudge has shown you the same action 3 times and it is still open, the bot asks **Keep or drop?** once (Keep counts from zero again; Drop skips it, and `/undocleanup` puts it back). Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
+**Automatic messages:** every morning at 8:00 a **daily nudge** sends one action, from your picks first (change the time with `NUDGE_TIME` in `.env`, or set it to `off`). Below it come one **⚡ quick win** (a short action, one the AI can do first) and up to 3 **old actions to skip?** (open 30+ days, no due date, never reminded), each with a ⏭ Skip button. Every Sunday at 9:00 a **weekly review** sends your stats, what you finished this week and up to 5 old actions to skip. Then it asks you to **pick 3 for this week** (same buttons as `/week`); last week's picks are cleared first. While any pick is open, the morning nudge uses only your picks. When all are done or dropped, the nudge goes back to normal and suggests `/week`. Nothing is skipped without a button press, and `/undo` puts the last skip back. When the nudge has shown you the same action 3 times and it is still open, the bot asks **Keep or drop?** once (Keep counts from zero again; Drop skips it, and `/undo` puts it back). Every Wednesday at 7:00 pm one **older note resurfaces** (`RESURFACE=off` to stop it). On the 1st of each month at 9:30 am you get a **monthly learning summary**. Ticked actions get a date (`✅ 2026-11-13`, or `❌` for skipped), the same format as the Obsidian Tasks plugin.
 
 **No priorities.** Pick 3 (`/week`) replaced priorities. Old notes may still have a 🔥 or 🔽 mark; the bot ignores it.
 
@@ -158,7 +155,7 @@ Send a message that is **only a link** to any other web page (a blog post, a doc
 ## Auto lookups for 🔗 actions
 
 When the nudge (`/nudge`, the morning nudge, or 🔁 Another one) shows a 🔗 "look up / set up" action whose note has a page link for that tool, the bot reads the page for you. For a GitHub link it reads the README (or the file, for a file link), never the GitHub web page. Only 🔗 actions get a lookup, never 🤖 or 🧠. The local AI sums it up in about 5 lines, then asks **✅ Try it** or **🗑 Drop it**.
-- Try it adds the action to ⭐ Pick 3 (if there is room) and gives a ✅ Done button for when you have tried it. Drop it skips it (`/undocleanup` puts it back). Nothing is ticked done without your tap.
+- Try it adds the action to ⭐ Pick 3 (if there is room) and gives a ✅ Done button for when you have tried it. Drop it skips it (`/undo` puts it back). Nothing is ticked done without your tap.
 - Only the page address leaves this PC (one request). The summary is made by the local AI.
 - No page link (only the reel), or a YouTube, Facebook, Instagram or TikTok link: no lookup. A page that can't be read is skipped quietly (no error under the nudge).
 
@@ -206,7 +203,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 - `/cleanup` shows what it would skip and asks first. Tap **Yes** to do it.
 - It skips: (1) old "comment X / DM me" actions, (2) the extra actions in a note that has more than one, and (3) a "Habit to try" that says the same thing as an action in the same note (older notes have both, so the same idea is in `/todo` twice). It keeps the best action per note, anything with a due date, and every other "Habit to try". For (3) it keeps the action and skips the habit, unless only the habit has a due date.
 - "The same thing" is decided by shared words, without AI. Words about *when* ("every morning") are ignored.
-- `/undocleanup` puts the last clean-up back.
+- `/undo` puts the last clean-up back.
 - Skipped actions stay in the note, marked ❌. Nothing is deleted.
 - The Sunday review suggests `/cleanup` when you have more than 30 open actions.
 
@@ -215,7 +212,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 - **The nudge has what you need:** the action, its main link (a real link first, otherwise the saved reel), two key points, and an **📖 Open note** button.
 - **🤖 Get prompt:** for an action the AI can help with, one tap gives a ready prompt (ART format, built only from the note, no AI call). `/prompt 3` does the same for action 3 of your last `/todo`.
 - **Save one, do one:** when you save a new reel and you have ticked **nothing in the last 7 days**, the bot also shows ONE older action with ✅ Done / ❌ Drop it. It never blocks the new note, and it asks at most once a day.
-- **Undo:** `/undocleanup` puts back the actions the last `/cleanup` skipped (only the last one is remembered).
+- **Undo:** `/undo` puts back the actions the last `/cleanup` skipped (only the last one is remembered).
 - **Usage:** `/usage` shows how many times you used each command, and lists the commands never used (candidates to hide), so unused ones can be removed by fact. Only the command name is counted, never your message text. The counts are in `bot_state.json` (not in git).
 - **Search:** "what did I save about AI and uv?" now finds short topic words like AI and uv, and ignores words like "did" and "save".
 
@@ -232,7 +229,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 
 ## Numbers in /todo
 
-- `/done 3`, `/skip 3`, `/due 3 friday` and `/remind 3 friday` use the numbers from the **last `/todo` you saw**.
+- `/done 3`, `/skip 3`, and `/due 3 friday` use the numbers from the **last `/todo` you saw**.
 - The numbers stay the same until you send `/todo` again, even if a new note arrives.
 
 ## When the PC was off
@@ -248,8 +245,8 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 
 ## Due dates
 
-- `/due 3 friday` gives action 3 a due date. Also: `tomorrow`, `next week`, `in 5 days`, `20/11`, `2026-11-20`. Several at once: `/due 2 5 friday`.
-- `/due 3 off` removes it. `/due` on its own lists every action with a date.
+- `/due 3 friday` gives action 3 a due date and a reminder (9:00 am, or the time you give). Also: `tomorrow`, `next week`, `in 5 days`, `20/11`, `2026-11-20`. Several at once: `/due 2 5 friday`.
+- `/due 3 off` removes the date and the reminder. `/due` on its own lists every action with a date.
 - Actions that are overdue or due in the next 2 days go to the top of `/todo` under **⏰ DUE SOON**.
 - The morning nudge picks an overdue or due-today action first. The Sunday review lists overdue actions and what's due this week.
 - In the note it looks like `- [ ] Learn Pandas 📅 2026-11-20` (the Obsidian Tasks format).
@@ -380,7 +377,7 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 
 - Open it from the tray icon: **Open board**. Or go to `http://127.0.0.1:47322` while the bot runs.
 - It runs inside the bot, on this PC only. Other devices can't reach it.
-- The buttons do the same as the bot: Done = `/done`, Drop = Drop in `/triage` (`/undocleanup` puts it back), Pick = a tap in `/week`. When Pick 3 is full, nothing changes.
+- The buttons do the same as the bot: Done = `/done`, Drop = Drop in `/triage` (`/undo` puts it back), Pick = a tap in `/week`. When Pick 3 is full, nothing changes.
 - Dark or light: the button at the top right. The browser remembers your choice.
 
 ## Settings (`.env`)

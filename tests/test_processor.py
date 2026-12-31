@@ -820,19 +820,6 @@ def test_repo_name_at_end_of_sentence(monkeypatch):
     assert seen == ["/repos/a/repo"]
 
 
-def test_retag_fills_empty_tags_line_once(tmp_path, monkeypatch):
-    monkeypatch.setattr(p, "NOTES_DIR", tmp_path)
-    note = tmp_path / "2026-11-10_0900_a.md"
-    note.write_text("# A\n\n- Date: x\n- Tags: \n\n## Summary\nHi\n", encoding="utf-8")
-    monkeypatch.setattr(p, "ask_ollama_json", lambda prompt, **k: {"tags": ["python"]})
-    for _ in range(2):                                  # a second /retag must change nothing
-        p.tag_untagged_notes()
-    text = note.read_text(encoding="utf-8")
-    assert text.count("- Tags:") == 1 and "- Tags: #python" in text
-    copies = list((tmp_path / p.BACKUP_SUBDIR).glob("*_retag/*.md"))      # one copy, from before the change
-    assert len(copies) == 1 and "- Tags: \n" in copies[0].read_text(encoding="utf-8")
-
-
 def test_notes_ready(tmp_path, monkeypatch):
     monkeypatch.setattr(p, "NOTES_DIR", tmp_path / "missing")
     assert not p.notes_ready()

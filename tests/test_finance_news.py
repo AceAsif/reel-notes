@@ -134,5 +134,14 @@ def test_weekly_roundup(notes, monkeypatch):
     p.save_note(p.summarise("x", "", ""), "t", "", "src", saved_at=datetime(2026, 12, 25, 10, 0))
     text = p.news_roundup(date(2026, 12, 26))
     assert text == ("\n💰 Finance claims this week:\n• VOO doubles your money.\n"
-                    "\n🌍 World news this week:\n• Elections were held.\n")
+                    "\n🌍 World news this week:\n• Elections were held.")
     assert p.news_roundup(date(2027, 3, 1)) == ""
+
+
+def test_roundup_line_ends_at_a_full_sentence():
+    claim = ("Some investors say gold beats stocks over ten years while others say the data "
+             "is cherry picked. A third sentence that is much too long to fit in the line at all.")
+    assert p.full_sentences(claim) == ("Some investors say gold beats stocks over ten years while "
+                                       "others say the data is cherry picked.")
+    assert p.full_sentences("One. Two.") == "One. Two."
+    assert p.full_sentences("x" * 200) == "x" * 200       # one long sentence is kept whole
