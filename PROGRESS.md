@@ -10,11 +10,13 @@ Last updated: 2026-12-31
 - Step 5: /redo puts its hidden note back in a finally block, and at start (`unhide_redo_notes`, before pending links resume). /redo fast reads the note again just before it writes, under the write lock, so a Done tapped meanwhile is kept.
 - Step 7: Removed /stats (the 7-day summary stays in the weekly review and chat) and /retag (with tag_untagged_notes). /remember is now /quiz, /remind is now /due, /undocleanup is now /undo; old names still work, hidden from /help, BotFather list and /usage. Removed unused is_due_soon. Help, README, HANDOVER, botfather-commands.txt updated.
 
+- Step 8: Chat simulator 25/25 PASS. Ponytail review: fixed 2 findings (/due with a bad time no longer drops the old reminder; strangers get no "Already sent above").
+
 ## In progress
 - Nothing.
 
 ## Next step
-- Step 8: Chat simulator, review, PR.
+- Owner: merge the PR, restart the bot from the tray, run the Telegram test steps in the PR.
 
 ## Decisions
 - Step 2: the reply is for every repeated command, not only /todo and /week (same guard, one line).

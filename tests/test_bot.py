@@ -372,6 +372,7 @@ def test_due_command(tmp_path, monkeypatch):
     assert "📅" in (tmp_path / "a.md").read_text(encoding="utf-8")
     assert "Learn Pandas" in run_due("/due", monkeypatch)
     assert "don't understand" in run_due("/due 1 banana", monkeypatch)
+    assert len(bot.processor.load_reminders()) == 1                     # a typo keeps the reminder
     assert "Removed" in run_due("/due 1 off", monkeypatch)
     assert bot.processor.load_reminders() == []                         # off removes the reminder too
     assert first_matching_handler("/remind 1 friday") == first_matching_handler("/due 1 friday")
@@ -848,6 +849,7 @@ def test_usage_lists_never_used_commands(monkeypatch):
 
 def test_same_command_within_a_minute_runs_once(monkeypatch):
     bot._last_command.clear()
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
     clock = [1000.0]
     monkeypatch.setattr(bot.time, "monotonic", lambda: clock[0])
     replies = []
@@ -855,7 +857,8 @@ def test_same_command_within_a_minute_runs_once(monkeypatch):
         replies.append(text)
     def send(text):
         upd = types.SimpleNamespace(message=types.SimpleNamespace(text=text, reply_text=reply_text),
-                                    effective_chat=types.SimpleNamespace(id=1))
+                                    effective_chat=types.SimpleNamespace(id=1),
+                                    effective_user=types.SimpleNamespace(id=1))
         try:
             asyncio.run(bot.skip_repeat(upd, None))
             return "ran"

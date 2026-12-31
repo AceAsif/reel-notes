@@ -1012,12 +1012,14 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     now_numbers = shown_numbers(context, numbers)
     actions = await asyncio.to_thread(processor.open_actions)
     picked = [actions[n - 1] for n in sorted(set(now_numbers)) if 1 <= n <= len(actions)]
-    for a in picked:                                  # a new date (or none) replaces the old reminder
-        await asyncio.to_thread(processor.remove_reminder, processor.action_id(a))
-        for job in context.job_queue.get_jobs_by_name(f"remind:{processor.action_id(a)}"):
-            job.schedule_removal()
-    at = None
+
+    async def drop_old_reminders():                   # a new date (or none) replaces the old reminder
+        for a in picked:
+            await asyncio.to_thread(processor.remove_reminder, processor.action_id(a))
+            for job in context.job_queue.get_jobs_by_name(f"remind:{processor.action_id(a)}"):
+                job.schedule_removal()
     if when.lower() in ("off", "none", "clear", "remove"):
+        await drop_old_reminders()
         changed = await asyncio.to_thread(processor.set_due, now_numbers, None)
         msg = "🗑 Removed the due date from:" if changed else "No action with that number."
     else:
@@ -1026,8 +1028,9 @@ async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await update.message.reply_text(
                 f"I don't understand “{when}” (or it's in the past). Try: friday, tomorrow 5pm, "
                 "next week, in 3 days, in 2 hours, 20/11, 2026-11-20")
-            return
-        changed = await asyncio.to_thread(processor.set_due, now_numbers, day)
+            return                                    # a typo keeps the old reminder
+        await drop_old_reminders()
+        changed =await asyncio.to_thread(processor.set_due, now_numbers, day)
         msg = f"📅 Due {processor.due_label(day)[2:]}:" if changed else "No action with that number."
         now = datetime.datetime.now(TIMEZONE)
         at = processor.parse_when(when, now)          # /due also reminds you (it was /remind)
@@ -3014,8 +3017,9 @@ async def skip_repeat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     _last_command[update.effective_chat.id] = (key, now)
     if last and last[0] == key and now - last[1] < REPEAT_SECONDS:
         print(f"skipped a repeated /{key[0]} (sent again within {REPEAT_SECONDS} s)", flush=True)
-        with contextlib.suppress(NetworkError, TimedOut):   # say so, so it is not silent
-            await update.message.reply_text("Already sent above ☝️")
+        if is_allowed(update):                              # say so, so it is not silent
+            with contextlib.suppress(NetworkError, TimedOut):
+                await update.message.reply_text("Already sent above ☝️")
         raise ApplicationHandlerStop
 
 
