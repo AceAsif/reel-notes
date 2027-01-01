@@ -2637,7 +2637,12 @@ NOT_PHONE_RE = re.compile(r"\d{4}-\d{2}-\d{2}|(?:(?:19|20)\d\d[ -]?)+")
 def _phone(m: re.Match) -> str:
     s = m.group(0)
     digits = sum(ch.isdigit() for ch in s)
-    return "[phone removed]" if 8 <= digits <= 13 and not NOT_PHONE_RE.fullmatch(s.strip()) else s
+    groups = re.findall(r"\d+", s)
+    if NOT_PHONE_RE.fullmatch(s.strip()) or all(len(g) <= 2 for g in groups):
+        return s                                   # a date, years, or counting "1 2 3 4 5 6 7 8"
+    if 14 <= digits <= 19 and len(groups) <= 5:
+        return "[card number removed]"
+    return "[phone removed]" if 8 <= digits <= 13 else s
 
 
 def scrub_private(text: str) -> str:

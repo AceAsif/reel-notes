@@ -1553,3 +1553,9 @@ def test_scrub_private_removes_emails_and_phone_numbers():
     assert "2026-12-31" in out and "$1,299" in out and "Step 3 of 10" in out and "Version 12345" in out
     assert "Years 2025 2026" in out
     assert p.scrub_private("") == ""
+
+
+def test_scrub_private_card_numbers_and_counting():
+    out = p.scrub_private("Card 4111 1111 1111 1111 exp 12/29. Count 1 2 3 4 5 6 7 8 9. Call +1 (415) 555-2671")
+    assert "4111" not in out and "[card number removed]" in out
+    assert "Count 1 2 3 4 5 6 7 8 9" in out and "[phone removed]" in out and "555" not in out
