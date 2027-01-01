@@ -1,3 +1,16 @@
+# Progress - Privacy scrub of on-screen text (feature plan Jan 2027, reel-notes 49)
+Branch: feature/privacy-scrub (made from main)
+Last updated: 2027-01-01
+
+## Done
+- processor.scrub_private(): email addresses -> [email removed]; phone numbers (8-13 digits with
+  spaces, dashes or brackets, optional +) -> [phone removed]; dates, year lists and prices kept.
+- save_note writes the "## On-screen text" section through it (the local AI still sees the text).
+- Tests: 1157 pass (2 new: the rules, and a saved note).
+
+## Next step
+- Owner: review and merge, restart from the tray.
+
 # Progress - Fitness note type
 Branch: feature/fitness-type
 Last updated: 2027-01-01

@@ -1796,7 +1796,7 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
         transcript or "(no speech)",
         "",
         "## On-screen text",
-        *fenced(screen or "(none)"),
+        *fenced(scrub_private(screen) or "(none)"),
         "",
     ]
     if caption:
@@ -2625,6 +2625,24 @@ def motivation_lines(data: dict) -> list[str]:
     if data.get("habit"):
         lines += ["## Habit to try", f"- [ ] [open] {habit_prefix(data)}{data['habit']}", ""]
     return lines
+
+
+EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+# A phone number: digits with spaces, dashes or (brackets) between, 8 to 13 digits in all, with an
+# optional + in front. Dates (2026-12-31), a list of years (2025 2026) and prices ($1,299) are kept.
+PHONE_RE = re.compile(r"(?<![\w$.,])\+?\(?\d[\d ()-]{6,}\d(?![\w.,]\d)")
+NOT_PHONE_RE = re.compile(r"\d{4}-\d{2}-\d{2}|(?:(?:19|20)\d\d[ -]?)+")
+
+
+def _phone(m: re.Match) -> str:
+    s = m.group(0)
+    digits = sum(ch.isdigit() for ch in s)
+    return "[phone removed]" if 8 <= digits <= 13 and not NOT_PHONE_RE.fullmatch(s.strip()) else s
+
+
+def scrub_private(text: str) -> str:
+    """On-screen text (often a screenshot you sent) without email addresses or phone numbers."""
+    return PHONE_RE.sub(_phone, EMAIL_RE.sub("[email removed]", text or ""))
 
 
 def fenced(text: str) -> list[str]:

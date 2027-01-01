@@ -1541,3 +1541,15 @@ def test_same_action_twice_in_one_note_gets_its_own_id(notes):
     a = p.action_key(notes / "2026-01-01_0900_a.md", "Read it")
     assert ids == [a, p.action_key(notes / "2026-01-01_0900_a.md", "Other"), a + "-2",
                    p.action_key(notes / "2026-01-02_0900_b.md", "Read it")]
+
+
+def test_scrub_private_removes_emails_and_phone_numbers():
+    text = ("Call 0412 345 678 or +61 3 6234 5678 or (03) 6234 5678 or 0412-345-678.\n"
+            "Mail me at jane.doe+work@example.com.au\n"
+            "Save 20% on 2026-12-31. Price $1,299. Step 3 of 10. Version 12345. Years 2025 2026.")
+    out = p.scrub_private(text)
+    assert "0412" not in out and "6234" not in out and "example.com" not in out
+    assert out.count("[phone removed]") == 4 and "[email removed]" in out
+    assert "2026-12-31" in out and "$1,299" in out and "Step 3 of 10" in out and "Version 12345" in out
+    assert "Years 2025 2026" in out
+    assert p.scrub_private("") == ""
