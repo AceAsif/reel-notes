@@ -2110,6 +2110,11 @@ async def daily_nudge(context: ContextTypes.DEFAULT_TYPE) -> None:
             text = (text + "\n\n🎉 Your picks for this week are all done. Pick 3 more: /week").strip()
         if text:
             await context.bot.send_message(context.job.chat_id, text, reply_markup=buttons)
+    if await asyncio.to_thread(processor.gentle_reminder_due):
+        await context.bot.send_message(
+            context.job.chat_id,
+            f"🌱 A quiet week: nothing saved or done in {processor.QUIET_WEEK_DAYS} days. That's OK. "
+            "When you are ready, one small step is enough: /nudge")
 
 
 async def list_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
