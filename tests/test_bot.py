@@ -544,7 +544,10 @@ def test_job_rules_follow_settings(monkeypatch):
     monkeypatch.setattr(bot, "RESURFACE", "off")
     monkeypatch.setattr(bot, "YTDLP_UPDATE_TIME", "25:99")          # wrong value = off
     monkeypatch.setattr(bot, "HABIT_TIME", "off")
+    monkeypatch.setattr(bot, "LINKCHECK_MONTHLY", "off")
     assert set(bot.job_rules()) == {"weekly", "monthly", "picks"}
+    monkeypatch.setattr(bot, "LINKCHECK_MONTHLY", "on")
+    assert bot.job_rules()["linkcheck"] == {"every": "month", "day": 1, "at": (10, 0)}
     monkeypatch.setattr(bot, "NUDGE_TIME", "07:30")
     assert bot.job_rules()["nudge"] == {"every": "day", "at": (7, 30)}
 
@@ -1242,3 +1245,18 @@ def test_command_clean_up_old_names_and_removed_commands():
     listed = {line.split(" - ")[0] for line in
               open(bot.Path(bot.__file__).with_name("botfather-commands.txt"), encoding="utf-8")}
     assert not {"stats", "retag", "remember", "remind", "undocleanup"} & listed and "undo" in listed
+
+
+def test_monthly_linkcheck_sends_the_counts(monkeypatch):
+    sent = []
+
+    async def send_message(chat_id, text, **k):
+        sent.append((chat_id, text))
+    monkeypatch.setattr(bot.processor, "check_all_links", lambda: {"checked": 12, "marked": 2, "skipped": 1})
+    ctx = types.SimpleNamespace(job=types.SimpleNamespace(chat_id=7), bot=types.SimpleNamespace(send_message=send_message))
+    asyncio.run(bot.monthly_linkcheck(ctx))
+    assert sent[0][0] == 7 and "Monthly link check: 12 checked, 2 marked" in sent[0][1]
+    assert bot._checklinks_running is False
+    monkeypatch.setattr(bot, "_checklinks_running", True)          # a /checklinks is running: no second one
+    asyncio.run(bot.monthly_linkcheck(ctx))
+    assert len(sent) == 1

@@ -2454,6 +2454,7 @@ async def reminder_button_pressed(update: Update, context: ContextTypes.DEFAULT_
 # ---- resurface old notes --------------------------------------------------------
 
 RESURFACE = os.getenv("RESURFACE", "on").strip().lower()   # "off" to disable
+LINKCHECK_MONTHLY = os.getenv("LINKCHECK_MONTHLY", "on").strip().lower()   # "off": no link check on the 1st
 
 
 def resurface_message(shift: int = 0) -> tuple[str, InlineKeyboardMarkup | None, Path | None]:
@@ -2558,6 +2559,22 @@ async def month(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def monthly_summary(context: ContextTypes.DEFAULT_TYPE) -> None:
     await context.bot.send_message(context.job.chat_id, month_text(previous=True))
+
+
+async def monthly_linkcheck(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """On the 1st: the same check as /checklinks, then the counts. Skipped when one is already running."""
+    global _checklinks_running
+    if _checklinks_running:
+        return
+    _checklinks_running = True
+    try:
+        c = await asyncio.to_thread(processor.check_all_links)
+    finally:
+        _checklinks_running = False
+    await context.bot.send_message(
+        context.job.chat_id,
+        f"🔗 Monthly link check: {c['checked']} checked, {c['marked']} marked {processor.BAD_LINK_MARK}, "
+        f"{c['skipped']} skipped (login-only sites). /checklinks runs it again any time.")
 
 
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2828,6 +2845,8 @@ def job_rules() -> dict:
     if RESURFACE != "off":
         rules["resurface"] = {"every": "week", "weekday": 2, "at": (19, 0)}  # Wednesday 7:00 pm
     rules["monthly"] = {"every": "month", "day": 1, "at": (9, 30)}           # 1st, 9:30 am
+    if LINKCHECK_MONTHLY != "off":
+        rules["linkcheck"] = {"every": "month", "day": 1, "at": (10, 0)}     # 1st, 10:00 am: /checklinks by itself
     if clock(YTDLP_UPDATE_TIME, "YTDLP_UPDATE_TIME"):                         # last: it is slow
         rules["ytdlp"] = {"every": "day", "at": clock(YTDLP_UPDATE_TIME, "YTDLP_UPDATE_TIME")}
     return rules
@@ -2835,7 +2854,7 @@ def job_rules() -> dict:
 
 JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekly_resurface,
                "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "habit": habit_check,
-               "picks": picks_reminder}
+               "picks": picks_reminder, "linkcheck": monthly_linkcheck}
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
