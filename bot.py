@@ -2190,6 +2190,9 @@ async def quiz_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     if q["why"]:
         lines.append(q["why"])
     lines.append(f"📝 From: {q['title']}")
+    score = await asyncio.to_thread(processor.record_quiz, picked == right)
+    lines.append(f"🏅 Score: {score['right']}/{score['asked']} · 🔥 {score['streak']} right in a row "
+                 f"(best {score['best']})")
     context.user_data["last_results"] = [q["path"]]        # /note 1 opens that note
     await query.edit_message_text("\n".join(lines) + "\n/note 1 opens it.", reply_markup=InlineKeyboardMarkup(
         [[InlineKeyboardButton("🧩 Next question", callback_data="quiz:next")]]))
