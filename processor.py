@@ -4372,8 +4372,11 @@ def save_budget_warning(today: date | None = None) -> str:
     if SAVE_BUDGET <= 0:
         return ""
     state = load_state()
-    if state.get("save_budget") == today.isoformat():
+    if state.get("save_budget") == today.isoformat() or not NOTES_DIR.exists():
         return ""
+    start = (today - timedelta(days=6)).isoformat()
+    if sum(start <= p.name[:10] <= today.isoformat() for p in note_paths(NOTES_DIR)) < SAVE_BUDGET:
+        return ""                                  # names only: no note is read on most saves
     stats = weekly_stats(today)
     if stats["saved"] < SAVE_BUDGET or stats["done"] > 0:
         return ""
