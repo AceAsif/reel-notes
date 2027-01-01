@@ -1541,3 +1541,25 @@ def test_same_action_twice_in_one_note_gets_its_own_id(notes):
     a = p.action_key(notes / "2026-01-01_0900_a.md", "Read it")
     assert ids == [a, p.action_key(notes / "2026-01-01_0900_a.md", "Other"), a + "-2",
                    p.action_key(notes / "2026-01-02_0900_b.md", "Read it")]
+
+
+def test_save_budget_warns_once_when_many_saved_and_nothing_done(notes, monkeypatch):
+    monkeypatch.setattr(p, "SAVE_BUDGET", 3)
+    today = p.date.today()
+    for i in range(3):
+        (notes / f"{today}_09{i:02d}_r{i}.md").write_text(f"# R{i}\n\n## Action items\n- [ ] [open] Do {i}\n",
+                                                         encoding="utf-8")
+    text = p.save_budget_warning(today)
+    assert text.startswith("⚠️ 3 reels saved in 7 days and no action done yet.")
+    assert p.save_budget_warning(today) == ""                          # once a day
+
+
+def test_save_budget_is_quiet_with_a_done_action_or_off(notes, monkeypatch):
+    monkeypatch.setattr(p, "SAVE_BUDGET", 2)
+    today = p.date.today()
+    (notes / f"{today}_0900_a.md").write_text(f"# A\n\n## Action items\n- [x] [done] Did it ✅ {today}\n",
+                                              encoding="utf-8")
+    (notes / f"{today}_0901_b.md").write_text("# B\n\n## Action items\n- [ ] [open] Later\n", encoding="utf-8")
+    assert p.save_budget_warning(today) == ""                          # something was done
+    monkeypatch.setattr(p, "SAVE_BUDGET", 0)
+    assert p.save_budget_warning(today + p.timedelta(days=1)) == ""   # off

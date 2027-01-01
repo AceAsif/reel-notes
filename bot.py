@@ -173,6 +173,9 @@ async def send_note_reply(status, data: dict, note_path: Path) -> None:
     if reply is None or not processor.notes_ready():
         return
     try:
+        warning = await asyncio.to_thread(processor.save_budget_warning)
+        if warning:
+            await reply(warning)
         action = await asyncio.to_thread(processor.save_one_candidate, exclude=note_path)
         if action:
             aid = processor.action_id(action)

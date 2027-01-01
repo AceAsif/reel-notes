@@ -1,3 +1,16 @@
+# Progress - Save budget warning (feature plan Jan 2027, reel-notes 7)
+Branch: feature/save-budget (made from main)
+Last updated: 2027-01-01
+
+## Done
+- processor.save_budget_warning(): when SAVE_BUDGET (default 10, 0 = off) or more reels were saved
+  in the last 7 days and no action was done, one warning line, at most once a day (state key save_budget).
+- bot.send_note_reply sends it under a new note, before "save one, do one". README and .env.example.
+- Tests: 1157 pass (2 new in tests/test_processor.py).
+
+## Next step
+- Owner: review and merge, restart from the tray.
+
 # Progress - Fitness note type
 Branch: feature/fitness-type
 Last updated: 2027-01-01
