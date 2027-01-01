@@ -1,3 +1,16 @@
+# Progress - Monthly link check (feature plan Jan 2027, reel-notes 10)
+Branch: feature/monthly-linkcheck (made from main)
+Last updated: 2027-01-01
+
+## Done
+- bot.py: job "linkcheck" on the 1st at 10:00 (catch-up like the other jobs) runs
+  processor.check_all_links and sends the counts; skipped while a /checklinks runs.
+  LINKCHECK_MONTHLY=off turns it off (README, .env.example).
+- Tests: 1156 pass (1 new, 1 updated in tests/test_bot.py).
+
+## Next step
+- Owner: review and merge, restart from the tray.
+
 # Progress - Fitness note type
 Branch: feature/fitness-type
 Last updated: 2027-01-01
