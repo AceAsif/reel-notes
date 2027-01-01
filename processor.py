@@ -4564,7 +4564,10 @@ def toggle_waiting(numbers: list[int]) -> list[tuple[str, bool]]:
         if 1 <= n <= len(actions):
             aid = action_id(actions[n - 1])
             now = aid not in waiting
-            waiting.append(aid) if now else waiting.remove(aid)
+            if now:
+                waiting.append(aid)
+            else:
+                waiting.remove(aid)
             changed.append((actions[n - 1]["action"], now))
     state["waiting"] = waiting
     save_state(state)
