@@ -51,7 +51,7 @@ Follow these on every task. The owner does not repeat them in prompts.
 - 100% free and local. No paid APIs. AI is local Ollama (`qwen3:8b`), plus Whisper,
   yt-dlp and Tesseract. If something is paid, mark it optional and give a free option.
 - The bot runs on a normal PC that is not always on. Do not suggest always-on hosting.
-- Do not suggest anything that needs an Instagram or Facebook login or cookies. One exception, already built: if a download fails with a login or age-restricted error and `YTDLP_COOKIES_BROWSER` or `YTDLP_COOKIES_FILE` is set, the bot retries once with those cookies. Never use cookies for normal downloads. Cookies stay on this PC and are never logged, sent or committed.
+- Do not suggest anything that needs an Instagram or Facebook login or cookies. One exception, already built: if a download fails with a login or age-restricted error and `YTDLP_COOKIES_BROWSER` or `YTDLP_COOKIES_FILE` is set, the bot retries once with those cookies. A second exception: for Instagram only, if a reel is restricted ("isn't available to everyone") or needs a login and `IG_COOKIES_BROWSER` is set, the bot retries once with that browser's sign-in. Never use cookies for normal downloads. Cookies stay on this PC and are never logged, sent or committed.
 - Never read, print or commit private files: `.env`, `notes/`, `bot.log`, `cookies.txt`,
   `reminders.json`, `sent_jobs.json`, `bot_state.json`, `cleanup_undo.json`, `link_index.json`,
   `search_index.json`.
