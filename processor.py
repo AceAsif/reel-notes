@@ -229,7 +229,8 @@ Return ONLY a JSON object with these keys:
   - "habit": ONE small daily step to try, e.g. "Every morning, do 10 push-ups."
   - "check_this": ONE short sentence: a health or study claim in THIS video to check before
     believing it, e.g. "burns fat in 7 days" or "a study says" with no source ("" if none).
-  For "fitness": "key_points", "resources" and "claims" = [], "quote" and "lesson" = "".
+  For "fitness": put the moves in "workout" (not in "key_points"); "resources" and "claims" = [],
+  "quote" and "lesson" = "".
 - ONLY when category is "finance" (use [] and "" otherwise):
   - "named": list of every stock, ETF, fund, coin and number named (prices, returns, rates),
     including coins, price targets and returns, each with what it is, in the format
@@ -685,7 +686,8 @@ NOTE_SCHEMA = _obj({
     "phrases": {"type": "array", "items": _STR},
     "examples_shown": {"type": "array", "items": _STR},
 }, required=["title", "category", "tags", "summary", "key_points", "resources",
-             "action_items", "claims", "named", "check_this", "countries", "watch_next"])
+             "action_items", "claims", "named", "check_this", "countries", "watch_next",
+             "workout", "rounds", "habit"])
 
 
 # ---- one idea, one to-do (a habit and an action that say the same thing) -------------------
@@ -795,7 +797,8 @@ def summarise(transcript: str, screen: str, caption: str = "", category: str = "
             data[key] = []
     data["named"] = text_list(data.get("named")) if kind == "finance" else []
     data["check_this"] = text_of(data.get("check_this")) if kind in ("finance", "fitness") else ""
-    data["workout"] = text_list(data.get("workout")) if kind == "fitness" else []
+    # no workout list (a tips reel, or the AI put the moves in key points): the points are kept there
+    data["workout"] = (text_list(data.get("workout")) or data["key_points"]) if kind == "fitness" else []
     data["rounds"] = text_of(data.get("rounds")) if kind == "fitness" else ""
     if kind == "fitness":
         data["action_items"] = []
