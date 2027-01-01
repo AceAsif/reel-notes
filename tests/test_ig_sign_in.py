@@ -44,9 +44,19 @@ def raises(message):
     return behave
 
 
+def fake_jar(monkeypatch, names):
+    """Fake browser cookie jar: cookie names only, dummy values. Never the real browser."""
+    import yt_dlp.cookies
+    from http.cookiejar import Cookie
+    jar = [Cookie(0, n, "x", None, False, ".instagram.com", True, True, "/", True, True, None,
+                  False, None, None, {}) for n in names]
+    monkeypatch.setattr(yt_dlp.cookies, "extract_cookies_from_browser", lambda *a, **k: jar)
+
+
 @pytest.fixture
 def firefox(monkeypatch):
     monkeypatch.setenv("IG_COOKIES_BROWSER", "firefox")
+    fake_jar(monkeypatch, ["sessionid", "csrftoken"])       # signed in
 
 
 def test_restricted_reel_retries_once_with_firefox_and_marks_sign_in(tmp_path, monkeypatch, firefox, capsys):
@@ -116,6 +126,14 @@ def test_retry_failure_says_which_problem(tmp_path, monkeypatch, firefox, second
     text = str(err.value)
     assert words in text and "send me the video file" in text
     assert "[file]" not in text and "cookies database" not in text
+
+
+def test_restricted_again_without_a_session_cookie_means_not_signed_in(tmp_path, monkeypatch, firefox):
+    fake_jar(monkeypatch, ["csrftoken"])                     # Firefox has no Instagram sign-in
+    fake_ytdlp(monkeypatch, fails(RESTRICTED))
+    with pytest.raises(processor.VideoNotSaved) as err:
+        processor.download_media(REEL, tmp_path)
+    assert "not signed in to Instagram" in str(err.value)
 
 
 def test_note_says_used_sign_in(tmp_path):

@@ -21,8 +21,11 @@ Last updated: 2027-01-01
 ## Decisions
 - The old generic `YTDLP_COOKIES_BROWSER` retry stays as it was (off unless set). The new
   Instagram setting is separate and takes over for Instagram only.
-- "Not signed in" = a login error after the retry; "still blocked" = the restricted error again.
-  This is a best guess from yt-dlp's words; the bot never looks at cookie values.
+- "Not signed in" = a login error after the retry, or the restricted error again with no
+  Instagram `sessionid` cookie in the browser (checked by NAME only, never the value).
+  "Still blocked" = the restricted error again while signed in.
+- Step 5: ponytail-review found the "not signed in vs still blocked" mix-up; fixed as above.
+  Chat simulator: all PASS.
 - The Telegram reply is not changed; the "used sign-in" line is in the note and bot.log.
 
 ## Problems / questions for the user

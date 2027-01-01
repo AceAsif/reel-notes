@@ -1879,13 +1879,24 @@ def ig_cookie_opts() -> dict:
     return {"cookiesfrombrowser": (browser, profile)} if browser else {}
 
 
+def ig_signed_in() -> bool:
+    """True if the browser has an Instagram session cookie. Only the cookie NAME is checked;
+    values stay inside yt-dlp's jar in memory and are never printed or saved."""
+    from yt_dlp.cookies import extract_cookies_from_browser
+    try:
+        jar = extract_cookies_from_browser(*ig_cookie_opts()["cookiesfrombrowser"], YtdlpErrors())
+    except Exception:
+        return True                     # cannot tell: keep the "still blocked" message
+    return any(c.name == "sessionid" and c.domain.endswith("instagram.com") for c in jar)
+
+
 def ig_failed_text(reason: str) -> str:
     """The chat message when the Instagram sign-in retry also failed: which problem it was."""
     browser = os.getenv("IG_COOKIES_BROWSER", "").strip().title() or "the browser"
     if IG_BROWSER_MISSING_RE.search(reason or ""):
         return MSG_IG_NO_BROWSER.format(browser=browser)
     if IG_RESTRICTED_RE.search(reason or ""):
-        return MSG_IG_STILL_BLOCKED
+        return MSG_IG_STILL_BLOCKED if ig_signed_in() else MSG_IG_NOT_SIGNED_IN.format(browser=browser)
     if AUTH_ERROR_RE.search(reason or ""):
         return MSG_IG_NOT_SIGNED_IN.format(browser=browser)
     return download_failed_text(reason, cookies_tried=True)
