@@ -5148,13 +5148,43 @@ QUIZ_SCHEMA = _obj({"question": _STR, "options": {"type": "array", "items": _STR
                     "answer": {"type": "integer"}, "why": _STR})
 
 
+QUIZ_GAPS = [1, 3, 7, 21]     # days until a note is asked again: right -> next gap, wrong -> back to 1
+
+
+def quiz_due(name: str, schedule: dict, today: date) -> bool | None:
+    """True: this note's next quiz day has come. False: not yet. None: never quizzed."""
+    entry = schedule.get(name)
+    if not entry:
+        return None
+    return date.fromisoformat(entry["next"]) <= today
+
+
+@_locked(_write_lock)
+def record_quiz(path: str, right: bool, today: date | None = None) -> dict:
+    """After an answer: right -> the next gap in QUIZ_GAPS, wrong -> 1 day. Saved in the bot state."""
+    today = today or date.today()
+    state = load_state()
+    schedule = state.setdefault("quiz_schedule", {})
+    name = Path(path).name
+    step = min(schedule.get(name, {}).get("step", -1) + 1, len(QUIZ_GAPS) - 1) if right else 0
+    schedule[name] = {"step": step, "next": (today + timedelta(days=QUIZ_GAPS[step])).isoformat()}
+    save_state(state)
+    return schedule[name]
+
+
 def quiz_note(today: date | None = None, pick=random.shuffle) -> tuple[Path, list[str]] | None:
-    """A random note saved QUIZ_MIN_DAYS or more ago with at least 2 key points: (path, points)."""
+    """A note saved QUIZ_MIN_DAYS or more ago with at least 2 key points: (path, points).
+    Notes whose quiz day has come go first, then notes never quizzed (random); notes asked
+    recently are only used when nothing else is left."""
     if not NOTES_DIR.exists():
         return None
-    cutoff = ((today or date.today()) - timedelta(days=QUIZ_MIN_DAYS)).isoformat()
+    today = today or date.today()
+    cutoff = (today - timedelta(days=QUIZ_MIN_DAYS)).isoformat()
     paths = [p for p in note_paths(NOTES_DIR) if p.name[:10] <= cutoff]
     pick(paths)
+    schedule = load_state().get("quiz_schedule", {})
+    order = {True: 0, None: 1, False: 2}
+    paths.sort(key=lambda p: order[quiz_due(p.name, schedule, today)])     # stable: random within a group
     for path in paths[:QUIZ_TRIES]:
         try:
             s = note_sections(path)

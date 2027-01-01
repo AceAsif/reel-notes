@@ -2186,10 +2186,12 @@ async def quiz_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
     picked, right = int(query.data.split(":")[1]), q["answer"]
     verdict = "✅ Right!" if picked == right else f"❌ Not quite. The answer is {QUIZ_LETTERS[right]}."
+    gap = processor.QUIZ_GAPS[(await asyncio.to_thread(processor.record_quiz, q["path"], picked == right))["step"]]
     lines = [query.message.text, "", verdict, f"{QUIZ_LETTERS[right]}. {q['options'][right]}"]
     if q["why"]:
         lines.append(q["why"])
     lines.append(f"📝 From: {q['title']}")
+    lines.append(f"🔁 I'll ask about this note again in {gap} day{'s' if gap != 1 else ''}.")
     context.user_data["last_results"] = [q["path"]]        # /note 1 opens that note
     await query.edit_message_text("\n".join(lines) + "\n/note 1 opens it.", reply_markup=InlineKeyboardMarkup(
         [[InlineKeyboardButton("🧩 Next question", callback_data="quiz:next")]]))

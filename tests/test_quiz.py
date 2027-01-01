@@ -89,3 +89,27 @@ def test_quiz_flow_right_and_wrong(monkeypatch):
     assert "❌ Not quite. The answer is B.\nB. Three\nOne task is the point.\n📝 From: Note good" in out
     assert kb.inline_keyboard[0][0].callback_data == "quiz:next"
     assert user_data["last_results"][0].endswith("_good.md")
+
+
+def test_record_quiz_steps_through_the_gaps():
+    path = str(processor.NOTES_DIR / "2026-11-01_1200_x.md")
+    day = date(2027, 1, 1)
+    assert processor.record_quiz(path, True, day) == {"step": 0, "next": "2027-01-02"}     # first right: 1 day
+    assert processor.record_quiz(path, True, day)["next"] == "2027-01-04"                  # 3 days
+    processor.record_quiz(path, True, day)
+    assert processor.record_quiz(path, True, day)["next"] == "2027-01-22"                  # 21 days
+    assert processor.record_quiz(path, True, day)["next"] == "2027-01-22"                  # stays at 21
+    assert processor.record_quiz(path, False, day) == {"step": 0, "next": "2027-01-02"}    # wrong: back to 1
+
+
+def test_due_notes_come_first_then_new_then_recent():
+    note(5, ["Do one task", "Turn off alerts"], "recent")
+    note(6, ["Plan the day", "Write it down"], "fresh")
+    note(7, ["Drink water", "Walk daily"], "due")
+    names = {p.name.split("_")[-1]: str(p) for p in processor.NOTES_DIR.glob("*.md")}
+    processor.record_quiz(names["due.md"], True, TODAY - timedelta(days=2))       # due yesterday
+    processor.record_quiz(names["recent.md"], True, TODAY)                        # due tomorrow
+    path, _ = processor.quiz_note(pick=lambda paths: None)
+    assert path.name.endswith("_due.md")
+    processor.record_quiz(names["due.md"], True, TODAY)                           # now not due
+    assert processor.quiz_note(pick=lambda paths: None)[0].name.endswith("_fresh.md")
