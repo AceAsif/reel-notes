@@ -194,7 +194,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /wait 3 (waiting on someone: no nudge)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -749,7 +749,8 @@ def todo_page(page: int = 1, kind: str | None = None) -> tuple[str, InlineKeyboa
     def group(a):
         return processor.action_id(a) in picks
     reminded = {r["action_id"] for r in processor.load_reminders()}
-    what = f"{processor.kind_icon(kind)}" if kind else ""
+    waiting = processor.waiting_ids()
+    what =f"{processor.kind_icon(kind)}" if kind else ""
     kinds = {k: sum(a["kind"] == k for _, a in all_actions) for k in processor.KIND_ICON}
     lines = [f"📋 {len(items)} open {what}actions"
              + (f" (page {page}/{pages})" if pages > 1 else "") + ":",
@@ -766,8 +767,9 @@ def todo_page(page: int = 1, kind: str | None = None) -> tuple[str, InlineKeyboa
         bell = " 🔔" if (processor.action_id(a) in reminded
                         or processor.legacy_action_id(a) in reminded) else ""
         due = f"  {processor.due_label(a['due'])}" if a["due"] else ""
-        lines.append(f"{n}. ☐ {processor.kind_icon(a['kind'])}{a['action']}{due}{bell}")
-    lines += ["", "/done 2 · /skip 3 · /due 3 friday · /week (pick 3)",
+        wait = " ⏳" if processor.action_id(a) in waiting else ""
+        lines.append(f"{n}. ☐ {processor.kind_icon(a['kind'])}{a['action']}{due}{bell}{wait}")
+    lines += ["", "/done 2 · /skip 3 · /due 3 friday · /wait 3 · /week (pick 3)",
               "Only 🤖: /todo ai · 🧠: /todo habit · 🔗: /todo lookup",
               "Too many? /cleanup"]
 
@@ -986,6 +988,32 @@ async def done_list_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/skip 3 drops an action you've decided not to do (kept in the note as [-])."""
     await mark_actions(update, context, "-", "skip", "⏭ Skipped:")
+
+
+async def wait_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/wait 3: action 3 waits on someone, so the daily nudge leaves it out. /wait 3 again undoes it."""
+    if not is_allowed(update):
+        return
+    numbers = [int(x) for x in re.findall(r"\d+", " ".join(context.args or []))]
+    if not numbers:
+        waiting = processor.waiting_ids()
+        rows = [f"{n}. {a['action']}" for n, a in
+                enumerate(await asyncio.to_thread(processor.open_actions), start=1)
+                if processor.action_id(a) in waiting]
+        if not rows:
+            await update.message.reply_text("Nothing is waiting on someone. Mark one: /wait 3 (numbers from /todo)")
+            return
+        await asyncio.to_thread(remember_todo, getattr(context, "user_data", None))
+        await update.message.reply_text(
+            ("⏳ Waiting on someone (the nudge leaves these out):\n" + "\n".join(rows)
+             + "\n\nBack in the nudge: /wait 3 again")[:4000])
+        return
+    changed = await asyncio.to_thread(processor.toggle_waiting, shown_numbers(context, numbers))
+    if not changed:
+        await update.message.reply_text("No action with that number. Send /todo again.")
+        return
+    await update.message.reply_text("\n".join(
+        f"⏳ Waiting on someone: {t}" if now else f"▶️ Back in the nudge: {t}" for t, now in changed))
 
 
 async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3100,6 +3128,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(cleanup_button_pressed, pattern=r"^cleanup:"))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("skip", skip))
+    app.add_handler(CommandHandler("wait", wait_cmd))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
     app.add_handler(CommandHandler("add", add))
