@@ -3653,6 +3653,44 @@ def done_actions(since: date | None = None) -> list[dict]:
 DONE_PAGE = 10
 
 
+def creator_scores() -> list[dict]:
+    """Per creator: notes saved, actions done and actions still open, most done first.
+    The creator is the note's '- Creator:' line without its link; notes without one are left out."""
+    by: dict[str, dict] = {}
+    for _, path in _note_files():
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            continue
+        name = re.sub(r"\s+https?://\S+.*$", "", _header_value(lines, "Creator")).strip()
+        if not name:
+            continue
+        row = by.setdefault(name.lower(), {"creator": name, "notes": 0, "done": 0, "open": 0})
+        row["notes"] += 1
+        section = ""
+        for line in lines:
+            if line.startswith("## "):
+                section = line[3:].strip()
+            elif section in ("Action items", "Habit to try"):
+                m = DONE_DATE_RE.match(line)
+                row["done"] += bool(m and m.group(1) == "x")
+                row["open"] += line.startswith("- [ ] ")
+    return sorted(by.values(), key=lambda r: (-r["done"], -r["notes"], r["creator"].lower()))
+
+
+def creators_text(rows: list[dict], top: int = 15) -> str:
+    """/creators: whose reels turn into things you actually do."""
+    if not rows:
+        return "No creator names in your notes yet."
+    lines = [f"🎬 Creators whose reels you acted on ({len(rows)} creators):", ""]
+    for r in rows[:top]:
+        lines.append(f"{r['creator']}: {r['done']} done, {r['open']} open, {r['notes']} "
+                     f"note{'s' if r['notes'] != 1 else ''}")
+    if len(rows) > top:
+        lines.append(f"\n…and {len(rows) - top} more.")
+    return "\n".join(lines)
+
+
 def done_list_text(items: list[dict], page: int, week: bool) -> str:
     """One page of /done: date, action, note title, and the learning if there is one."""
     if not items:

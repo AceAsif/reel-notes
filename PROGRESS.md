@@ -1,3 +1,16 @@
+# Progress - /creators (feature plan Jan 2027, reel-notes 6)
+Branch: feature/creators (made from main)
+Last updated: 2027-01-01
+
+## Done
+- processor.creator_scores() / creators_text(): per creator (the note's "- Creator:" line without
+  its link), notes saved, actions done and still open; most done first; read only.
+- bot.py /creators; /start text, README row, botfather-commands.txt.
+- Tests: 1157 pass (2 new in tests/test_chat_actions.py). No chat or intent code changed.
+
+## Next step
+- Owner: review and merge, paste botfather-commands.txt into BotFather, restart from the tray.
+
 # Progress - Fitness note type
 Branch: feature/fitness-type
 Last updated: 2027-01-01
