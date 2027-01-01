@@ -2833,6 +2833,19 @@ def job_rules() -> dict:
     return rules
 
 
+def quiet_hours() -> tuple | None:
+    """QUIET_HOURS=22:00-07:00 → ((22, 0), (7, 0)); off or a wrong value → None."""
+    start, _, end = QUIET_HOURS.partition("-")
+    if QUIET_HOURS == "off" or not end:
+        return None
+    start, end = clock(start.strip(), "QUIET_HOURS"), clock(end.strip(), "QUIET_HOURS")
+    return (start, end) if start and end else None
+
+
+QUIET_HOURS = os.getenv("QUIET_HOURS", "off").strip().lower()   # no scheduled messages then
+QUIET = quiet_hours()
+
+
 JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekly_resurface,
                "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "habit": habit_check,
                "picks": picks_reminder}
@@ -2881,6 +2894,9 @@ async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
             processor.save_sent_jobs(sent)       # first run: remember, send nothing
         if not processor.notes_ready():          # Google Drive not started yet: try again later
             due = [(kind, slot) for kind, slot in due if kind == "ytdlp"]
+        now = datetime.datetime.now(TIMEZONE)
+        if QUIET and processor.in_quiet_hours((now.hour, now.minute), *QUIET):
+            due = [(kind, slot) for kind, slot in due if kind == "ytdlp"]   # the rest waits till after
         for kind, slot in due:
             old = sent.get(kind)
             sent[kind] = slot                    # marked first: a bug must not resend it every 5 minutes
