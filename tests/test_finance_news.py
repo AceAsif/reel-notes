@@ -76,7 +76,7 @@ def test_forced_type_wins_over_the_ai(notes, monkeypatch):
 
 def test_type_buttons_leave_out_the_current_type():
     rows = bot.type_buttons("finance").inline_keyboard
-    assert [b.callback_data for b in rows[0]] == ["ntype:tech", "ntype:world-news"]
+    assert [b.callback_data for b in rows[0]] == ["ntype:tech", "ntype:world-news", "ntype:fitness"]
 
 
 class Msg:

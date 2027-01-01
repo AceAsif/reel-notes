@@ -172,6 +172,8 @@ Return ONLY a JSON object with these keys:
   "communication" = how to talk, write, persuade, negotiate, present or make small talk;
   "finance" = money, investing, stocks, ETFs, crypto, the economy, personal finance;
   "world-news" = news about countries, politics, wars, elections or world events;
+  "fitness" = a workout, exercises, reps, sets, stretching, gym, running, or body health tips
+  (a workout reel is "fitness" even when it also motivates);
   "funny" = comedy, a skit, a joke or a meme made to make people laugh;
   "other" = anything else.
   <<CATEGORY_HINT>>
@@ -219,6 +221,15 @@ Return ONLY a JSON object with these keys:
   When category is "finance" or "world-news": use [] unless there is a real thing to do,
   e.g. "Look up the fees of <the ETF named>" (type "lookup"). Never invent an action just to
   have one.
+  When category is "fitness": use [] (the habit below is the only step).
+- ONLY when category is "fitness" (use [] and "" otherwise):
+  - "workout": every move in order, each with its reps or time, e.g. "Push-ups: 15 reps",
+    "Plank: 30 seconds". Use [] if no workout is shown.
+  - "rounds": how many rounds or sets of the whole workout, e.g. "3 rounds" ("" if not said).
+  - "habit": ONE small daily step to try, e.g. "Every morning, do 10 push-ups."
+  - "check_this": ONE short sentence: a health or study claim in THIS video to check before
+    believing it, e.g. "burns fat in 7 days" or "a study says" with no source ("" if none).
+  For "fitness": "key_points", "resources" and "claims" = [], "quote" and "lesson" = "".
 - ONLY when category is "finance" (use [] and "" otherwise):
   - "named": list of every stock, ETF, fund, coin and number named (prices, returns, rates),
     including coins, price targets and returns, each with what it is, in the format
@@ -241,7 +252,8 @@ Return ONLY a JSON object with these keys:
   "claim" = what was said (short), "why" = why to check it (one short sentence).
   Never list a claim about whether a YouTube video is free, public or available.
   Use [] if nothing needs checking. Never more than 4.
-- "quote", "lesson", "habit": ONLY when category is "motivation" (use "" otherwise):
+- "quote", "lesson", "habit": ONLY when category is "motivation" (use "" otherwise,
+  except the fitness "habit" above):
   - "quote": the single most powerful sentence from the video, copied WORD FOR WORD
     from the transcript or caption (do not reword it). "" if nothing stands out.
   - "lesson": the main lesson in ONE plain sentence.
@@ -596,9 +608,22 @@ def clean_tags(tags) -> list[str]:
 
 
 # The video type. Saved as "- Type:" (older notes have "- Category:", read the same way).
-NOTE_CATEGORIES = ("tech", "motivation", "communication", "finance", "world-news", "funny", "other")
-# Short news-style notes: their own shape, no default to-do, no tool lookups.
-NEWS_KINDS = ("finance", "world-news")
+NOTE_CATEGORIES = ("tech", "motivation", "communication", "finance", "world-news", "fitness",
+                   "funny", "other")
+# Short notes with their own shape: no default to-do, no tool lookups (fitness too).
+NEWS_KINDS = ("finance", "world-news", "fitness")
+
+# Exercise moves, to catch a workout reel the AI typed as motivation (or other).
+WORKOUT_MOVE_RE = re.compile(
+    r"\b(push[- ]?ups?|squats?|crunch(?:es)?|mountain climbers?|planks?|burpees?|lunges?|"
+    r"jumping jacks?|sit[- ]?ups?|pull[- ]?ups?|deadlifts?|bench press|high knees|"
+    r"glute bridges?|dips|leg raises?|wall sits?|russian twists?|kettlebell swings?)\b", re.I)
+
+
+def looks_like_workout(text: str) -> bool:
+    """True when the text names 3 or more different exercise moves (a workout list)."""
+    moves = {re.sub(r"[- ]|(?<=ch)es$|s$", "", m.lower()) for m in WORKOUT_MOVE_RE.findall(text)}
+    return len(moves) >= 3
 
 
 def text_of(value) -> str:
@@ -648,6 +673,7 @@ NOTE_SCHEMA = _obj({
     "summary": _STR,
     "named": {"type": "array", "items": _STR}, "check_this": _STR,     # finance
     "countries": {"type": "array", "items": _STR}, "watch_next": _STR,  # world-news
+    "workout": {"type": "array", "items": _STR}, "rounds": _STR,        # fitness
     "key_points": {"type": "array", "items": _STR},
     "resources": {"type": "array", "items": _obj({"name": _STR, "link": _STR, "creator": _STR},
                                                  ["name", "link"])},
@@ -737,7 +763,7 @@ def summarise(transcript: str, screen: str, caption: str = "", category: str = "
                     .replace("<<EXISTING_TAGS>>", tag_hint)
                     .replace("<<CATEGORY_HINT>>", f'This video IS "{category}": use that category.'
                              if category else ""))
-    said = transcript + "\n" + caption
+    said, raw_screen = transcript + "\n" + caption, screen
     screen = screen + "\n" + caption  # links in the caption count as "shown in the post"
     data = ask_ollama_json(prompt, schema=NOTE_SCHEMA)
     if not data:
@@ -745,6 +771,8 @@ def summarise(transcript: str, screen: str, caption: str = "", category: str = "
     clean_note_fields(data)       # wrong types can't crash the note any more
     if category in NOTE_CATEGORIES:
         data["category"] = category
+    elif data["category"] in ("motivation", "other") and looks_like_workout(said + "\n" + screen):
+        return summarise(transcript, raw_screen, caption, "fitness")   # ask again for the workout shape
     kind = data["category"]       # the video type
     data["action_items"], extras, data["creator_offers"] = split_actions(
         clean_actions(data.get("action_items", [])))
@@ -757,6 +785,7 @@ def summarise(transcript: str, screen: str, caption: str = "", category: str = "
         for a in data["action_items"]:
             if not a["text"].lower().startswith("practi"):
                 a["text"] = "Practice: " + a["text"]
+    data["try_habit"] = text_of(data.get("habit")) if kind == "fitness" else ""   # note only, not a to-do
     clean_motivation_fields(data, transcript + "\n" + caption)
     merge_habit_and_actions(data)             # one idea = one to-do
     if kind == "funny":           # one-line summary and the transcript, nothing to do
@@ -765,7 +794,11 @@ def summarise(transcript: str, screen: str, caption: str = "", category: str = "
                     "resources", "examples_shown"):
             data[key] = []
     data["named"] = text_list(data.get("named")) if kind == "finance" else []
-    data["check_this"] = text_of(data.get("check_this")) if kind == "finance" else ""
+    data["check_this"] = text_of(data.get("check_this")) if kind in ("finance", "fitness") else ""
+    data["workout"] = text_list(data.get("workout")) if kind == "fitness" else []
+    data["rounds"] = text_of(data.get("rounds")) if kind == "fitness" else ""
+    if kind == "fitness":
+        data["action_items"] = []
     data["countries"] = text_list(data.get("countries")) if kind == "world-news" else []
     data["watch_next"] = text_of(data.get("watch_next")) if kind == "world-news" else ""
     if kind in NEWS_KINDS:        # its own short shape; no tool lookups for these
@@ -1740,6 +1773,11 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
     elif kind == "world-news":
         lines += ["## Countries", *[f"- {c}" for c in data.get("countries", [])], "",
                   "## Watch next", data.get("watch_next") or "-", ""]
+    elif kind == "fitness":        # the habit is plain text (no "- [ ]"): never a to-do
+        lines += ["## Workout", *[f"- {m}" for m in data.get("workout", [])],
+                  *([f"- Rounds: {data['rounds']}"] if data.get("rounds") else []), "",
+                  "## Habit to try", data.get("try_habit") or "-", "",
+                  "## Check this", data.get("check_this") or "-", ""]
     elif kind != "funny":          # a funny note is the summary and the transcript only
         lines += [*claims_lines(data), *creator_offer_lines(data),
                   "## Key points", *[f"- {p}" for p in data["key_points"]], "",

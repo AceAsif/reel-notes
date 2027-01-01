@@ -73,6 +73,11 @@ def format_reply(data: dict, note_path: Path) -> str:
     parts += ["", label + data["summary"]]
     if data.get("named"):
         parts += ["", "📊 Named: " + "; ".join(data["named"])]
+    if data.get("workout"):
+        rounds = [f"• Rounds: {data['rounds']}"] if data.get("rounds") else []
+        parts += ["", "🏋️ Workout:", *[f"• {m}" for m in data["workout"]], *rounds]
+    if data.get("try_habit"):
+        parts += ["", f"🔁 Habit to try: {data['try_habit']}"]
     if data.get("check_this"):
         parts += ["", f"🔎 Check this: {data['check_this']}"]
     if data.get("countries"):
@@ -122,7 +127,8 @@ def format_reply(data: dict, note_path: Path) -> str:
     return "\n".join(parts)[:4000]  # Telegram message limit is 4096
 
 
-TYPE_LABELS = {"tech": "💻 Tech", "finance": "💰 Finance", "world-news": "🌍 World news"}
+TYPE_LABELS = {"tech": "💻 Tech", "finance": "💰 Finance", "world-news": "🌍 World news",
+               "fitness": "🏋️ Fitness"}
 
 
 def type_buttons(kind: str) -> InlineKeyboardMarkup:

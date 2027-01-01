@@ -1,27 +1,28 @@
-# Progress - Dec 31 fix list
-Branch: fix/dec-31-fix-list
-Last updated: 2026-12-31
+# Progress - Fitness note type
+Branch: feature/fitness-type
+Last updated: 2027-01-01
 
 ## Done
-- Step 1: /weekly finance and news lines end at a full sentence (`full_sentences`), no blank gap after the roundup.
-- Step 2: A repeated command within a minute replies "Already sent above" instead of nothing.
-- Step 3 + 6: Undo buttons and the /todo number map are saved in the state file (`set_state`) and loaded at start (`restore_user_data`). Undo and /done N work after a restart.
-- Step 4: 8 leaked sample notes (from an old chat_sim, sources example.com/v/0-7) backed up to C:\path	oackups6-12-31-chat-sim-leak and removed from the real folder (2 live, 6 in deleted/). Pending folder had none. chat_sim now also guards the real pending folder and refuses to write sample notes outside sandbox().
-- Step 5: /redo puts its hidden note back in a finally block, and at start (`unhide_redo_notes`, before pending links resume). /redo fast reads the note again just before it writes, under the write lock, so a Done tapped meanwhile is kept.
-- Step 7: Removed /stats (the 7-day summary stays in the weekly review and chat) and /retag (with tag_untagged_notes). /remember is now /quiz, /remind is now /due, /undocleanup is now /undo; old names still work, hidden from /help, BotFather list and /usage. Removed unused is_due_soon. Help, README, HANDOVER, botfather-commands.txt updated.
-
-- Step 8: Chat simulator 25/25 PASS. Ponytail review: fixed 2 findings (/due with a bad time no longer drops the old reminder; strangers get no "Already sent above").
+- Step 1: New type `fitness` (tag #fitness). The AI can pick it; a reel the AI calls motivation
+  or other but that names 3+ exercise moves (`looks_like_workout`) is asked again as fitness.
+  ↪ Fitness button under each note.
+- Step 2: Fitness note shape: ## Workout (moves with reps or time, plus Rounds), ## Habit to try
+  (one small daily step), ## Check this (health or study claims). No Lesson, no Key points.
+- Step 3: The fitness habit is plain text (no `- [ ]`), so it is not in /todo, Pick 3 or the board.
+- Step 4: `tools/retag_fitness.py` lists old motivation notes that are workouts (dry run by
+  default; `--apply` remakes them as fitness, like the button). Tests in `tests/test_fitness.py`.
 
 ## In progress
 - Nothing.
 
 ## Next step
-- Owner: merge the PR, restart the bot from the tray, run the Telegram test steps in the PR.
+- Chat simulator, real qwen3 check, review, PR.
 
 ## Decisions
-- Step 2: the reply is for every repeated command, not only /todo and /week (same guard, one line).
-
-- Step 7: /quiz and /due already existed. So /remember is an old name for /quiz (the Wednesday "Remember this?" message still comes), and /remind is an old name for /due. /due now sets the date AND a reminder at that time (9:00 am if no time), and /due 3 off removes both. Without that, nothing could make a reminder any more.
+- Fitness joins NEWS_KINDS (own short shape, no default to-do, no tool lookups).
+- Fitness notes never get action items: the habit is the only step and it stays in the note.
+- When the AI says motivation for a workout, the bot asks the AI once more with the type forced
+  (one extra AI call, only for those reels), so the Workout fields are filled properly.
 
 ## Problems / questions for the user
-- /review and /triage overlap (reported, not changed): both walk your oldest open actions, both have Drop = skip (undone with /undo). /review goes note by note (Keep or Drop the whole note, 5 per round); /triage goes action by action (Do now / Later / Drop, 10 at a time). /cleanup and the Sunday "Old actions to skip?" list do a third version of the same job.
+- The owner approves the dry-run list before anyone runs `--apply`.
