@@ -4502,6 +4502,31 @@ def action_age(action: dict, today: date | None = None) -> int | None:
         return None
 
 
+MINUTE_STEPS = (5, 15, 60)
+TIME_IN_TEXT_RE = re.compile(r"\b(\d+)\s*(min|mins|minutes?|h|hrs?|hours?)\b", re.I)
+BIG_ACTION_RE = re.compile(r"\b(?:build|create|make|course|learn|project|design|record|set ?up|"
+                           r"write (?!down)|read (?:the|a|this) book|plan)\b", re.I)
+
+
+def action_minutes(text: str) -> int:
+    """A rough time for one action: 5, 15 or 60 min. A time in the text wins ('spend 10 minutes');
+    building or learning something is 60; a short action is 5; the rest is 15."""
+    m = TIME_IN_TEXT_RE.search(text)
+    if m:
+        mins = int(m.group(1)) * (60 if m.group(2).lower().startswith("h") else 1)
+    elif BIG_ACTION_RE.search(text):
+        mins = 60
+    else:
+        mins = 5 if len(text) <= 50 else 15
+    return next((step for step in MINUTE_STEPS if mins <= step), MINUTE_STEPS[-1])
+
+
+def quick_actions(minutes: int) -> list[tuple[int, dict, int]]:
+    """/quick 15: (/todo number, action, minutes) for the open actions that fit in `minutes`."""
+    return [(n, a, m) for n, a in enumerate(open_actions(), start=1)
+            if (m := action_minutes(a["action"])) <= minutes]
+
+
 def quick_win(today: date | None = None, exclude=()) -> dict | None:
     """One small action: short text, not a habit, no due date. One the AI can do if there
     is one. It changes day by day among the 5 shortest."""
