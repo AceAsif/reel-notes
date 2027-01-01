@@ -5106,6 +5106,13 @@ def last_slot(rule: dict, now: datetime) -> date | None:
     return None
 
 
+def in_quiet_hours(hour_min: tuple[int, int], start: tuple[int, int], end: tuple[int, int]) -> bool:
+    """True from `start` up to `end` (HH, MM); the span may cross midnight, like 22:00-07:00."""
+    if start <= end:
+        return start <= hour_min < end
+    return hour_min >= start or hour_min < end
+
+
 def due_jobs(now: datetime, sent: dict, rules: dict) -> list[tuple[str, str]]:
     """Which scheduled messages should go out now: [(kind, slot date)].
 

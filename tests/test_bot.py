@@ -1242,3 +1242,26 @@ def test_command_clean_up_old_names_and_removed_commands():
     listed = {line.split(" - ")[0] for line in
               open(bot.Path(bot.__file__).with_name("botfather-commands.txt"), encoding="utf-8")}
     assert not {"stats", "retag", "remember", "remind", "undocleanup"} & listed and "undo" in listed
+
+
+def test_quiet_hours(monkeypatch):
+    q = bot.processor.in_quiet_hours
+    assert q((23, 0), (22, 0), (7, 0)) and q((6, 59), (22, 0), (7, 0))
+    assert not q((7, 0), (22, 0), (7, 0)) and not q((12, 0), (22, 0), (7, 0))
+    assert q((13, 30), (13, 0), (14, 0)) and not q((14, 0), (13, 0), (14, 0))
+    monkeypatch.setattr(bot, "QUIET_HOURS", "22:00-07:00")
+    assert bot.quiet_hours() == ((22, 0), (7, 0))
+    for wrong in ("off", "22:00", "late-early"):
+        monkeypatch.setattr(bot, "QUIET_HOURS", wrong)
+        assert bot.quiet_hours() is None
+
+
+def test_quiet_hours_hold_back_a_missed_nudge(tmp_path, monkeypatch):
+    calls = catch_up_setup(tmp_path, monkeypatch, {"nudge": "2000-01-01"})
+    monkeypatch.setattr(bot, "QUIET", ((0, 0), (23, 59)))
+    monkeypatch.setattr(bot.processor, "in_quiet_hours", lambda *a: True)
+    asyncio.run(bot.run_due_jobs(None))
+    assert calls == [] and bot.processor.load_sent_jobs()["nudge"] == "2000-01-01"
+    monkeypatch.setattr(bot.processor, "in_quiet_hours", lambda *a: False)
+    asyncio.run(bot.run_due_jobs(None))                  # after quiet hours it goes out
+    assert calls == ["nudge"]
