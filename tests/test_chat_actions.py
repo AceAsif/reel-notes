@@ -370,3 +370,31 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /wait: waiting on someone, so no nudge ----------------------------------------------------
+
+def test_wait_keeps_an_action_out_of_the_nudge_and_toggles_back(notes):
+    make_note("A", ["Email Sam about the quote"], "https://x.com/a/status/1")
+    make_note("B", ["Install the app"], "https://x.com/a/status/2")
+    first = p.open_actions()[0]["action"]
+    assert p.toggle_waiting([1, 99]) == [(first, True)]
+    for day in range(5):
+        assert p.pick_nudge(today=p.date(2026, 1, 1 + day))["action"] != first
+    assert p.pick_nudge(after=p.action_id(p.open_actions()[1]))["action"] != first
+    assert p.toggle_waiting([1]) == [(first, False)] and not p.waiting_ids()
+
+
+def test_wait_command_marks_and_lists(notes):
+    make_note("A", ["Email Sam about the quote"], "https://x.com/a/status/1")
+    chat = Chat()
+    for text in ("/wait 1", "/wait"):
+        msg = types.SimpleNamespace(text=text, reply_text=chat._reply, reply_to_message=None)
+        upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                    effective_chat=types.SimpleNamespace(id=1))
+        chat.context.args = text.split()[1:]
+        asyncio.run(bot.wait_cmd(upd, chat.context))
+    assert chat.replies[0][0].startswith("⏳ Waiting on someone: Email Sam")
+    assert "1. Email Sam about the quote" in chat.replies[1][0]
+    assert "⏳" in bot.todo_page()[0]
+    assert p.pick_nudge() is None

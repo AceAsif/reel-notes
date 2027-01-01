@@ -4466,17 +4466,19 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
     rotating day by day so an ignored action doesn't block the rest.
     With `after`, return the next action in the list instead ('Another one').
     While any of your 3 picks for the week is open, only those are used."""
-    picks = picked_actions()
-    actions = picks or open_actions()
+    waiting = waiting_ids()         # /wait: waiting on someone, so never the nudge
+    everything = [a for a in open_actions() if action_id(a) not in waiting]
+    picks = [a for a in picked_actions() if action_id(a) not in waiting]
+    actions = picks or everything
     if not actions:
         return None
     if after:                       # picks first, then the rest, so one pick never loops
-        actions = picks + [a for a in open_actions() if a not in picks]
+        actions = picks + [a for a in everything if a not in picks]
         ids = [action_id(a) for a in actions]
         i = ids.index(after) + 1 if after in ids else 0
         return actions[i % len(actions)]
     today = today or date.today()
-    pool = picks + open_actions() if picks else actions    # overdue non-picks count too
+    pool = picks + everything if picks else actions        # overdue non-picks count too
     due_now = [a for a in pool if a["due"] and a["due"] <= today]
     if due_now:                     # overdue / due today beats everything
         return due_now[0]
@@ -4541,6 +4543,32 @@ def keep_nudge(aid: str) -> None:
     state = load_state()
     if state.get("nudge_shown", {}).pop(aid, None) is not None:
         save_state(state)
+
+
+# ---- /wait: actions waiting on someone leave the nudge --------------------------------------
+
+def waiting_ids() -> set[str]:
+    return set(load_state().get("waiting", []))
+
+
+@_locked(_write_lock)
+def toggle_waiting(numbers: list[int]) -> list[tuple[str, bool]]:
+    """/wait 3: action 3 (its /todo number) now waits on someone, or stops waiting if it was.
+    Returns (action, waiting now) pairs. Done and skipped actions drop out of the list."""
+    actions = open_actions()
+    state = load_state()
+    open_ids = {action_id(a) for a in actions}
+    waiting = [aid for aid in state.get("waiting", []) if aid in open_ids]
+    changed = []
+    for n in sorted(set(numbers)):
+        if 1 <= n <= len(actions):
+            aid = action_id(actions[n - 1])
+            now = aid not in waiting
+            waiting.append(aid) if now else waiting.remove(aid)
+            changed.append((actions[n - 1]["action"], now))
+    state["waiting"] = waiting
+    save_state(state)
+    return changed
 
 
 # ---- Pick 3 for this week ------------------------------------------------------------------
