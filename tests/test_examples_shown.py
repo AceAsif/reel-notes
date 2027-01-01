@@ -67,3 +67,15 @@ def test_a_key_point_naming_something_never_said_is_dropped():
     only = {"key_points": ["Try Opus for planning"]}
     p.drop_invented_points(only, TRANSCRIPT)
     assert only["key_points"] == ["Try Opus for planning"]                 # never left with no points
+
+
+def test_saved_note_has_no_phone_or_email_in_on_screen_text(monkeypatch, tmp_path):
+    monkeypatch.setattr(p, "NOTES_DIR", tmp_path)
+    monkeypatch.setattr(p, "enrich_with_github", lambda r, c, t: r)
+    monkeypatch.setattr(p, "ask_ollama_json", lambda *a, **k: {
+        "title": "Screenshot", "category": "tech", "summary": "s", "key_points": ["A point"]})
+    screen = "Contact: someone@example.com, 0412 345 678\nUse plan mode"
+    data = p.summarise(TRANSCRIPT, screen, "")
+    text = p.save_note(data, TRANSCRIPT, screen, "https://x.com/a").read_text(encoding="utf-8")
+    assert "someone@example.com" not in text and "0412 345 678" not in text
+    assert "[email removed]" in text and "[phone removed]" in text and "Use plan mode" in text
