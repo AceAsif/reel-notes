@@ -5188,6 +5188,19 @@ def make_quiz(today: date | None = None) -> dict | None:
             "title": note_sections(path)["title"]}
 
 
+@_locked(_write_lock)
+def record_quiz(right: bool) -> dict:
+    """Count one answered /quiz question: score, right answers in a row, and the best run."""
+    state = load_state()
+    score = state.setdefault("quiz_score", {"right": 0, "asked": 0, "streak": 0, "best": 0})
+    score["asked"] += 1
+    score["right"] += right
+    score["streak"] = score["streak"] + 1 if right else 0
+    score["best"] = max(score["best"], score["streak"])
+    save_state(state)
+    return score
+
+
 # ---- chat mode: talk to the bot about your notes ----------------------------
 
 CHAT_SYSTEM = """You are Reel Notes, a friendly personal assistant inside Telegram.

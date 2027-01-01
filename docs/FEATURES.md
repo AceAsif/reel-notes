@@ -127,6 +127,9 @@ Built and tested, waiting for review. Nothing here is merged.
 
 - /creators counts "Ann" and "Ann (@ann)" as two creators.
 - The save-budget warning and the save-one nudge can arrive in the same message.
+- /wait ids are not moved when a note is renamed outside the bot (Muse), so that action comes back into the nudge.
+- `/focus 3` means 3 minutes, not action 3 (the action is the second number).
+- /quick times are not shown in /todo.
 
 ## Improvements needed (bugs, audit findings, tech debt)
 

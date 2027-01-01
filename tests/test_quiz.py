@@ -89,3 +89,10 @@ def test_quiz_flow_right_and_wrong(monkeypatch):
     assert "❌ Not quite. The answer is B.\nB. Three\nOne task is the point.\n📝 From: Note good" in out
     assert kb.inline_keyboard[0][0].callback_data == "quiz:next"
     assert user_data["last_results"][0].endswith("_good.md")
+    assert "🏅 Score: 0/1 · 🔥 0 right in a row (best 0)" in out
+
+
+def test_quiz_score_and_streak():
+    for right in (True, True, False, True):
+        score = processor.record_quiz(right)
+    assert score == {"right": 3, "asked": 4, "streak": 1, "best": 2}
