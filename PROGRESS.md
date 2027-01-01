@@ -1,3 +1,16 @@
+# Progress - Spaced /quiz (feature plan Jan 2027, reel-notes 5)
+Branch: feature/spaced-quiz (made from main)
+Last updated: 2027-01-01
+
+## Done
+- processor.QUIZ_GAPS [1, 3, 7, 21], record_quiz() (bot state key quiz_schedule), quiz_due();
+  quiz_note() asks due notes first, then never-asked ones, then the rest.
+- bot.py quiz answer: saves the result and says when the note comes back.
+- README /quiz row. Tests: 1157 pass (2 new in tests/test_quiz.py). Plan item 41 (multiple choice) was already built.
+
+## Next step
+- Owner: review and merge, restart from the tray.
+
 # Progress - Fitness note type
 Branch: feature/fitness-type
 Last updated: 2027-01-01
