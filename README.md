@@ -406,6 +406,7 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 | `ASK_LEARNING` | `on` | Ask "What did you learn?" after a Done; `off` to disable |
 | `HABIT_TIME` | `20:00` | Evening "did you do your habit?" check (`/habit`); `off` to disable |
 | `RESURFACE` | `on` | Weekly "remember this?" message; `off` to disable |
+| `SAVE_BUDGET` | `10` | After a new reel: a warning (once a day) when this many reels were saved in 7 days and no action was done; `0` to disable |
 | `NUDGE_TIME` | `08:00` | Time for the daily nudge (24-hour), or `off` |
 | `COOKIES_FILE` | — | Only if Instagram/Facebook downloads need a login |
 | `YTDLP_COOKIES_BROWSER` | — | Optional. A browser name, e.g. `firefox`. Used only for one retry when a video needs a login |

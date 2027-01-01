@@ -4361,6 +4361,31 @@ def lookup_summary(action: dict) -> dict | None:
     return {"link": details["link"], "title": title, "lines": lines}
 
 
+SAVE_BUDGET = int(os.getenv("SAVE_BUDGET", "10") or 0)   # reels a week with nothing done before a warning; 0 = off
+
+
+@_locked(_write_lock)
+def save_budget_warning(today: date | None = None) -> str:
+    """After a new reel: when SAVE_BUDGET or more were saved in the last 7 days and no action was
+    done, one warning line (at most once a day). '' otherwise."""
+    today = today or date.today()
+    if SAVE_BUDGET <= 0:
+        return ""
+    state = load_state()
+    if state.get("save_budget") == today.isoformat() or not NOTES_DIR.exists():
+        return ""
+    start = (today - timedelta(days=6)).isoformat()
+    if sum(start <= p.name[:10] <= today.isoformat() for p in note_paths(NOTES_DIR)) < SAVE_BUDGET:
+        return ""                                  # names only: no note is read on most saves
+    stats = weekly_stats(today)
+    if stats["saved"] < SAVE_BUDGET or stats["done"] > 0:
+        return ""
+    state["save_budget"] = today.isoformat()
+    save_state(state)
+    return (f"⚠️ {stats['saved']} reels saved in 7 days and no action done yet. "
+            "Saving is easy; doing is the point. /week picks 3 to focus on.")
+
+
 @_locked(_write_lock)
 def save_one_candidate(exclude: Path | None = None, today: date | None = None) -> dict | None:
     """'Save one, do one': when a new reel is saved and you ticked nothing in the last
