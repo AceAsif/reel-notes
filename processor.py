@@ -4010,6 +4010,7 @@ def stats_between(start: date, end: date) -> dict:
     between two dates (inclusive), plus what's still open now. 'learned' holds (action, learning)."""
     stats = {"start": start, "end": end, "saved": 0, "done": 0, "skipped": 0,
              "categories": {}, "tags": {}, "done_items": [], "learned": []}
+    done_here: dict[tuple, int] = {}          # actions done per note, for the best reel
     if NOTES_DIR.exists():
         for path in note_paths(NOTES_DIR):
             try:
@@ -4030,6 +4031,8 @@ def stats_between(start: date, end: date) -> dict:
                 if m and start <= date.fromisoformat(m.group(3)) <= end:
                     if m.group(1) == "x":
                         stats["done"] += 1
+                        key = (path.name, note_lines[0].lstrip("# ").strip())
+                        done_here[key] = done_here.get(key, 0) + 1
                         stats["done_items"].append(done_line_text(line))
                         after = note_lines[n + 1] if n + 1 < len(note_lines) else ""
                         if after.startswith(LEARNED_PREFIX):
@@ -4040,6 +4043,8 @@ def stats_between(start: date, end: date) -> dict:
     actions = open_actions()
     stats["open"] = len(actions)
     stats["top_tags"] = sorted(stats["tags"].items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+    best = max(done_here, key=done_here.get, default=None)      # a tie: the older note wins
+    stats["best"] = (best[1], done_here[best]) if best and done_here[best] >= 2 else None
     return stats
 
 

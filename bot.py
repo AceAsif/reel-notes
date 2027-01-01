@@ -2529,6 +2529,8 @@ def month_text(previous: bool = False) -> str:
     cats = ", ".join(f"{n} {c}" for c, n in sorted(s["categories"].items(), key=lambda kv: -kv[1]))
     lines.append(f"🎬 Reels saved: {s['saved']}" + (f" ({cats})" if cats else ""))
     lines.append(f"✅ Actions done: {s['done']}   ⏭ Skipped: {s['skipped']}")
+    if s.get("best"):
+        lines.append(f"🥇 Best reel: {s['best'][0]} ({s['best'][1]} actions done)")
     finished = list(s["done_items"])
     for action, _ in s["learned"][:5]:        # shown under "What you learned": not twice
         if action in finished:
