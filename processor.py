@@ -1720,6 +1720,7 @@ def save_note(data: dict, transcript: str, screen: str, source: str,
         f"- Type: {data['category']}",
         tags_line(data.get("tags", [])),
         f"- Source: {source or '-'}",
+        *(["- Download: used sign-in"] if data.get("used_sign_in") else []),
         *([f"- Creator: {data['creator']}"] if data.get("creator") else []),
         f"- Language: {language}" + (" (translated to English)" if language != "en" else ""),
         *([f"- Slides: {slide_summary(data)}"] if slide_total(data) > 1 else []),
@@ -1844,6 +1845,63 @@ def cookie_opts() -> dict:
     return opts
 
 
+# ---- Instagram sign-in fallback (IG_COOKIES_BROWSER) ----
+# Only for Instagram, only after a restricted or login error, only one retry.
+IG_URL_RE = re.compile(r"^https?://(?:[\w-]+\.)?instagram\.com/", re.I)
+IG_RESTRICTED_RE = re.compile(r"isn.t available to everyone|certain audiences", re.I)
+# yt-dlp could not open the browser's cookies (browser not installed, profile missing, locked)
+IG_BROWSER_MISSING_RE = re.compile(
+    r"could not find \w+ cookies database|unsupported browser|failed to (?:load|decrypt) cookies|"
+    r"database is locked|profile.*not found|no profile", re.I)
+MSG_IG_TAIL = "Or send me the video file."
+MSG_IG_NO_BROWSER = ("🔒 This Instagram reel needs a sign-in, but I could not find {browser} "
+                     "or its profile on this PC. Check IG_COOKIES_BROWSER (and IG_COOKIES_PROFILE) "
+                     "in .env. " + MSG_IG_TAIL)
+MSG_IG_NOT_SIGNED_IN = ("🔒 This Instagram reel needs a sign-in, and {browser} is not signed in "
+                        "to Instagram. Sign in to Instagram in {browser}, then send the link again. "
+                        + MSG_IG_TAIL)
+MSG_IG_STILL_BLOCKED = ("🔒 I tried with the Instagram sign-in, but this reel is still blocked "
+                        "for that account (age or region limit). " + MSG_IG_TAIL)
+MSG_IG_RESTRICTED_OFF = ("🔒 Instagram hides this reel from some viewers, so I could not download "
+                         "it without a sign-in. Optional: set IG_COOKIES_BROWSER=firefox in .env "
+                         "(see README). " + MSG_IG_TAIL)
+
+
+def is_instagram_url(url: str) -> bool:
+    return bool(IG_URL_RE.match((url or "").strip()))
+
+
+def ig_cookie_opts() -> dict:
+    """yt-dlp options for the Instagram sign-in retry ({} if IG_COOKIES_BROWSER is unset).
+    yt-dlp reads the cookies itself; this code never sees their values."""
+    browser = os.getenv("IG_COOKIES_BROWSER", "").strip().lower()
+    profile = os.getenv("IG_COOKIES_PROFILE", "").strip() or None
+    return {"cookiesfrombrowser": (browser, profile)} if browser else {}
+
+
+def ig_signed_in() -> bool:
+    """True if the browser has an Instagram session cookie. Only the cookie NAME is checked;
+    values stay inside yt-dlp's jar in memory and are never printed or saved."""
+    from yt_dlp.cookies import extract_cookies_from_browser
+    try:
+        jar = extract_cookies_from_browser(*ig_cookie_opts()["cookiesfrombrowser"], YtdlpErrors())
+    except Exception:
+        return True                     # cannot tell: keep the "still blocked" message
+    return any(c.name == "sessionid" and c.domain.endswith("instagram.com") for c in jar)
+
+
+def ig_failed_text(reason: str) -> str:
+    """The chat message when the Instagram sign-in retry also failed: which problem it was."""
+    browser = os.getenv("IG_COOKIES_BROWSER", "").strip().title() or "the browser"
+    if IG_BROWSER_MISSING_RE.search(reason or ""):
+        return MSG_IG_NO_BROWSER.format(browser=browser)
+    if IG_RESTRICTED_RE.search(reason or ""):
+        return MSG_IG_STILL_BLOCKED if ig_signed_in() else MSG_IG_NOT_SIGNED_IN.format(browser=browser)
+    if AUTH_ERROR_RE.search(reason or ""):
+        return MSG_IG_NOT_SIGNED_IN.format(browser=browser)
+    return download_failed_text(reason, cookies_tried=True)
+
+
 def download_failed_text(reason: str, x_link: bool = False, cookies_tried: bool = False) -> str:
     """The chat message when yt-dlp could not get a video, with yt-dlp's own reason."""
     if not x_link and AUTH_ERROR_RE.search(reason or ""):
@@ -1881,6 +1939,11 @@ def download_media(url: str, workdir: Path) -> tuple[list[Path], str, dict]:
     try:
         return _ytdlp_download(url, workdir, x_link)
     except VideoNotSaved as first:
+        if is_instagram_url(url) and ig_cookie_opts() and (
+                IG_RESTRICTED_RE.search(first.reason) or AUTH_ERROR_RE.search(first.reason)):
+            return _ig_sign_in_retry(url, workdir)
+        if is_instagram_url(url) and IG_RESTRICTED_RE.search(first.reason):
+            raise VideoNotSaved(MSG_IG_RESTRICTED_OFF) from first
         # Only a login error, with cookies set, gets ONE retry with them. X never gets cookies.
         retry = {} if x_link or not AUTH_ERROR_RE.search(first.reason) else cookie_opts()
         if not retry:
@@ -1891,6 +1954,18 @@ def download_media(url: str, workdir: Path) -> tuple[list[Path], str, dict]:
         return _ytdlp_download(url, workdir, x_link, retry)
     except VideoNotSaved as second:
         raise VideoNotSaved(download_failed_text(second.reason, x_link, cookies_tried=True)) from second
+
+
+def _ig_sign_in_retry(url: str, workdir: Path) -> tuple[list[Path], str, dict]:
+    """ONE more try with the browser's Instagram sign-in. The creator dict says it was used."""
+    opts = ig_cookie_opts()
+    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] download: Instagram restricted, trying once "
+          f"with {opts['cookiesfrombrowser'][0]} sign-in | {url.split('?')[0]}", flush=True)
+    try:
+        files, caption, creator = _ytdlp_download(url, workdir, False, opts)
+    except VideoNotSaved as second:
+        raise VideoNotSaved(ig_failed_text(second.reason)) from second
+    return files, caption, dict(creator, used_sign_in=True)
 
 
 def _ytdlp_download(url: str, workdir: Path, x_link: bool,
@@ -2119,6 +2194,7 @@ def process_videos(videos: list[Path], source: str = "", caption: str = "",
     data["video_count"] = len(transcripts) - photo_count
     data["photo_count"] = photo_count
     data["creator"] = creator_line(creator)
+    data["used_sign_in"] = bool((creator or {}).get("used_sign_in"))
     if check_screenshots and not photo_count < len(transcripts) and not is_learnable(screen + "\n" + caption):
         # not saved yet: the bot asks first, then calls save_note(data, *data["held"])
         return None, dict(data, held=(transcript, screen, source, language, caption))
