@@ -1242,3 +1242,17 @@ def test_command_clean_up_old_names_and_removed_commands():
     listed = {line.split(" - ")[0] for line in
               open(bot.Path(bot.__file__).with_name("botfather-commands.txt"), encoding="utf-8")}
     assert not {"stats", "retag", "remember", "remind", "undocleanup"} & listed and "undo" in listed
+
+
+def test_month_text_names_the_best_reel(tmp_path, monkeypatch):
+    from datetime import date
+    monkeypatch.setattr(bot.processor, "NOTES_DIR", tmp_path)
+    today = date.today().isoformat()
+    (tmp_path / f"{today}_1200_a.md").write_text(
+        f"# One done\n\n## Action items\n- [x] A ✅ {today}\n", encoding="utf-8")
+    (tmp_path / f"{today}_1300_b.md").write_text(
+        f"# Two done\n\n## Action items\n- [x] B ✅ {today}\n- [x] C ✅ {today}\n- [-] D ❌ {today}\n",
+        encoding="utf-8")
+    assert "🥇 Best reel: Two done (2 actions done)" in bot.month_text()
+    (tmp_path / f"{today}_1300_b.md").unlink()
+    assert "Best reel" not in bot.month_text()           # one done action is not a "best"
