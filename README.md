@@ -127,6 +127,13 @@ Send a link to a post on `x.com` or `twitter.com` (also `mobile.twitter.com`).
 **When any link fails to download**, the bot shows yt-dlp's real error, for example *Reason: [youtube] abc: Private video*. The error is cleaned first: no colour codes, no `ERROR:`, no links, no file paths, no sentence about cookies, passwords or tokens, and at most about 300 characters. The full error is in `bot.log` (search for `yt-dlp failed`). A new yt-dlp often fixes it: send `/update`.
 
 **Videos that need a login** (age-restricted or private, for example some Facebook reels): the bot says so in plain words and suggests sending the video file or asking Muse to make the note. Optional: set `YTDLP_COOKIES_BROWSER` (for example `firefox`) or `YTDLP_COOKIES_FILE` in `.env`. Then, only after a login error, the bot tries **once** more with those cookies. Normal downloads never use them, X links never get them, and cookie values are never logged or sent anywhere but the video site. If the browser's cookies cannot be read (Firefox open and locked, or no profile found), the bot says that instead. `bot.log` shows `login needed, trying once with cookies`.
+
+**Instagram reels that "aren't available to everyone"** ("It can't be seen by certain audiences"): optional sign-in fallback, Instagram only.
+1. Install Firefox on this PC. Sign in to Instagram there with a **spare** account (not your main one). You can close Firefox after.
+2. Add `IG_COOKIES_BROWSER=firefox` to `.env`. If Firefox has more than one profile, also add `IG_COOKIES_PROFILE=<profile name>`.
+3. Restart the bot from the tray.
+
+The first download is always without a sign-in. Only when Instagram says the reel is restricted (or needs a login) does the bot try **once** more with Firefox's Instagram sign-in. yt-dlp reads the cookies on this PC; the bot never logs, saves or sends them. Other sites never get this sign-in. When it works, the note gets `- Download: used sign-in` and `bot.log` shows `Instagram restricted, trying once with firefox sign-in`. When it fails, the bot says which: Firefox or its profile not found, Firefox not signed in to Instagram, or still blocked for that account. It always adds "send me the video file".
 - The same post on `x.com` and `twitter.com` counts as one note (the duplicate check).
 - Links that other sites make for X (for example `fixupx.com` or `vxtwitter.com`) are not accepted. Use the normal `x.com` link.
 - X changes often. If it stops working, update yt-dlp with `/update` and restart the bot.
@@ -403,6 +410,8 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 | `COOKIES_FILE` | — | Only if Instagram/Facebook downloads need a login |
 | `YTDLP_COOKIES_BROWSER` | — | Optional. A browser name, e.g. `firefox`. Used only for one retry when a video needs a login |
 | `YTDLP_COOKIES_FILE` | — | Optional. Path to a `cookies.txt`. Used only for that same retry |
+| `IG_COOKIES_BROWSER` | — | Optional. Instagram only, e.g. `firefox`. One retry when a reel is restricted or needs a login |
+| `IG_COOKIES_PROFILE` | — | Optional. The Firefox profile name, if there is more than one |
 | `GITHUB_TOKEN` | — | Optional. Higher GitHub API limits for repo lookups |
 | `BOARD_PORT` | `47322` | Port of the actions board (this PC only) |
 

@@ -45,6 +45,6 @@ def private_files_in_tmp(tmp_path, monkeypatch):
     processor._youtube_cache.clear()                                # no search result from another test
     monkeypatch.setattr(processor, "youtube_duration", lambda video_id: 0)
     # bot.py loads the real .env: no test may read this PC's browser cookies
-    for name in ("YTDLP_COOKIES_BROWSER", "YTDLP_COOKIES_FILE"):
+    for name in ("YTDLP_COOKIES_BROWSER", "YTDLP_COOKIES_FILE", "IG_COOKIES_BROWSER", "IG_COOKIES_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     (tmp_path / "private").mkdir()
