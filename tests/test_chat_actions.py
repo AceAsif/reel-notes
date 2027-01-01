@@ -370,3 +370,33 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /creators: whose reels you acted on ------------------------------------------------------
+
+def test_creator_scores_count_done_and_open_per_creator(notes):
+    note = "# {t}\n\n- Creator: {c}\n\n## Action items\n{a}\n\n## Transcript\n- [ ] not an action\n"
+    (notes / "2026-11-01_0900_a.md").write_text(note.format(t="A", c="Ann (@ann) https://x.test/ann",
+        a="- [x] Did it ✅ 2026-11-02\n- [ ] Later"), encoding="utf-8")
+    (notes / "2026-11-02_0900_b.md").write_text(note.format(t="B", c="Ann (@ann)",
+        a="- [x] Also ✅ 2026-11-03\n- [-] Skipped ❌ 2026-11-03"), encoding="utf-8")
+    (notes / "2026-11-03_0900_c.md").write_text(note.format(t="C", c="Bob", a="- [ ] Open one"), encoding="utf-8")
+    (notes / "2026-11-04_0900_d.md").write_text("# D\n\n## Action items\n- [x] No creator ✅ 2026-11-05\n",
+                                                encoding="utf-8")
+    rows = p.creator_scores()
+    assert rows == [{"creator": "Ann (@ann)", "notes": 2, "done": 2, "open": 1},
+                    {"creator": "Bob", "notes": 1, "done": 0, "open": 1}]
+    text = p.creators_text(rows)
+    assert "Ann (@ann): 2 done, 1 open, 2 notes" in text and "Bob: 0 done, 1 open, 1 note" in text
+    assert p.creators_text([]) == "No creator names in your notes yet."
+
+
+def test_creators_command_replies(notes):
+    (notes / "2026-11-01_0900_a.md").write_text("# A\n\n- Creator: Ann\n\n## Action items\n- [ ] X\n",
+                                                encoding="utf-8")
+    chat = Chat()
+    msg = types.SimpleNamespace(text="/creators", reply_text=chat._reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.creators(upd, chat.context))
+    assert "Ann: 0 done, 1 open, 1 note" in chat.replies[0][0]
