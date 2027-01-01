@@ -370,3 +370,17 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- a quiet week: one gentle message -----------------------------------------------------------
+
+def test_gentle_reminder_once_per_quiet_spell(notes):
+    (notes / "2026-11-01_0900_a.md").write_text("# A\n\n## Action items\n- [x] Did it ✅ 2026-11-03\n- [ ] B\n",
+                                                encoding="utf-8")
+    assert p.last_activity() == p.date(2026, 11, 3)
+    assert not p.gentle_reminder_due(p.date(2026, 11, 9))         # 6 days: not yet
+    assert p.gentle_reminder_due(p.date(2026, 11, 10))            # 7 days
+    assert not p.gentle_reminder_due(p.date(2026, 11, 11))        # once only
+    (notes / "2026-11-12_0900_b.md").write_text("# B\n", encoding="utf-8")   # a new save resets it
+    assert not p.gentle_reminder_due(p.date(2026, 11, 13))
+    assert p.gentle_reminder_due(p.date(2026, 11, 19))

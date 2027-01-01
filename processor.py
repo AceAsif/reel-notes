@@ -3653,6 +3653,33 @@ def done_actions(since: date | None = None) -> list[dict]:
 DONE_PAGE = 10
 
 
+QUIET_WEEK_DAYS = 7        # nothing saved or done this long: one gentle message
+
+
+def last_activity() -> date | None:
+    """The newest day you saved a note (its file name) or ticked an action."""
+    days = [path.name[:10] for _, path in _note_files() if NOTE_NAME_RE.match(path.name)]
+    done = done_actions()
+    if done:
+        days.append(done[0]["date"])
+    return date.fromisoformat(max(days)) if days else None
+
+
+@_locked(_write_lock)
+def gentle_reminder_due(today: date | None = None) -> bool:
+    """True once when nothing was saved or done for QUIET_WEEK_DAYS days. New activity resets it."""
+    today = today or date.today()
+    last = last_activity()
+    if last is None or (today - last).days < QUIET_WEEK_DAYS:
+        return False
+    state = load_state()
+    if state.get("gentle_sent", "") > last.isoformat():          # already sent for this quiet spell
+        return False
+    state["gentle_sent"] = today.isoformat()
+    save_state(state)
+    return True
+
+
 def done_list_text(items: list[dict], page: int, week: bool) -> str:
     """One page of /done: date, action, note title, and the learning if there is one."""
     if not items:
