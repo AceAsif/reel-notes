@@ -194,7 +194,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /quick 15 (what fits in 15 min)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -986,6 +986,28 @@ async def done_list_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/skip 3 drops an action you've decided not to do (kept in the note as [-])."""
     await mark_actions(update, context, "-", "skip", "⏭ Skipped:")
+
+
+async def quick(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/quick 15: open actions that fit in 15 minutes (a rough guess: 5, 15 or 60 min each)."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    numbers = re.findall(r"\d+", " ".join(context.args or []))
+    minutes = int(numbers[0]) if numbers else 15
+    rows = await asyncio.to_thread(processor.quick_actions, minutes)
+    if not rows:
+        await update.message.reply_text(f"No open action fits in {minutes} min. Try /quick 60")
+        return
+    await asyncio.to_thread(remember_todo, getattr(context, "user_data", None))
+    lines = [f"⏱ {len(rows)} actions that fit in {minutes} min:"]
+    lines += [f"{n}. {processor.kind_icon(a['kind'])}{a['action']} (~{m} min)" for n, a, m in rows[:20]]
+    if len(rows) > 20:
+        lines.append(f"…and {len(rows) - 20} more.")
+    lines.append("\nTimes are a rough guess. Done one? /done 3")
+    await update.message.reply_text("\n".join(lines)[:4000])
 
 
 async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3100,6 +3122,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(cleanup_button_pressed, pattern=r"^cleanup:"))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("skip", skip))
+    app.add_handler(CommandHandler("quick", quick))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
     app.add_handler(CommandHandler("add", add))

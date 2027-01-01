@@ -370,3 +370,26 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /quick 15: actions that fit in the time you have ------------------------------------------
+
+def test_action_minutes_rough_guess():
+    assert p.action_minutes("Spend 10 minutes on your goals") == 15
+    assert p.action_minutes("Meditate for 2 hours") == 60
+    assert p.action_minutes("Build a budget app with Claude") == 60
+    assert p.action_minutes("Write down 3 wins") == 5
+    assert p.action_minutes("Star the repo") == 5
+    assert p.action_minutes("Look at the pricing page and compare the two plans side by side") == 15
+
+
+def test_quick_command_lists_what_fits(notes):
+    make_note("A", ["Build a budget app with Claude", "Star the repo"], "https://x.com/a/status/1")
+    chat = Chat()
+    msg = types.SimpleNamespace(text="/quick 5", reply_text=chat._reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    chat.context.args = ["5"]
+    asyncio.run(bot.quick(upd, chat.context))
+    text = chat.replies[0][0]
+    assert "2. " in text and "Star the repo (~5 min)" in text and "budget app" not in text
