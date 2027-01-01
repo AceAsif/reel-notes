@@ -194,7 +194,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /focus 25 (a timer for today's action; /focus 25 3 for action 3)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -986,6 +986,52 @@ async def done_list_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/skip 3 drops an action you've decided not to do (kept in the note as [-])."""
     await mark_actions(update, context, "-", "skip", "⏭ Skipped:")
+
+
+async def focus(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/focus 25: a 25-minute timer for today's one action; /focus 25 3 for action 3. Then asks Done?"""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    numbers = [int(x) for x in re.findall(r"\d+", " ".join(context.args or []))]
+    minutes = min(max(numbers[0], 1), 180) if numbers else 25
+    if len(numbers) > 1:
+        actions = await asyncio.to_thread(processor.open_actions)
+        now = shown_numbers(context, numbers[1:2])
+        action = actions[now[0] - 1] if now and 1 <= now[0] <= len(actions) else None
+        if action is None:
+            await update.message.reply_text("I can't find that action. Send /todo again.")
+            return
+    else:
+        action = await asyncio.to_thread(processor.pick_nudge)
+        if action is None:
+            await update.message.reply_text("🎉 No open actions to focus on.")
+            return
+    # shortcut: the timer lives in memory, so a bot restart drops it; save it like reminders if that bites
+    for job in context.job_queue.get_jobs_by_name("focus"):     # one timer at a time
+        job.schedule_removal()
+    aid = processor.action_id(action)
+    context.job_queue.run_once(focus_done, when=minutes * 60, chat_id=update.effective_chat.id,
+                               data=aid, name="focus")
+    await update.message.reply_text(f"⏱ Focus for {minutes} min on:\n\n{action['action']}\n\n"
+                                    "I'll ask when the time is up.")
+
+
+async def focus_done(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """The /focus timer is up: Done?"""
+    aid = context.job.data
+    found = await asyncio.to_thread(processor.find_action, aid)
+    if found is None:
+        await context.bot.send_message(context.job.chat_id, "⏰ Time's up! That action is already done. 🎉")
+        return
+    buttons = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Done", callback_data=f"nudge:done:{aid}"),
+                                     InlineKeyboardButton("🔁 Another one", callback_data=f"nudge:next:{aid}")]])
+    await context.bot.send_message(context.job.chat_id,
+                                   f"⏰ Time's up! Did you finish it?\n\n{found[1]['action']}\n\n"
+                                   "Not yet? That's fine: /focus 25 for another round.",
+                                   reply_markup=buttons)
 
 
 async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3100,6 +3146,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(cleanup_button_pressed, pattern=r"^cleanup:"))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("skip", skip))
+    app.add_handler(CommandHandler("focus", focus))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
     app.add_handler(CommandHandler("add", add))

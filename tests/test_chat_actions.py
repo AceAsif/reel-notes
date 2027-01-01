@@ -370,3 +370,37 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /focus 25: a timer for one action, then "Done?" -------------------------------------------
+
+class FakeJobs:
+    def __init__(self):
+        self.jobs = []
+
+    def get_jobs_by_name(self, name):
+        return []
+
+    def run_once(self, callback, when, chat_id, data, name):
+        self.jobs.append(types.SimpleNamespace(callback=callback, when=when, chat_id=chat_id, data=data))
+
+
+def test_focus_timer_then_asks_done(notes):
+    make_note("A", ["Email Sam about the quote", "Star the repo"], "https://x.com/a/status/1")
+    chat = Chat()
+    chat.context.job_queue = FakeJobs()
+    chat.context.args = ["10", "2"]
+    msg = types.SimpleNamespace(text="/focus 10 2", reply_text=chat._reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.focus(upd, chat.context))
+    assert "Focus for 10 min" in chat.replies[0][0] and "Star the repo" in chat.replies[0][0]
+    job = chat.context.job_queue.jobs[0]
+    assert job.when == 600
+    sent = []
+    async def send_message(chat_id, text, reply_markup=None):
+        sent.append((text, reply_markup))
+    ctx = types.SimpleNamespace(job=job, bot=types.SimpleNamespace(send_message=send_message))
+    asyncio.run(bot.focus_done(ctx))
+    assert "Did you finish it?" in sent[0][0] and "Star the repo" in sent[0][0]
+    assert sent[0][1].inline_keyboard[0][0].callback_data == f"nudge:done:{job.data}"
