@@ -63,7 +63,7 @@ Plan items that turned out to be built already, or covered by another feature:
 - 20 (Export a playbook): skipped: covered by /topic
 - 41 (Multiple-choice quiz): already built
 
-## Built, PR open (5)
+## Built, PR open (6)
 
 Built and tested, waiting for review. Nothing here is merged.
 
@@ -74,8 +74,9 @@ Built and tested, waiting for review. Nothing here is merged.
 | #126 | Run the link check by itself on the 1st of each month | 10 | 2027-01-01 |
 | #127 | Warn when many reels are saved and nothing is done | 7 | 2027-01-01 |
 | #128 | Remove phone numbers and emails from saved on-screen text | 49 | 2027-01-01 |
+| #140 | Add keyboard shortcuts to the actions board | 39 | 2027-01-02 |
 
-## Remaining planned (43)
+## Remaining planned (42)
 
 | Item | Feature | What it does | Size | Risk or note |
 |---|---|---|---|---|
@@ -112,7 +113,6 @@ Built and tested, waiting for review. Nothing here is merged.
 | 36 | Weekly zip backup | Zip of the notes folder kept on the PC | S | Disk space |
 | 37 | Board search | A search box on the local actions board | S | - |
 | 38 | Done this week column | A board column for this week's Done | S | - |
-| 39 | Board keys | Keyboard shortcuts on the board | S | - |
 | 40 | Quiz streak | Score and streak for /quiz | S | - |
 | 42 | Answer quiz by voice | Voice reply → Whisper → marked right or wrong | M | none (local) |
 | 43 | Waiting status | "Waiting on someone" actions skip the nudge | S | - |
