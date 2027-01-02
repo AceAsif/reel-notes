@@ -3566,6 +3566,42 @@ def clean_learning(text) -> str:
     return one if len(one) <= MAX_LEARNING else one[:MAX_LEARNING - 1].rstrip() + "…"
 
 
+WHY_QUESTIONS_KEPT = 20    # open "Why did you save it?" questions remembered
+
+
+@_locked(_write_lock)
+def ask_why_saved(message_id: int, note_name: str) -> None:
+    """Remember which note a "Why did you save it?" question is about (kept after a restart)."""
+    state = load_state()
+    asked = state.setdefault("why_q", {})
+    asked[str(message_id)] = note_name
+    while len(asked) > WHY_QUESTIONS_KEPT:
+        asked.pop(next(iter(asked)))
+    save_state(state)
+
+
+def why_question(message_id: int) -> str | None:
+    """The note a question message is about, or None when it is not (or no longer) a why question."""
+    return load_state().get("why_q", {}).get(str(message_id))
+
+
+@_locked(_write_lock)
+def save_why(message_id: int, text: str) -> bool:
+    """Your reply: one line on why you saved the note. False for "skip" or an empty line."""
+    state = load_state()
+    note = state.get("why_q", {}).pop(str(message_id), None)
+    line = clean_learning(text)
+    if note and line:
+        state.setdefault("why", {})[note] = line
+    save_state(state)
+    return bool(note and line)
+
+
+def why_saved(note_name: str) -> str:
+    """The line you gave when you saved this note ('' if none)."""
+    return load_state().get("why", {}).get(note_name, "")
+
+
 def done_line_text(line: str) -> str | None:
     """'- [x] 🔥 🧠 Do it 📅 2026-11-20 ✅ 2026-11-19' -> 'Do it'. None if it is not a done line."""
     if not line.startswith("- [x] "):

@@ -794,6 +794,7 @@ def test_prompt_command_uses_the_numbers_you_saw(tmp_path, monkeypatch):
 def test_save_one_do_one_message_after_a_new_note(tmp_path, monkeypatch):
     old = two_notes(tmp_path, monkeypatch)
     path, data = saved_note(tmp_path, monkeypatch, ["Fresh action"])
+    monkeypatch.setattr(bot, "ASK_WHY", False)              # the why question has its own test
     replies = []
     async def edit_text(t, **kw): pass
     async def reply_text(t, reply_markup=None): replies.append((t, reply_markup))
