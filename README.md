@@ -233,6 +233,7 @@ If the screenshot has nothing to learn (no tip, tool, steps or quote), the bot a
 - You can also just say it: *I have downloaded Claude Code*, *I've set up the repo*, *I installed X*. If one open action clearly matches, the bot asks **Tick this action?** and only ticks it after **Yes**.
 - `/month` shows what you learned (the last 5). Chat and `/ask` can find it, and `/search` too, because it is saved in the note.
 - To turn the question off, set `ASK_LEARNING=off` in `.env`.
+- After a new note the bot also asks **Why did you save it?** Reply to that message with one line (ignore it if you like). The line is kept in the bot state (not in the note) and shows as "🤔 Why you saved it" when one of that note's actions is the nudge. `ASK_WHY=off` stops the question.
 
 ## Numbers in /todo
 
@@ -404,6 +405,7 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 | `FRAME_EVERY_SECONDS` | `2` | How often a frame is read for on-screen text |
 | `MAX_MINUTES` | `10` | Longest video accepted (for YouTube links) |
 | `ASK_LEARNING` | `on` | Ask "What did you learn?" after a Done; `off` to disable |
+| `ASK_WHY` | `on` | Ask "Why did you save it?" after a new note. Reply with one line; it shows under that note's actions in the daily nudge. `off` to disable |
 | `HABIT_TIME` | `20:00` | Evening "did you do your habit?" check (`/habit`); `off` to disable |
 | `RESURFACE` | `on` | Weekly "remember this?" message; `off` to disable |
 | `NUDGE_TIME` | `08:00` | Time for the daily nudge (24-hour), or `off` |

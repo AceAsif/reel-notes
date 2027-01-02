@@ -370,3 +370,31 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- "Why did you save it?": asked at save time, shown with the nudge --------------------------
+
+def test_why_saved_is_asked_saved_and_shown_in_the_nudge(notes, monkeypatch):
+    monkeypatch.setattr(bot, "format_reply", lambda data, path: "the note")
+    path = make_note("Strix security", ["Run Strix on my repo"], "https://x.com/a/status/1")
+    chat = Chat()
+    async def edit_text(t, **kw): pass
+    async def ask(t, reply_markup=None):
+        chat.replies.append((t, reply_markup))
+        return types.SimpleNamespace(message_id=77)
+    status = types.SimpleNamespace(edit_text=edit_text, reply_text=ask)
+    data = {"title": "Strix security", "category": "tech"}
+    asyncio.run(bot.send_note_reply(status, data, path))
+    assert chat.replies[0][0].startswith("🤔 Why did you save it?")
+    msg = types.SimpleNamespace(text="To scan my side project", reply_text=chat._reply,
+                                reply_to_message=types.SimpleNamespace(message_id=77))
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.chat(upd, chat.context))
+    assert chat.replies[-1][0].startswith("📝 Saved.")
+    assert p.why_saved(path.name) == "To scan my side project" and p.why_question(77) is None
+    text, _ = bot.nudge_message(p.open_actions()[0], "Today:")
+    assert "🤔 Why you saved it: To scan my side project" in text
+    n = len(chat.replies)
+    asyncio.run(bot.send_note_reply(status, data, path))                  # answered: not asked again
+    assert not any(t.startswith("🤔") for t, _ in chat.replies[n:])

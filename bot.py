@@ -165,6 +165,9 @@ async def type_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     await send_note_reply(query.message, data, new_path)
 
 
+ASK_WHY = os.getenv("ASK_WHY", "on").strip().lower() != "off"     # "Why did you save it?" after a save
+
+
 async def send_note_reply(status, data: dict, note_path: Path) -> None:
     """Show the finished note. If you have ticked nothing for a week, also ask about
     ONE older action ("save one, do one"). That never blocks or delays the note."""
@@ -172,6 +175,14 @@ async def send_note_reply(status, data: dict, note_path: Path) -> None:
     reply = getattr(status, "reply_text", None)
     if reply is None or not processor.notes_ready():
         return
+    if ASK_WHY and not processor.why_saved(note_path.name):
+        try:
+            question = await reply("🤔 Why did you save it? Reply to this message with one line "
+                                   "(or just ignore it).",
+                                   reply_markup=ForceReply(input_field_placeholder="One line..."))
+            await asyncio.to_thread(processor.ask_why_saved, question.message_id, note_path.name)
+        except Exception as err:                     # a side message must never break the note
+            print(f"why question failed: {err!r}")
     try:
         action = await asyncio.to_thread(processor.save_one_candidate, exclude=note_path)
         if action:
@@ -1380,6 +1391,11 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not text:
         return
     replied = update.message.reply_to_message           # a reply to "What did you learn?"
+    if replied is not None and processor.why_question(replied.message_id):
+        saved = await asyncio.to_thread(processor.save_why, replied.message_id, text)
+        await update.message.reply_text("📝 Saved. I'll show it with this note's actions in the nudge."
+                                        if saved else "OK, no problem.")
+        return
     if replied is not None and replied.message_id in context.user_data.get("learn_q", {}):
         await save_learning(update, context, replied.message_id)
         return
@@ -1870,6 +1886,9 @@ def nudge_message(action: dict, intro: str) -> tuple[str, InlineKeyboardMarkup]:
         text += f"\n{'🎬 Reel' if details['is_reel'] else '🔗 Link'}: {details['link']}"
     if details["points"]:
         text += "\n\n💡 Remember:\n" + "\n".join(f"• {x}" for x in details["points"])
+    why = processor.why_saved(action["path"].name)
+    if why:
+        text += f"\n\n🤔 Why you saved it: {why}"
     aid = processor.action_id(action)
     extra = [InlineKeyboardButton("📖 Open note", callback_data=f"nudge:note:{aid}")]
     if action["kind"] == "ai":
