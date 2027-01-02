@@ -3419,6 +3419,38 @@ def _meaning_ranked(query: str) -> tuple[list[dict], bool]:
     return results, True
 
 
+SAME_IDEA_MIN = float(os.getenv("SAME_IDEA_MIN", "0.8"))   # note-to-note closeness that means "same idea"
+
+
+def _creator_name(path: Path) -> str:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    return re.sub(r"\s+https?://\S+.*$", "", _header_value(lines, "Creator")).strip()
+
+
+def same_idea_notes(path: Path, limit: int = 5) -> list[dict]:
+    """Notes with the same idea as this one (meaning search, note to note) from another creator,
+    closest first: {path, title, creator, score}. Raises requests errors when Ollama is down."""
+    notes = sync_search_index()["notes"]
+    me = notes.get(path.name)
+    if not me:
+        return []
+    mine = _creator_name(path).lower()
+    found = []
+    for name, entry in notes.items():
+        score = _cosine(me["vector"], entry["vector"]) if name != path.name else 0
+        if score < SAME_IDEA_MIN:
+            continue
+        other = _creator_name(NOTES_DIR / name)
+        if mine and other.lower() == mine:                # the same creator saying it again
+            continue
+        found.append({"path": NOTES_DIR / name, "title": entry.get("title", name), "creator": other,
+                      "score": score})
+    return sorted(found, key=lambda r: -r["score"])[:limit]
+
+
 def match_reason(path: Path, query: str) -> str:
     """The key point or summary line that matches the words best (first key point if none match)."""
     s = note_sections(path)

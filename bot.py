@@ -195,7 +195,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
         "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
-        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
+        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /sameidea 1 (same idea, other creators)  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
@@ -1137,6 +1137,33 @@ async def note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("No note with that number. Run /search or /notes again.")
         return
     await send_note(update, Path(paths[n - 1]))
+
+
+async def sameidea(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/sameidea 2: notes with the same idea as note 2 (from your last list), by other creators."""
+    if not is_allowed(update):
+        return
+    paths = listed_paths(context)
+    numbers = re.findall(r"\d+", " ".join(context.args or []))
+    if not numbers or not paths:
+        await update.message.reply_text("Use /search or /notes first, then /sameidea 1")
+        return
+    n = int(numbers[0])
+    if not 1 <= n <= len(paths) or not Path(paths[n - 1]).exists():
+        await update.message.reply_text("No note with that number. Run /search or /notes again.")
+        return
+    try:
+        found = await asyncio.to_thread(processor.same_idea_notes, Path(paths[n - 1]))
+    except requests.RequestException:
+        await update.message.reply_text("This needs the local AI (Ollama) for meaning search. Is it running?")
+        return
+    if not found:
+        await update.message.reply_text("No other creator's note has the same idea (yet).")
+        return
+    context.user_data["last_results"] = [str(r["path"]) for r in found]      # /note 1 opens them
+    lines = ["🔗 Same idea, other creators:"]
+    lines += [f"{i}. {r['title']} ({r['creator'] or 'no creator'})" for i, r in enumerate(found, start=1)]
+    await update.message.reply_text("\n".join(lines + ["", "Open one with /note 1"])[:4000])
 
 
 async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3102,6 +3129,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("skip", skip))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
+    app.add_handler(CommandHandler("sameidea", sameidea))
     app.add_handler(CommandHandler("add", add))
     app.add_handler(CallbackQueryHandler(idea_button_pressed, pattern=r"^idea:"))
     app.add_handler(CallbackQueryHandler(search_button_pressed, pattern=r"^srch:(more|open:\d+)$"))

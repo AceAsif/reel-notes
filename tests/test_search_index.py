@@ -184,3 +184,16 @@ def test_embed_keeps_model_loaded(monkeypatch):
     monkeypatch.setattr(p.requests, "post", lambda url, json, timeout: sent.update(json) or R())
     p.embed(["x"], "search_query: ")
     assert sent["keep_alive"] and sent["input"] == ["search_query: x"]
+
+
+def test_same_idea_from_other_creators_only(notes):
+    folder, _ = notes
+    def note(name, creator, summary):
+        (folder / name).write_text(f"# {name}\n- Creator: {creator}\n\n## Summary\n{summary}\n", encoding="utf-8")
+        return folder / name
+    me = note("2026-11-01_0900_a.md", "Ann https://x.test/ann", "a cooking recipe")
+    note("2026-11-02_0900_b.md", "Bob", "cooking at home")
+    note("2026-11-03_0900_c.md", "Ann", "another cooking tip")           # same creator: left out
+    note("2026-11-04_0900_d.md", "Cat", "coding in python")               # other idea: left out
+    found = p.same_idea_notes(me)
+    assert [(r["path"].name, r["creator"]) for r in found] == [("2026-11-02_0900_b.md", "Bob")]
