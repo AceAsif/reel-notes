@@ -128,3 +128,33 @@ def test_nudge_reads_notes_off_the_main_loop(monkeypatch):
     async def send_message(*a, **k): pass
     asyncio.run(bot.send_nudge(types.SimpleNamespace(send_message=send_message), 1, "hi"))
     assert seen == [False]
+
+
+def test_failed_link_is_listed_by_retry_and_a_retry_clears_it(monkeypatch):
+    def broken(url, folder):
+        raise RuntimeError("network hiccup")
+    monkeypatch.setattr(processor, "download_media", broken)
+    asyncio.run(bot.note_from_link(Status(), "https://youtu.be/a"))
+    assert processor.failed_links()[0]["url"] == "https://youtu.be/a"
+    assert processor.failed_links()[0]["error"] == "network hiccup"
+
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    replies = []
+    async def reply(text, reply_markup=None, **k):
+        replies.append((text, reply_markup))
+        return Status()
+    ctx = types.SimpleNamespace(user_data={})
+    upd = types.SimpleNamespace(message=types.SimpleNamespace(reply_text=reply),
+                                effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.retry_cmd(upd, ctx))
+    assert "1. https://youtu.be/a" in replies[0][0]
+    assert replies[0][1].inline_keyboard[0][0].callback_data == "retry:0"
+
+    release, running, most = threading.Event(), [], []
+    release.set()
+    slow_video(monkeypatch, release, running, most)                 # now the download works
+    async def answer(*a, **k): pass
+    query = types.SimpleNamespace(data="retry:0", answer=answer, message=types.SimpleNamespace(reply_text=reply))
+    asyncio.run(bot.retry_button_pressed(
+        types.SimpleNamespace(callback_query=query, effective_user=types.SimpleNamespace(id=1)), ctx))
+    assert replies[-1][0].startswith("🔁 Trying again") and processor.failed_links() == []

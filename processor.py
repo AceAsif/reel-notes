@@ -5046,6 +5046,36 @@ def _job_ok(job) -> bool:
         return False
 
 
+# ---- /retry: links that failed, to try again with one tap ----------------------------------
+
+FAILED_KEPT = 10
+
+
+@_locked(_write_lock)
+def note_failed_link(url: str, error: str, today: date | None = None) -> None:
+    """Remember a link whose note failed (newest last, one entry per link, the last 10)."""
+    state = load_state()
+    failed = [f for f in state.get("failed_links", []) if f["url"] != url]
+    failed.append({"url": url, "error": error[:120], "day": (today or date.today()).isoformat()})
+    state["failed_links"] = failed[-FAILED_KEPT:]
+    save_state(state)
+
+
+@_locked(_write_lock)
+def drop_failed_link(url: str) -> None:
+    """The link worked this time: it leaves the /retry list."""
+    state = load_state()
+    failed = state.get("failed_links", [])
+    if any(f["url"] == url for f in failed):
+        state["failed_links"] = [f for f in failed if f["url"] != url]
+        save_state(state)
+
+
+def failed_links() -> list[dict]:
+    """Failed links, newest first: {url, error, day}."""
+    return load_state().get("failed_links", [])[::-1]
+
+
 def _load_pending_jobs() -> list:
     return [j for j in load_json_backed_up(PENDING_JOBS_FILE, []) if _job_ok(j)]
 
