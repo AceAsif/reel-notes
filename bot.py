@@ -195,7 +195,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
         "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
-        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
+        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /archive (hide old done notes)  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
@@ -1137,6 +1137,46 @@ async def note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("No note with that number. Run /search or /notes again.")
         return
     await send_note(update, Path(paths[n - 1]))
+
+
+async def archive_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/archive: hide notes older than 6 months with nothing left to do. /archive undo shows them again."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    if context.args and context.args[0].lower() == "undo":
+        n = await asyncio.to_thread(processor.undo_archive)
+        await update.message.reply_text(f"🗂 {n} note{'s' * (n != 1)} shown again." if n else "Nothing to undo.")
+        return
+    old = await asyncio.to_thread(processor.archive_candidates)
+    if not old:
+        await update.message.reply_text("No old notes to hide: every note over 6 months old still has "
+                                        "something open, or is hidden already.")
+        return
+    lines = [f"🗄 {len(old)} notes are over 6 months old and have no open action:"]
+    lines += [f"• {f.name[:10]} {f.read_text(encoding='utf-8').splitlines()[0].lstrip('# ').strip()}"
+              for f in old[:10]]
+    if len(old) > 10:
+        lines.append(f"…and {len(old) - 10} more.")
+    lines.append("\nHide them from /search, /quiz and the weekly resurface? The files stay where they are.")
+    await update.message.reply_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup(
+        [[InlineKeyboardButton(f"🗄 Hide {len(old)}", callback_data="archive:yes"),
+          InlineKeyboardButton("Cancel", callback_data="archive:no")]]))
+
+
+async def archive_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    if query.data == "archive:no":
+        await query.edit_message_text("OK, nothing hidden.")
+        return
+    old = await asyncio.to_thread(processor.archive_candidates)      # again: something may have changed
+    await asyncio.to_thread(processor.archive_notes, [f.name for f in old])
+    await query.edit_message_text(f"🗄 Hid {len(old)} old notes. Undo: /archive undo")
 
 
 async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3088,6 +3128,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(habit_button_pressed, pattern=r"^habit:"))
     app.add_handler(CommandHandler(["quiz", "remember"], quiz))     # /remember: old name
     app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
+    app.add_handler(CallbackQueryHandler(archive_button_pressed, pattern=r"^archive:"))
     app.add_handler(CommandHandler("triage", triage))
     app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
     app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
@@ -3102,6 +3143,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("skip", skip))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
+    app.add_handler(CommandHandler("archive", archive_cmd))
     app.add_handler(CommandHandler("add", add))
     app.add_handler(CallbackQueryHandler(idea_button_pressed, pattern=r"^idea:"))
     app.add_handler(CallbackQueryHandler(search_button_pressed, pattern=r"^srch:(more|open:\d+)$"))
