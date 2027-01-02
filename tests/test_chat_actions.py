@@ -370,3 +370,30 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /simple 1: key points in plain English (local AI, mocked) ---------------------------------
+
+def test_simple_words_rewrites_the_key_points(notes, monkeypatch):
+    path = notes / "2026-11-01_0900_a.md"
+    path.write_text("# A\n\n## Key points\n- Leverage asynchronous paradigms\n- Run uv sync\n", encoding="utf-8")
+    seen = []
+    def fake_ai(prompt, **k):
+        seen.append(prompt)
+        return {"points": ["Do things at the same time", "Run uv sync", "extra one"]}
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai)
+    assert p.simple_points(path) == ["Do things at the same time", "Run uv sync"]   # never more points
+    assert "- Leverage asynchronous paradigms" in seen[0]
+    chat = Chat()
+    chat.context.user_data["last_results"] = [str(path)]
+    chat.context.args = ["1"]
+    edits = []
+    async def edit_text(t, **k): edits.append(t)
+    async def reply(t, **k):
+        chat.replies.append((t, None))
+        return types.SimpleNamespace(edit_text=edit_text)
+    msg = types.SimpleNamespace(text="/simple 1", reply_text=reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.simple_cmd(upd, chat.context))
+    assert edits[-1] == "🧒 In simple words:\n\n• Do things at the same time\n• Run uv sync"
