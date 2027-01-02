@@ -63,7 +63,7 @@ Plan items that turned out to be built already, or covered by another feature:
 - 20 (Export a playbook): skipped: covered by /topic
 - 41 (Multiple-choice quiz): already built
 
-## Built, PR open (5)
+## Built, PR open (6)
 
 Built and tested, waiting for review. Nothing here is merged.
 
@@ -74,8 +74,9 @@ Built and tested, waiting for review. Nothing here is merged.
 | #126 | Run the link check by itself on the 1st of each month | 10 | 2027-01-01 |
 | #127 | Warn when many reels are saved and nothing is done | 7 | 2027-01-01 |
 | #128 | Remove phone numbers and emails from saved on-screen text | 49 | 2027-01-01 |
+| #154 | Drag to reorder Pick 3 on the actions board | 17 | 2027-01-02 |
 
-## Remaining planned (43)
+## Remaining planned (42)
 
 | Item | Feature | What it does | Size | Risk or note |
 |---|---|---|---|---|
@@ -91,7 +92,6 @@ Built and tested, waiting for review. Nothing here is merged.
 | 14 | Task words from past | Learns your own done phrases ("I sent the card") so chat finds the task | M | - |
 | 15 | Note quality check set | 10 sample reels with expected notes, run before each release to catch AI drift | M | none (local) |
 | 16 | Bengali reels | Whisper language auto-detect, with Bengali notes summarised in English | M | Accuracy unknown. Needs your check |
-| 17 | Board drag order | Drag to reorder Pick 3 on the local actions board | S | - |
 | 18 | Weekly "did vs saved" chart | Small PNG in the Sunday review: saved vs done per week | S | Adds matplotlib if not installed |
 | 19 | Muse rename guard | Detects when Muse writes to a note's old name and merges it | S | Touches outside-notes code |
 | 21 | Time estimate per action | Each action gets "5 / 15 / 60 min"; `/quick 15` lists what fits | S | - |
