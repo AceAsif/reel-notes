@@ -194,7 +194,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /proof link (after a Done)  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -981,6 +981,19 @@ async def done_list_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     _, page, week = query.data.split(":")
     text, buttons = done_page(int(page), week == "1")
     await query.edit_message_text(text, reply_markup=buttons)
+
+
+async def proof(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/proof https://...: a link that shows the action you ticked last is done. /month shows it."""
+    if not is_allowed(update):
+        return
+    link = next((a for a in context.args or [] if re.match(r"https?://\S+$", a)), "")
+    if not link:
+        await update.message.reply_text("Send a link after a Done, e.g. /proof https://github.com/me/my-app")
+        return
+    action = await asyncio.to_thread(processor.add_proof, link)
+    await update.message.reply_text(f"📎 Proof added to: {action}\nIt shows in /month." if action
+                                    else "Tick an action first (/done 2), then send /proof with a link.")
 
 
 async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2541,6 +2554,8 @@ def month_text(previous: bool = False) -> str:
         lines += ["", "💡 What you learned:"] + [f"   • {a}\n     💡 {t}" for a, t in s["learned"][:5]]
         if len(s["learned"]) > 5:
             lines.append(f"   ...and {len(s['learned']) - 5} more")
+    if s.get("proofs"):
+        lines += ["", "📎 Proof:"] + [f"   • {a}: {link}" for a, link in s["proofs"][:5]]
     lines += ["", f"📋 Still open: {s['open']}"]
     if s["done"] >= 10:
         lines.append("🎉 Amazing month, you're really acting on what you learn!")
@@ -3100,6 +3115,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(cleanup_button_pressed, pattern=r"^cleanup:"))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("skip", skip))
+    app.add_handler(CommandHandler("proof", proof))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
     app.add_handler(CommandHandler("add", add))

@@ -3463,7 +3463,22 @@ def complete_actions(numbers: list[int], mark: str = "x") -> list[str]:
         write_text_atomic(path, "\n".join(lines) + "\n")
     if chosen:
         after_notes_change()
+        if mark == "x":                          # /proof adds a link to this one
+            set_state("last_done", {"note": chosen[-1]["path"].name, "action": chosen[-1]["action"]})
     return [a["action"] for a in chosen]
+
+
+@_locked(_write_lock)
+def add_proof(link: str) -> str | None:
+    """/proof <link>: attach a link (a photo, a post, a repo) to the action you ticked last.
+    Returns that action's text, or None when nothing was ticked yet."""
+    state = load_state()
+    last = state.get("last_done")
+    if not last:
+        return None
+    state.setdefault("proofs", {})[f"{last['note']}|{last['action']}"] = link
+    save_state(state)
+    return last["action"]
 
 
 # ---- /add and the Other idea button: to-dos and notes added by hand ------------------------
@@ -4009,7 +4024,8 @@ def stats_between(start: date, end: date) -> dict:
     """Reels saved, actions done/skipped (with their texts), categories and tags
     between two dates (inclusive), plus what's still open now. 'learned' holds (action, learning)."""
     stats = {"start": start, "end": end, "saved": 0, "done": 0, "skipped": 0,
-             "categories": {}, "tags": {}, "done_items": [], "learned": []}
+             "categories": {}, "tags": {}, "done_items": [], "learned": [], "proofs": []}
+    proofs = load_state().get("proofs", {})
     if NOTES_DIR.exists():
         for path in note_paths(NOTES_DIR):
             try:
@@ -4031,6 +4047,9 @@ def stats_between(start: date, end: date) -> dict:
                     if m.group(1) == "x":
                         stats["done"] += 1
                         stats["done_items"].append(done_line_text(line))
+                        link = proofs.get(f"{path.name}|{done_line_text(line)}")
+                        if link:
+                            stats["proofs"].append((done_line_text(line), link))
                         after = note_lines[n + 1] if n + 1 < len(note_lines) else ""
                         if after.startswith(LEARNED_PREFIX):
                             stats["learned"].append((done_line_text(line),
