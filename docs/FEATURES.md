@@ -127,6 +127,11 @@ Built and tested, waiting for review. Nothing here is merged.
 
 - /creators counts "Ann" and "Ann (@ann)" as two creators.
 - The save-budget warning and the save-one nudge can arrive in the same message.
+- /simple is a command, not a button under the note.
+- Notes hidden by /archive still show in /ask, /tag and /topic.
+- /proof takes links only, not screenshots.
+- #130 (/wait) and #151 (/block) change the same lines in pick_nudge: the second to merge must keep both filters.
+- #145 and #155 both hold the look-alike tag rule: after both merge, #145's check can call `tags_look_alike`.
 
 ## Improvements needed (bugs, audit findings, tech debt)
 

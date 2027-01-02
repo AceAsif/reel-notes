@@ -196,7 +196,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
         "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
-        "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
+        "Tags: /tags  /tag python  /topic claude  /renametag old new  /tagmerge (look-alike tags)\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
         "/health  /update  /weekly (the Sunday review now)  /help\n\n"
@@ -1801,6 +1801,38 @@ async def renametag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                                         "Old copies are in the backup folder in your notes.")
 
 
+async def tagmerge(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/tagmerge: look-alike tags (#ai-tools and #ai), each with a Merge button (like /renametag)."""
+    if not is_allowed(update):
+        return
+    pairs = await asyncio.to_thread(processor.lookalike_tags)
+    if not pairs:
+        await update.message.reply_text("🏷 No look-alike tags. Your tags are tidy.")
+        return
+    context.user_data["tag_pairs"] = [(rare, common) for rare, _, common, _ in pairs]
+    lines = ["🏷 These tags look alike. Merge the first into the second?"]
+    lines += [f"{i}. #{r} ({n}) → #{c} ({m})" for i, (r, n, c, m) in enumerate(pairs, start=1)]
+    lines.append("\nA copy of each changed note goes to the backup folder first.")
+    rows = [[InlineKeyboardButton(f"Merge {i}", callback_data=f"tagmerge:{i - 1}")] for i in range(1, len(pairs) + 1)]
+    await update.message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(rows))
+
+
+async def tagmerge_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    pairs = context.user_data.get("tag_pairs", [])
+    k = int(query.data.split(":")[1])
+    if not 0 <= k < len(pairs):
+        await query.message.reply_text("That list is old. Send /tagmerge again.")
+        return
+    old, new = pairs[k]
+    count = await asyncio.to_thread(processor.rename_tag, old, new)
+    await query.message.reply_text(f"🏷 Merged #{old} → #{new} in {count} note(s)." if count
+                                   else f"No notes tagged #{old} any more.")
+
+
 async def tags(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/tags lists all tags with how many notes use each."""
     if not is_allowed(update):
@@ -3088,6 +3120,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(habit_button_pressed, pattern=r"^habit:"))
     app.add_handler(CommandHandler(["quiz", "remember"], quiz))     # /remember: old name
     app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
+    app.add_handler(CallbackQueryHandler(tagmerge_pressed, pattern=r"^tagmerge:"))
     app.add_handler(CommandHandler("triage", triage))
     app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
     app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
@@ -3125,6 +3158,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(done_list_pressed, pattern=r"^donelist:\d+:[01]$"))
     app.add_handler(CommandHandler("nudge", nudge))
     app.add_handler(CommandHandler("tags", tags))
+    app.add_handler(CommandHandler("tagmerge", tagmerge))
     app.add_handler(CommandHandler("tools", tools))
     app.add_handler(CommandHandler("dupes", dupes))
     app.add_handler(CommandHandler("renametag", renametag))
