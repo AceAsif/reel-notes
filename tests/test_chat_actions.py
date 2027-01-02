@@ -370,3 +370,20 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /tried: a log of the tools you tried ------------------------------------------------------
+
+def test_tried_logs_and_lists_tools(notes):
+    chat = Chat()
+    for args in (["Claude", "Code", "keep"], ["strix", "maybe"], ["Strix", "drop"], []):
+        chat.context.args = args
+        msg = types.SimpleNamespace(text="/tried", reply_text=chat._reply, reply_to_message=None)
+        upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                    effective_chat=types.SimpleNamespace(id=1))
+        asyncio.run(bot.tried(upd, chat.context))
+    assert chat.replies[0][0].startswith("🧪 Logged: Claude Code, ✅ keep")
+    assert chat.replies[1][0].startswith("Say keep or drop")
+    assert "✅ Keep: Claude Code" in chat.replies[3][0] and "🗑 Drop: Strix" in chat.replies[3][0]
+    p.log_tool_trial("STRIX", "keep")                      # a new verdict replaces the old
+    assert [t["verdict"] for t in p.tool_trials() if t["name"].lower() == "strix"] == ["keep"]
