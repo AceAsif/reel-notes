@@ -1842,6 +1842,10 @@ async def tools(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not found:
         await update.message.reply_text("🧰 No tools found in your notes yet.")
         return
+    old = processor.old_tool_keys()
+    found = [(name, link + (" ⚠️ check it is still current" if processor.squash(name) in old
+                            and link != "No repo found" else ""), count, kind)
+             for name, link, count, kind in found]
     if show_all:
         kinds = [t[3] for t in found]
         lines = [f"🧰 Everything in your notes: {len(found)}",
