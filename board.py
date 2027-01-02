@@ -121,12 +121,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(min(max(0, int(self.headers.get("Content-Length") or 0)), 10_000)))
             arg = str(body.get("id") or body.get("file") or "")
-        except (ValueError, AttributeError):
+            int(body.get("to") or 0)                 # a bad slot number is a bad request
+        except (ValueError, TypeError, AttributeError):
             return self.send_json({"ok": False, "message": "Bad request."}, 400)
         try:
             if what in ("done", "drop", "pick"):
                 with processor._write_lock:   # Telegram can't reorder /todo between lookup and change
                     ok, message = do_action(what, arg)
+            elif what == "order":           # a pick dragged to another slot
+                ok = processor.move_pick(arg, int(body.get("to") or 0))
+                message = "Pick 3 order saved." if ok else GONE
             elif what == "open-note":
                 ok, message = open_note(arg)
             else:

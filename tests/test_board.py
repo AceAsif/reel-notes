@@ -183,3 +183,17 @@ def test_tray_open_board(monkeypatch):
     monkeypatch.setattr(tray.webbrowser, "open", opened.append)
     tray.BotRunner().open_board()
     assert opened == [tray.BOARD_URL] and tray.BOARD_URL.startswith("http://127.0.0.1:")
+
+
+def test_drag_a_pick_to_another_slot_changes_the_order_everywhere(server):
+    base, _ = server
+    note(9, "One", "Two", "Three", name="a")
+    for text in ("One", "Two", "Three"):
+        processor.toggle_pick(aid(text))
+    assert [c["action"] for c in board_json(base)["picks"]] == ["One", "Two", "Three"]
+    assert post(base, "order", {"id": aid("Three"), "to": 0})["ok"]
+    assert [c["action"] for c in board_json(base)["picks"]] == ["Three", "One", "Two"]
+    assert [a["action"] for a in processor.open_actions()] == ["Three", "One", "Two"]   # /todo too
+    assert not post(base, "order", {"id": "nope", "to": 0})["ok"]
+    _, page = get(base, "/")
+    assert b'post("order", {id: a.id, to: slot - 1}, up)' in page
