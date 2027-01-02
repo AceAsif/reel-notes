@@ -3249,7 +3249,8 @@ def tag_lookalikes(path: Path) -> list[tuple[str, str]]:
             continue
         old = next((o for o, _ in counts if o != tag and (
             tag.startswith(o + "-") or o.startswith(tag + "-") or squash(o) == squash(tag)
-            or difflib.SequenceMatcher(None, o, tag).ratio() >= 0.85)), None)
+            or (min(len(o), len(tag)) >= 5            # short tags ('css', 'scss') look alike too easily
+                and difflib.SequenceMatcher(None, o, tag).ratio() >= 0.85))), None)
         if old:
             pairs.append((tag, old))
     return pairs

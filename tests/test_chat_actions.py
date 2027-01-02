@@ -379,5 +379,6 @@ def test_tag_lookalikes_after_a_save(notes):
         (notes / f"2026-11-01_0900_{name}.md").write_text(f"# {name}\n\n- Tags: {tags}\n", encoding="utf-8")
     assert p.tag_lookalikes(notes / "2026-11-01_0900_b.md") == []        # nothing new in it
     new = notes / "2026-11-03_0900_new.md"
-    new.write_text("# new\n\n- Tags: #ai-tools #pythn #ai #rust\n", encoding="utf-8")
+    (notes / "2026-11-01_0900_c.md").write_text("# c\n\n- Tags: #css\n", encoding="utf-8")
+    new.write_text("# new\n\n- Tags: #ai-tools #pythn #ai #rust #scss\n", encoding="utf-8")
     assert p.tag_lookalikes(new) == [("ai-tools", "ai"), ("pythn", "python")]   # rust: nothing like it
