@@ -3215,6 +3215,20 @@ def all_tools() -> list[tuple[str, str, int, str]]:
     return clean_tools(raw_tools())
 
 
+@_locked(_write_lock)
+def log_tool_trial(name: str, verdict: str, today: date | None = None) -> None:
+    """/tried Strix keep: remember that you tried a tool and kept (or dropped) it. A new verdict replaces the old."""
+    state = load_state()
+    state.setdefault("tool_trials", {})[name.strip().lower()] = {
+        "name": name.strip(), "verdict": verdict, "date": (today or date.today()).isoformat()}
+    save_state(state)
+
+
+def tool_trials() -> list[dict]:
+    """Your tool trials, newest first: {name, verdict, date}."""
+    return sorted(load_state().get("tool_trials", {}).values(), key=lambda t: t["date"], reverse=True)
+
+
 def split_messages(lines: list[str], limit: int = 4000) -> list[str]:
     """Join lines into messages under Telegram's 4096-character limit."""
     messages, current = [], ""

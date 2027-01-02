@@ -15,6 +15,7 @@ fixname - Fix a misheard name: /fixname cloud code -> Claude Code
 undelete - Put back a deleted note (pick from the last 10)
 tags - List all tags
 tools - List tools from your notes (/tools all for everything)
+tried - Log a tool you tried: /tried Strix keep (or drop)
 dupes - Videos saved more than once (deletes nothing)
 tag - Notes with a tag, e.g. /tag python
 topic - One cheat sheet for a tag, e.g. /topic claude
