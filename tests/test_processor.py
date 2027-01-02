@@ -1541,3 +1541,17 @@ def test_same_action_twice_in_one_note_gets_its_own_id(notes):
     a = p.action_key(notes / "2026-01-01_0900_a.md", "Read it")
     assert ids == [a, p.action_key(notes / "2026-01-01_0900_a.md", "Other"), a + "-2",
                    p.action_key(notes / "2026-01-02_0900_b.md", "Read it")]
+
+
+def test_weekly_zip_keeps_the_newest_four(notes):
+    import zipfile
+    (notes / "2026-11-01_0900_a.md").write_text("# A\n", encoding="utf-8")
+    for day in range(1, 7):
+        path = p.zip_notes(p.date(2026, 11, day))
+    assert sorted(f.name for f in p.ZIP_DIR.iterdir()) == [f"notes-2026-11-0{d}.zip" for d in range(3, 7)]
+    assert "2026-11-01_0900_a.md" in zipfile.ZipFile(path).namelist()
+
+
+def test_weekly_zip_never_goes_inside_the_notes_folder(notes, monkeypatch):
+    monkeypatch.setattr(p, "ZIP_DIR", notes / "zips")
+    assert p.zip_notes() is None and not (notes / "zips").exists()

@@ -407,6 +407,8 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 | `HABIT_TIME` | `20:00` | Evening "did you do your habit?" check (`/habit`); `off` to disable |
 | `RESURFACE` | `on` | Weekly "remember this?" message; `off` to disable |
 | `NUDGE_TIME` | `08:00` | Time for the daily nudge (24-hour), or `off` |
+| `ZIP_BACKUP` | `on` | Every Sunday at 3:00 am (or at the next start if the PC was off) a zip of the whole notes folder goes to `ZIP_BACKUP_DIR` on this PC. The newest 4 are kept. `off` to stop |
+| `ZIP_BACKUP_DIR` | `zip-backups` | Where the weekly zips go (git-ignored). Never inside the notes folder |
 | `COOKIES_FILE` | — | Only if Instagram/Facebook downloads need a login |
 | `YTDLP_COOKIES_BROWSER` | — | Optional. A browser name, e.g. `firefox`. Used only for one retry when a video needs a login |
 | `YTDLP_COOKIES_FILE` | — | Optional. Path to a `cookies.txt`. Used only for that same retry |

@@ -2828,14 +2828,25 @@ def job_rules() -> dict:
     if RESURFACE != "off":
         rules["resurface"] = {"every": "week", "weekday": 2, "at": (19, 0)}  # Wednesday 7:00 pm
     rules["monthly"] = {"every": "month", "day": 1, "at": (9, 30)}           # 1st, 9:30 am
+    if ZIP_BACKUP != "off":
+        rules["zip"] = {"every": "week", "weekday": 6, "at": (3, 0)}          # Sunday 3:00 am
     if clock(YTDLP_UPDATE_TIME, "YTDLP_UPDATE_TIME"):                         # last: it is slow
         rules["ytdlp"] = {"every": "day", "at": clock(YTDLP_UPDATE_TIME, "YTDLP_UPDATE_TIME")}
     return rules
 
 
+ZIP_BACKUP = os.getenv("ZIP_BACKUP", "on").strip().lower()   # weekly zip of the notes folder; "off" to stop
+
+
+async def weekly_zip(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Sunday: a zip of the notes folder on this PC (the newest 4 are kept). No message."""
+    path = await asyncio.to_thread(processor.zip_notes)
+    print(f"weekly zip backup: {path.name if path else 'skipped (no notes folder)'}", flush=True)
+
+
 JOB_SENDERS = {"nudge": daily_nudge, "weekly": weekly_digest, "resurface": weekly_resurface,
                "monthly": monthly_summary, "ytdlp": daily_ytdlp_update, "habit": habit_check,
-               "picks": picks_reminder}
+               "picks": picks_reminder, "zip": weekly_zip}
 
 
 async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:

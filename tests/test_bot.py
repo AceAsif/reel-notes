@@ -544,7 +544,10 @@ def test_job_rules_follow_settings(monkeypatch):
     monkeypatch.setattr(bot, "RESURFACE", "off")
     monkeypatch.setattr(bot, "YTDLP_UPDATE_TIME", "25:99")          # wrong value = off
     monkeypatch.setattr(bot, "HABIT_TIME", "off")
+    monkeypatch.setattr(bot, "ZIP_BACKUP", "off")
     assert set(bot.job_rules()) == {"weekly", "monthly", "picks"}
+    monkeypatch.setattr(bot, "ZIP_BACKUP", "on")
+    assert bot.job_rules()["zip"] == {"every": "week", "weekday": 6, "at": (3, 0)}
     monkeypatch.setattr(bot, "NUDGE_TIME", "07:30")
     assert bot.job_rules()["nudge"] == {"every": "day", "at": (7, 30)}
 
