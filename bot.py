@@ -173,6 +173,12 @@ async def send_note_reply(status, data: dict, note_path: Path) -> None:
     if reply is None or not processor.notes_ready():
         return
     try:
+        for new, old in await asyncio.to_thread(processor.tag_lookalikes, note_path):
+            await reply(f"🏷 New tag #{new} looks like #{old}, which you already use.\n"
+                        f"Merge them: /renametag {new} {old}")
+    except Exception as err:                         # a side message must never break the note
+        print(f"tag hint failed: {err!r}")
+    try:
         action = await asyncio.to_thread(processor.save_one_candidate, exclude=note_path)
         if action:
             aid = processor.action_id(action)
