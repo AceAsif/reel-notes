@@ -2752,12 +2752,20 @@ def action_ics(action: dict, today: date | None = None) -> str:
     def esc(text: str) -> str:                 # RFC 5545 text: escape \ ; , and new lines
         return (text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
                 .replace("\n", "\\n"))
-    return "\r\n".join([
+    def fold(line: str) -> str:                # RFC 5545: lines over 75 bytes go on, after a space
+        out, cur = [], ""
+        for ch in line:
+            if len((cur + ch).encode("utf-8")) > 75:
+                out.append(cur)
+                cur = " "
+            cur += ch
+        return "\r\n".join(out + [cur])
+    return "\r\n".join(map(fold, [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//reel-notes//actions//EN", "BEGIN:VEVENT",
         f"UID:{action_id(action)}@reel-notes", time.strftime("DTSTAMP:%Y%m%dT%H%M%SZ", time.gmtime()),
         f"DTSTART;VALUE=DATE:{day:%Y%m%d}", f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}",
         f"SUMMARY:{esc(action['action'][:200])}", f"DESCRIPTION:{esc('From: ' + action['title'])}",
-        "END:VEVENT", "END:VCALENDAR", ""])
+        "END:VEVENT", "END:VCALENDAR", ""]))
 
 
 def parse_due(text: str, today: date | None = None) -> date | None:

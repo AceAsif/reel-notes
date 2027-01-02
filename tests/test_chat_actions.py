@@ -382,6 +382,9 @@ def test_action_ics_is_an_all_day_event():
     assert "DTSTART;VALUE=DATE:20261120\r\nDTEND;VALUE=DATE:20261121" in ics
     assert "SUMMARY:Call Sam\, then\; relax" in ics and "DESCRIPTION:From: Tips" in ics
     assert "DTSTART;VALUE=DATE:20270103" in p.action_ics(dict(action, due=None), p.date(2027, 1, 2))
+    long = p.action_ics(dict(action, action="Read the whole guide about " + "tools " * 20))
+    assert all(len(line.encode()) <= 75 for line in long.split("\r\n"))
+    assert "\r\n " in long                                  # folded, not cut
 
 
 def test_cal_command_sends_the_file(notes):
