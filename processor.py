@@ -4483,8 +4483,37 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
     if picks:                       # you chose these 3: rotate through all of them
         return picks[today.toordinal() % len(picks)]
     bucket = [a for a in actions if not a["due"]] or actions
+    favs = fav_creators()
+    if favs:                        # /fav: notes from your favourite creators come first
+        bucket = [a for a in bucket if note_creator(a["path"]).lower() in favs] or bucket
     day = today.toordinal()
     return bucket[day % len(bucket)]
+
+
+def note_creator(path: Path) -> str:
+    """The note's '- Creator:' line without its link ('' if none or unreadable)."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    return re.sub(r"\s+https?://\S+.*$", "", _header_value(lines, "Creator")).strip()
+
+
+def fav_creators() -> set[str]:
+    """Your favourite creators (lower case), chosen with /fav."""
+    return set(load_state().get("fav_creators", []))
+
+
+@_locked(_write_lock)
+def toggle_fav_creator(name: str) -> bool:
+    """/fav Ann: Ann becomes a favourite, or stops being one. Returns True when now a favourite."""
+    state = load_state()
+    favs = state.get("fav_creators", [])
+    key = re.sub(r"\s+https?://\S+.*$", "", name).strip().lower()     # as in note_creator
+    now = key not in favs
+    state["fav_creators"] = favs + [key] if now else [f for f in favs if f != key]
+    save_state(state)
+    return now
 
 
 # ---- the long to-do list: quick wins, old actions, ignored nudges ---------------------------
