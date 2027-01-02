@@ -5148,6 +5148,28 @@ QUIZ_SCHEMA = _obj({"question": _STR, "options": {"type": "array", "items": _STR
                     "answer": {"type": "integer"}, "why": _STR})
 
 
+SIMPLE_PROMPT = """Below are the key points of a note I saved. Rewrite each one in plain English:
+short sentences, everyday words, no jargon. Keep every fact, name, number and command exactly.
+Do not add anything that is not in the points. Keep the same order and the same number of points.
+
+Return ONLY a JSON object: {"points": ["...", "..."]}
+
+KEY POINTS:
+<<POINTS>>"""
+SIMPLE_SCHEMA = _obj({"points": {"type": "array", "items": _STR}})
+
+
+def simple_points(path: Path) -> list[str]:
+    """The note's key points in plain English, by the local AI ([] when there are none
+    or the AI gave nothing usable). The note is not changed."""
+    points = [ln.lstrip("- ").strip() for ln in note_sections(path).get("Key points", []) if ln.strip()]
+    if not points:
+        return []
+    data = ask_ollama_json(SIMPLE_PROMPT.replace("<<POINTS>>", "\n".join(f"- {x}" for x in points)),
+                           schema=SIMPLE_SCHEMA, timeout=180)
+    return text_list(data.get("points"))[:len(points)]
+
+
 def quiz_note(today: date | None = None, pick=random.shuffle) -> tuple[Path, list[str]] | None:
     """A random note saved QUIZ_MIN_DAYS or more ago with at least 2 key points: (path, points)."""
     if not NOTES_DIR.exists():

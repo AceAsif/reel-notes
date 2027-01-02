@@ -195,7 +195,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
         "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
-        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
+        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /simple 1 (key points in plain English)  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
@@ -1137,6 +1137,31 @@ async def note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("No note with that number. Run /search or /notes again.")
         return
     await send_note(update, Path(paths[n - 1]))
+
+
+async def simple_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/simple 2: the key points of note 2 (from your last list) in plain English, by the local AI."""
+    if not is_allowed(update):
+        return
+    paths = listed_paths(context)
+    numbers = re.findall(r"\d+", " ".join(context.args or []))
+    if not numbers or not paths:
+        await update.message.reply_text("Use /search or /notes first, then /simple 1")
+        return
+    n = int(numbers[0])
+    if not 1 <= n <= len(paths) or not Path(paths[n - 1]).exists():
+        await update.message.reply_text("No note with that number. Run /search or /notes again.")
+        return
+    status = await update.message.reply_text("🧒 Writing it in simple words...")
+    try:
+        points = await asyncio.to_thread(processor.simple_points, Path(paths[n - 1]))
+    except requests.RequestException:
+        points = []
+    if not points:
+        await status.edit_text("I could not do that now (no key points, or the local AI did not answer). "
+                               "Try again later.")
+        return
+    await status.edit_text("🧒 In simple words:\n\n" + "\n".join(f"• {x}" for x in points)[:3900])
 
 
 async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3102,6 +3127,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("skip", skip))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
+    app.add_handler(CommandHandler("simple", simple_cmd))
     app.add_handler(CommandHandler("add", add))
     app.add_handler(CallbackQueryHandler(idea_button_pressed, pattern=r"^idea:"))
     app.add_handler(CallbackQueryHandler(search_button_pressed, pattern=r"^srch:(more|open:\d+)$"))

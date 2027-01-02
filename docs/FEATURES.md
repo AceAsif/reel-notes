@@ -127,6 +127,9 @@ Built and tested, waiting for review. Nothing here is merged.
 
 - /creators counts "Ann" and "Ann (@ann)" as two creators.
 - The save-budget warning and the save-one nudge can arrive in the same message.
+- A link held by SAVE_CAP is made the next day without the "already saved" check.
+- /retry also lists links that can never work (too long, login only).
+- The "why I saved it" line is lost when Muse renames the note file.
 
 ## Improvements needed (bugs, audit findings, tech debt)
 
