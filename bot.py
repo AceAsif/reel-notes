@@ -96,6 +96,9 @@ def format_reply(data: dict, note_path: Path) -> str:
     if data["key_points"]:
         label = "Techniques:" if data["category"] == "communication" else "Key points:"
         parts += ["", label, *[f"• {p}" for p in data["key_points"]]]
+        mix = processor.source_mix(data["key_points"], note_path)
+        if mix is not None:
+            parts.append(f"🧭 {mix}% from the reel, {100 - mix}% added by the AI")
     if data.get("examples_shown"):
         parts += ["", "🖼 Examples shown: " + "; ".join(data["examples_shown"])]
     if data["resources"]:
