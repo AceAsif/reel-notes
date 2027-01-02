@@ -37,6 +37,8 @@ import threads_link  # noqa: E402
 
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 ALLOWED_USER_ID = os.getenv("ALLOWED_USER_ID", "").strip()
+SAVE_CAP = os.getenv("SAVE_CAP", "0").strip()
+SAVE_CAP = int(SAVE_CAP) if SAVE_CAP.isdigit() else 0      # reels a day; more wait until tomorrow. 0 = off
 TIMEZONE = ZoneInfo(os.getenv("TIMEZONE", "UTC"))
 YTDLP_UPDATE_TIME = os.getenv("YTDLP_UPDATE_TIME", "03:30").strip().lower()
 MAX_BYTES = 20 * 1024 * 1024  # Telegram bots can only download files up to 20 MB
@@ -481,6 +483,11 @@ async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await msg.reply_text("Already in the queue.")
         return
     if await already_saved(msg, url, context):
+        return
+    if SAVE_CAP and await asyncio.to_thread(processor.saves_today) >= SAVE_CAP:
+        await asyncio.to_thread(processor.hold_link, update.effective_chat.id, url)
+        await msg.reply_text(f"📥 You saved {SAVE_CAP} reels today (your daily cap). I'll make this one "
+                             "tomorrow. Today, how about doing one? /nudge")
         return
 
     status = await msg.reply_text("Got the link ⏳ Downloading...")
@@ -2861,6 +2868,21 @@ async def adopt_outside_notes(context: ContextTypes.DEFAULT_TYPE) -> None:
                 schedule_reminder(app.job_queue, reminders[new], job.chat_id)
 
 
+async def release_held_links(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Make the links the daily cap kept back, as many as today's cap still allows."""
+    room = SAVE_CAP - await asyncio.to_thread(processor.saves_today)
+    for held in await asyncio.to_thread(processor.release_held_links, room):
+        try:
+            status = await context.bot.send_message(
+                held["chat_id"], f"☀️ A new day: making the reel you saved yesterday...\n{held['url']}",
+                disable_web_page_preview=True)
+        except (NetworkError, TimedOut):
+            await asyncio.to_thread(processor.hold_link, held["chat_id"], held["url"],
+                                    datetime.date.fromisoformat(held["day"]))   # no internet: keep it
+            continue
+        context.application.create_task(note_from_link(status, held["url"]))
+
+
 async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Send every scheduled message that is due and not sent yet (see above)."""
     async with _jobs_lock:                       # two checks at once must not send twice
@@ -2874,6 +2896,8 @@ async def run_due_jobs(context: ContextTypes.DEFAULT_TYPE) -> None:
                     "from this PC to it.")
             except (NetworkError, TimedOut):
                 pass                             # the notes are moved; only the message is lost
+        if SAVE_CAP and processor.notes_ready():     # links held by the daily cap: their day is here
+            await release_held_links(context)
         sent = processor.load_sent_jobs()
         before = dict(sent)
         due = processor.due_jobs(datetime.datetime.now(TIMEZONE), sent, job_rules())
