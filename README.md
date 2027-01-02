@@ -58,6 +58,7 @@ Reel video ───────────────────────
 | `/add note Title \| text` | Saves a note by hand, in the same format as a reel note. It shows in `/notes`, `/search` and INDEX.md |
 | `/tags` | Lists all your tags with how many notes use each |
 | `/tools` | Lists the tools, models and repos in your notes: name, link (or "No repo found") and how many notes mention it. `/tools all` also shows courses, companies, languages and channels, with their type. The list is cleaned with `tool_catalog.json` (aliases, official links, a stoplist); saved notes are not changed |
+| `/fav Ann` | Makes Ann a favourite creator (the name as in the note's `- Creator:` line, any case). The daily nudge picks actions from favourite creators' notes first (after your ⭐ picks and due dates). `/fav Ann` again removes her. `/fav` alone lists them |
 | `/dupes` | Lists videos that already have more than one note, with file names and dates. Nothing is deleted |
 | `/tag python` | Shows notes tagged `#python`. `/tag ai` also matches `#ai-tools` |
 | `/topic claude` | A cheat sheet for one tag: the local AI merges the key points of your 8 newest `#claude` notes into one short page (main ideas, tools, one next step picked only from the open action items of those notes, and the 5 most useful "Claims to check" (security first, then money, then product facts), with a *More claims* button for the rest; "comment X and I'll send you..." lines fold into one *Engagement bait* line; a claim is never the next step), with the source notes and Open buttons under it. `/topic` alone shows tag buttons |

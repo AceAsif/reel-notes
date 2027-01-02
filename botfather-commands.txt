@@ -15,6 +15,7 @@ fixname - Fix a misheard name: /fixname cloud code -> Claude Code
 undelete - Put back a deleted note (pick from the last 10)
 tags - List all tags
 tools - List tools from your notes (/tools all for everything)
+fav - Favourite creator: their actions come first, e.g. /fav Ann
 dupes - Videos saved more than once (deletes nothing)
 tag - Notes with a tag, e.g. /tag python
 topic - One cheat sheet for a tag, e.g. /topic claude

@@ -195,7 +195,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
         "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
-        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
+        "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /fav name (favourite creator)  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
@@ -1855,6 +1855,23 @@ async def tools(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(text, disable_web_page_preview=True)
 
 
+async def fav(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/fav Ann: actions from Ann's reels come first in the daily nudge. /fav Ann again undoes it."""
+    if not is_allowed(update):
+        return
+    name = " ".join(context.args or []).strip()
+    if not name:
+        favs = sorted(processor.fav_creators())
+        await update.message.reply_text(
+            ("⭐ Favourite creators (their actions come first in the nudge):\n"
+             + "\n".join(f"• {f}" for f in favs)) if favs else
+            "No favourite creators yet. Add one: /fav name (as in the note's Creator line)")
+        return
+    now = await asyncio.to_thread(processor.toggle_fav_creator, name)
+    await update.message.reply_text(f"⭐ {name} is a favourite now. Their actions come first in the nudge."
+                                    if now else f"Removed {name} from your favourites.")
+
+
 NUDGE_TIME = os.getenv("NUDGE_TIME", "08:00").strip().lower()   # "off" to disable
 
 
@@ -3126,6 +3143,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("nudge", nudge))
     app.add_handler(CommandHandler("tags", tags))
     app.add_handler(CommandHandler("tools", tools))
+    app.add_handler(CommandHandler("fav", fav))
     app.add_handler(CommandHandler("dupes", dupes))
     app.add_handler(CommandHandler("renametag", renametag))
     app.add_handler(CommandHandler("redo", redo))
