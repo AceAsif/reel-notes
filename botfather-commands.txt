@@ -6,6 +6,7 @@ skip - Drop actions, e.g. /skip 3
 search - Search notes, e.g. /search strix
 notes - List latest notes
 note - Open a note, e.g. /note 1
+myversion - Your own version of a note's lesson, e.g. /myversion 1
 add - Add a to-do or note by hand: /add task text, /add note title | text
 file - Get a note as a file, e.g. /file 1
 delete - Delete a note (moves it to deleted/), e.g. /delete 1

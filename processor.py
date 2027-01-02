@@ -5148,6 +5148,31 @@ QUIZ_SCHEMA = _obj({"question": _STR, "options": {"type": "array", "items": _STR
                     "answer": {"type": "integer"}, "why": _STR})
 
 
+MY_VERSION_PROMPT = """Below is what a short video taught me. Write my own version of its main lesson,
+as if I explain it to a friend: first person ("I"), simple English, short sentences, 120 to 220 words.
+Start with the lesson in one line, then why it matters to me, then one small example of how I would use it.
+Use only the ideas below. Do not invent facts, numbers, names or quotes. Plain text, no Markdown.
+
+Return ONLY a JSON object: {"draft": "..."}
+
+WHAT THE VIDEO TAUGHT ME:
+<<LESSON>>"""
+MY_VERSION_SCHEMA = _obj({"draft": _STR})
+
+
+def my_version(path: Path) -> str:
+    """A one-page "how I'd say it" draft from the note's main lesson (or summary and key points),
+    by the local AI. '' when the note has nothing to work from or the AI gave nothing."""
+    s = note_sections(path)
+    parts = [ln.lstrip("- ").strip() for name in ("Main lesson", "Summary", "Key points")
+             for ln in s.get(name, []) if ln.strip()]
+    if not parts:
+        return ""
+    data = ask_ollama_json(MY_VERSION_PROMPT.replace("<<LESSON>>", "\n".join(f"- {x}" for x in parts[:12])),
+                           schema=MY_VERSION_SCHEMA, timeout=240)
+    return text_of(data.get("draft"))
+
+
 def quiz_note(today: date | None = None, pick=random.shuffle) -> tuple[Path, list[str]] | None:
     """A random note saved QUIZ_MIN_DAYS or more ago with at least 2 key points: (path, points)."""
     if not NOTES_DIR.exists():
