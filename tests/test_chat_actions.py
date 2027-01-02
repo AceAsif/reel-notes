@@ -370,3 +370,32 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /cal 3: a calendar file for one action ----------------------------------------------------
+
+def test_action_ics_is_an_all_day_event():
+    action = {"path": p.Path("2026-11-01_0900_a.md"), "action": "Call Sam, then; relax", "title": "Tips",
+              "due": p.date(2026, 11, 20)}
+    ics = p.action_ics(action)
+    assert ics.startswith("BEGIN:VCALENDAR\r\n") and ics.endswith("END:VCALENDAR\r\n")
+    assert "DTSTART;VALUE=DATE:20261120\r\nDTEND;VALUE=DATE:20261121" in ics
+    assert "SUMMARY:Call Sam\, then\; relax" in ics and "DESCRIPTION:From: Tips" in ics
+    assert "DTSTART;VALUE=DATE:20270103" in p.action_ics(dict(action, due=None), p.date(2027, 1, 2))
+    long = p.action_ics(dict(action, action="Read the whole guide about " + "tools " * 20))
+    assert all(len(line.encode()) <= 75 for line in long.split("\r\n"))
+    assert "\r\n " in long                                  # folded, not cut
+
+
+def test_cal_command_sends_the_file(notes):
+    make_note("A", ["Star the repo"], "https://x.com/a/status/1")
+    docs = []
+    async def reply_document(document, filename, caption):
+        docs.append((document, filename, caption))
+    chat = Chat()
+    chat.context.args = ["1"]
+    msg = types.SimpleNamespace(text="/cal 1", reply_text=chat._reply, reply_document=reply_document)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.cal(upd, chat.context))
+    assert docs[0][1] == "action.ics" and b"SUMMARY:Star the repo" in docs[0][0] and "tomorrow" in docs[0][2]
