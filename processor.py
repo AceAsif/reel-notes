@@ -2745,6 +2745,21 @@ def set_due(numbers: list[int], due: date | None) -> list[str]:
     return [a["action"] for a in chosen]
 
 
+def action_ics(action: dict, today: date | None = None) -> str:
+    """A calendar file (.ics) with one all-day event for the action: on its due date,
+    or tomorrow when it has none. Any calendar app can open it; nothing is sent anywhere."""
+    day = action.get("due") or (today or date.today()) + timedelta(days=1)
+    def esc(text: str) -> str:                 # RFC 5545 text: escape \ ; , and new lines
+        return (text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+                .replace("\n", "\\n"))
+    return "\r\n".join([
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//reel-notes//actions//EN", "BEGIN:VEVENT",
+        f"UID:{action_id(action)}@reel-notes", time.strftime("DTSTAMP:%Y%m%dT%H%M%SZ", time.gmtime()),
+        f"DTSTART;VALUE=DATE:{day:%Y%m%d}", f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}",
+        f"SUMMARY:{esc(action['action'][:200])}", f"DESCRIPTION:{esc('From: ' + action['title'])}",
+        "END:VEVENT", "END:VCALENDAR", ""])
+
+
 def parse_due(text: str, today: date | None = None) -> date | None:
     """'friday', 'tomorrow', 'in 3 days', '20/11', 'next week' → a date (not in the past)."""
     today = today or date.today()

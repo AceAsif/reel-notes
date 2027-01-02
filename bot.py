@@ -194,7 +194,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /cal 3 (a calendar file)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -986,6 +986,26 @@ async def done_list_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/skip 3 drops an action you've decided not to do (kept in the note as [-])."""
     await mark_actions(update, context, "-", "skip", "⏭ Skipped:")
+
+
+async def cal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/cal 3: a calendar file for action 3 (on its due date, or tomorrow)."""
+    if not is_allowed(update):
+        return
+    numbers = [int(x) for x in re.findall(r"\d+", " ".join(context.args or []))]
+    if not numbers:
+        await update.message.reply_text("Use /todo, then /cal 3 (the action's number).")
+        return
+    actions = await asyncio.to_thread(processor.open_actions)
+    now = shown_numbers(context, numbers[:1])
+    if not now or not 1 <= now[0] <= len(actions):
+        await update.message.reply_text("I can't find that action. Send /todo again.")
+        return
+    action = actions[now[0] - 1]
+    await update.message.reply_document(
+        document=processor.action_ics(action).encode("utf-8"), filename="action.ics",
+        caption=f"📅 {action['action'][:200]}\nTap the file to add it to your calendar "
+                f"({'its due date' if action['due'] else 'tomorrow'}, all day).")
 
 
 async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3100,6 +3120,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(cleanup_button_pressed, pattern=r"^cleanup:"))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("skip", skip))
+    app.add_handler(CommandHandler("cal", cal))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
     app.add_handler(CommandHandler("add", add))
