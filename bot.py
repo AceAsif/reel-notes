@@ -199,7 +199,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
-        "/health  /update  /weekly (the Sunday review now)  /help\n\n"
+        "/queue (links in line)  /health  /update  /weekly (the Sunday review now)  /help\n\n"
         "Or just talk to me! Ask anything about your notes, e.g. \"what did I save about Claude?\", or tell me \"I have downloaded Claude Code\" to tick it off (/newchat starts over)\n\n"
         "Every morning I'll send one action to do, and every Sunday a weekly review."
     )
@@ -495,6 +495,21 @@ def known_note_text(path: Path, user_data: dict) -> str:
 
 
 _links_in_line: list[str] = []       # link keys waiting or running (a list: one link can be in twice)
+_queue: list[dict] = []              # /queue: {url, step} for each link in line, oldest first
+
+
+def queue_text() -> str:
+    """/queue: the links waiting or running now, and the step each one is at."""
+    if not _queue:
+        return "Nothing in line. Send me a link."
+    return "\n".join([f"⏳ {len(_queue)} link{'s' * (len(_queue) != 1)} in line:"]
+                     + [f"{i}. {e['url']} ({e['step']})" for i, e in enumerate(_queue, start=1)])
+
+
+async def queue_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/queue: what is waiting and what is running."""
+    if is_allowed(update):
+        await update.message.reply_text(queue_text()[:4000], disable_web_page_preview=True)
 
 
 async def note_from_link(status, url: str, user_data: dict | None = None,
@@ -508,11 +523,14 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
         return await note_from_article(status, url)
     key = processor.normalise_url(url)
     _links_in_line.append(key)
+    entry = {"url": url, "step": "waiting"}
+    _queue.append(entry)
     # getattr: test stand-ins for the status message have no chat
     job = job or processor.add_pending_job(getattr(status, "chat_id", 0), getattr(status, "message_id", 0), url)
     stopped = False
     try:
         async with video_turn(status, "Your turn ⏳ Downloading..."):
+            entry["step"] = "downloading"
             with tempfile.TemporaryDirectory() as tmp:
                 started = time.perf_counter()
                 videos, caption, creator = await asyncio.to_thread(
@@ -533,6 +551,7 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
                         f"(about {len(videos) - photos + 1} min)...")
                 else:
                     await status.edit_text("Downloaded ⏳ Processing...")
+                entry["step"] = "listening and writing the note"
                 note_path, data = await asyncio.to_thread(
                     processor.process_videos, videos, url, caption, creator)
                 if data.get("timings") is not None:      # show the download time too
@@ -555,6 +574,7 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
         raise
     finally:
         _links_in_line.remove(key)
+        _queue.remove(entry)
         if not stopped:
             processor.drop_pending_job(job)
 
@@ -566,8 +586,11 @@ async def note_from_article(status, url: str) -> Path | None:
     """A web page → a note (one request, no login). Uses the same queue as videos (the AI)."""
     key = processor.normalise_url(url)
     _links_in_line.append(key)
+    entry = {"url": url, "step": "waiting"}
+    _queue.append(entry)
     try:
         async with video_turn(status, "Your turn ⏳ Reading the page..."):
+            entry["step"] = "reading the page and writing the note"
             await status.edit_text("Reading the page ⏳ Making the note...")
             note_path, data = await asyncio.to_thread(processor.article_note, url)
     except processor.VideoNotSaved as exc:
@@ -579,6 +602,7 @@ async def note_from_article(status, url: str) -> Path | None:
         return None
     finally:
         _links_in_line.remove(key)
+        _queue.remove(entry)
     await send_note_reply(status, data, note_path)
     return note_path
 
@@ -3126,6 +3150,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("nudge", nudge))
     app.add_handler(CommandHandler("tags", tags))
     app.add_handler(CommandHandler("tools", tools))
+    app.add_handler(CommandHandler("queue", queue_cmd))
     app.add_handler(CommandHandler("dupes", dupes))
     app.add_handler(CommandHandler("renametag", renametag))
     app.add_handler(CommandHandler("redo", redo))
