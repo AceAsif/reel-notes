@@ -63,6 +63,7 @@ Reel video ───────────────────────
 | `/topic claude` | A cheat sheet for one tag: the local AI merges the key points of your 8 newest `#claude` notes into one short page (main ideas, tools, one next step picked only from the open action items of those notes, and the 5 most useful "Claims to check" (security first, then money, then product facts), with a *More claims* button for the rest; "comment X and I'll send you..." lines fold into one *Engagement bait* line; a claim is never the next step), with the source notes and Open buttons under it. `/topic` alone shows tag buttons |
 | `/tag` | On its own: shows buttons for your 12 most-used tags; tap one to see its notes |
 | `/renametag claudie claude` | Renames a tag in every note (merges it if the new tag is already used). A copy of each changed note goes to `backup/` in the notes folder first (the newest 10 backups are kept) |
+| `/tagmerge` | Finds look-alike tags (`#ai-tools` and `#ai`, `#aitools` and `#ai-tools`, a typo like `#pythn`) and lists up to 10 pairs, the rarer tag first. Each has a **Merge** button that does `/renametag rarer commoner` (with the same backup copy) |
 | `/nudge` | One action to do right now, with the link, two key points and buttons: ✅ Done, ⏭ Skip, 🔁 Another one, 📖 Open note, 🤖 Get prompt (🤖 actions only) |
 | `/prompt 3` | A ready prompt for action 3 of your last `/todo`, to paste into Claude |
 | `/cleanup` | Skip junk and extra old actions (asks first). `/undo` puts the last clean-up back |

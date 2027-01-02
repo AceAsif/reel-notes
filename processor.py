@@ -3238,6 +3238,30 @@ def all_tags() -> list[tuple[str, int]]:
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
+def tags_look_alike(a: str, b: str) -> bool:
+    """'ai-tools' and 'ai', 'ai-tools' and 'aitools', 'pythn' and 'python' (5+ letters for spelling)."""
+    if a == b:
+        return False
+    return (a.startswith(b + "-") or b.startswith(a + "-") or squash(a) == squash(b)
+            or (min(len(a), len(b)) >= 5 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.85))
+
+
+def lookalike_tags(limit: int = 10) -> list[tuple[str, int, str, int]]:
+    """(rarer tag, its notes, more used tag, its notes) for look-alike tags, the rarer one to merge
+    into the other. Each tag is in one pair at most."""
+    counts = all_tags()                          # most used first
+    pairs, used = [], set()
+    for rare, n in counts[::-1]:              # rarest first
+        if rare in used:
+            continue
+        common = next(((t, c) for t, c in counts if t != rare and t not in used
+                       and c >= n and tags_look_alike(rare, t)), None)
+        if common:
+            pairs.append((rare, n, *common))
+            used |= {rare, common[0]}
+    return pairs[:limit]
+
+
 SECTION_WEIGHT = {"title": 5, "Key points": 3, "Named": 3, "Countries": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
                   "Key quote": 3, "Main lesson": 3, "Habit to try": 2, "Claims to check": 2,
                   "Action items": 2, "Post caption": 1, "Transcript": 1, "On-screen text": 1}

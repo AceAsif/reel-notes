@@ -370,3 +370,27 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /tagmerge: look-alike tags with a Merge button --------------------------------------------
+
+def test_tagmerge_finds_look_alikes_and_merges(notes):
+    for n, tags in enumerate(["#ai #python", "#ai", "#ai-tools #pythn", "#css", "#scss"]):
+        (notes / f"2026-11-0{n + 1}_0900_n{n}.md").write_text(f"# N{n}\n\n- Tags: {tags}\n", encoding="utf-8")
+    pairs = p.lookalike_tags()
+    assert ("ai-tools", 1, "ai", 2) in pairs
+    assert {"pythn", "python"} in [{r, c} for r, _, c, _ in pairs]         # a tie: either way round
+    assert not any("css" in (r, c) for r, _, c, _ in pairs)             # short tags: no guess
+    chat = Chat()
+    msg = types.SimpleNamespace(text="/tagmerge", reply_text=chat._reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.tagmerge(upd, chat.context))
+    k = chat.context.user_data["tag_pairs"].index(("ai-tools", "ai"))
+    query = types.SimpleNamespace(data=f"tagmerge:{k}", answer=chat._nothing,
+                                  message=types.SimpleNamespace(reply_text=chat._reply))
+    asyncio.run(bot.tagmerge_pressed(types.SimpleNamespace(
+        callback_query=query, effective_user=types.SimpleNamespace(id=1)), chat.context))
+    assert chat.replies[-1][0].startswith("🏷 Merged #ai-tools → #ai in 1 note")
+    assert "#ai" in (notes / "2026-11-03_0900_n2.md").read_text(encoding="utf-8")
+    assert "ai-tools" not in dict(p.all_tags())
