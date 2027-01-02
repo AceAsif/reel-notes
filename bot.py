@@ -415,6 +415,9 @@ async def already_saved(msg, url: str, context=None) -> bool:
     """Reply and return True if this reel already has a note: which note, when, and where.
     With context (a pasted link), offer Save again / Show old note / Cancel."""
     existing = processor.find_note_by_source(url)
+    if not existing:                              # a share link: follow it to the video's own link
+        real = await asyncio.to_thread(processor.resolve_short_link, url)
+        existing = processor.find_note_by_source(real) if real != url else None
     if not existing:
         return False
     details, when = saved_note_details(existing)

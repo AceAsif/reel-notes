@@ -1242,3 +1242,23 @@ def test_command_clean_up_old_names_and_removed_commands():
     listed = {line.split(" - ")[0] for line in
               open(bot.Path(bot.__file__).with_name("botfather-commands.txt"), encoding="utf-8")}
     assert not {"stats", "retag", "remember", "remind", "undocleanup"} & listed and "undo" in listed
+
+
+def test_short_share_link_is_followed_to_find_the_saved_video(tmp_path, monkeypatch):
+    (tmp_path / "2026-11-20_0905_t.md").write_text(
+        "# T\n- Source: https://www.tiktok.com/@ann/video/7311\n", encoding="utf-8")
+    heads = []
+    def head(url, **kw):
+        heads.append(url)
+        return types.SimpleNamespace(url="https://www.tiktok.com/@ann/video/7311?_r=1")
+    monkeypatch.setattr(bot.processor.requests, "head", head)
+    replies, downloads, _ = run_link(tmp_path, monkeypatch, "https://vm.tiktok.com/ZMabc/")
+    assert downloads == [] and "Already saved" in replies[0][0] and heads == ["https://vm.tiktok.com/ZMabc/"]
+    assert bot.processor.resolve_short_link("https://youtu.be/abc") == "https://youtu.be/abc"   # no request
+
+
+def test_short_link_offline_gives_the_link_back(monkeypatch):
+    def down(url, **kw):
+        raise bot.processor.requests.exceptions.ConnectionError("offline")
+    monkeypatch.setattr(bot.processor.requests, "head", down)
+    assert bot.processor.resolve_short_link("https://vm.tiktok.com/ZMabc/") == "https://vm.tiktok.com/ZMabc/"
