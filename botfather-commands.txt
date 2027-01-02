@@ -3,6 +3,7 @@ triage - Sort old actions 10 at a time: Do, Later or Drop
 nudge - One action to do now
 done - Tick off actions (/done 2), or list what you finished (/done, /done week)
 skip - Drop actions, e.g. /skip 3
+block - Action needs another first: /block 5 3
 search - Search notes, e.g. /search strix
 notes - List latest notes
 note - Open a note, e.g. /note 1

@@ -4466,17 +4466,19 @@ def pick_nudge(after: str | None = None, today: date | None = None) -> dict | No
     rotating day by day so an ignored action doesn't block the rest.
     With `after`, return the next action in the list instead ('Another one').
     While any of your 3 picks for the week is open, only those are used."""
-    picks = picked_actions()
-    actions = picks or open_actions()
+    blocked = blocked_ids()         # /block: needs another open action first, so never the nudge
+    everything = [a for a in open_actions() if action_id(a) not in blocked]
+    picks = [a for a in picked_actions() if action_id(a) not in blocked]
+    actions = picks or everything
     if not actions:
         return None
     if after:                       # picks first, then the rest, so one pick never loops
-        actions = picks + [a for a in open_actions() if a not in picks]
+        actions = picks + [a for a in everything if a not in picks]
         ids = [action_id(a) for a in actions]
         i = ids.index(after) + 1 if after in ids else 0
         return actions[i % len(actions)]
     today = today or date.today()
-    pool = picks + open_actions() if picks else actions    # overdue non-picks count too
+    pool = picks + everything if picks else actions        # overdue non-picks count too
     due_now = [a for a in pool if a["due"] and a["due"] <= today]
     if due_now:                     # overdue / due today beats everything
         return due_now[0]
@@ -4541,6 +4543,35 @@ def keep_nudge(aid: str) -> None:
     state = load_state()
     if state.get("nudge_shown", {}).pop(aid, None) is not None:
         save_state(state)
+
+
+# ---- /block 5 3: action 5 needs action 3 first -------------------------------------------------
+
+def blocked_ids() -> dict[str, str]:
+    """{action id: the id of the open action it needs first}. Once that one is done or skipped,
+    the action is free again by itself."""
+    open_ids = {action_id(a) for a in open_actions()}
+    return {aid: need for aid, need in load_state().get("blocked", {}).items()
+            if aid in open_ids and need in open_ids}
+
+
+@_locked(_write_lock)
+def set_blocked(number: int, needs: int | None) -> tuple[str, str] | None:
+    """/block 5 3 (by /todo number): 5 waits for 3. needs=None frees 5 again.
+    Returns (action, needed action or '') or None for a wrong number."""
+    actions = open_actions()
+    wrong_needs = needs is not None and not 1 <= needs <= len(actions)
+    if not 1 <= number <= len(actions) or wrong_needs or needs == number:
+        return None
+    state = load_state()
+    blocked = state.setdefault("blocked", {})
+    aid = action_id(actions[number - 1])
+    if needs is None:
+        blocked.pop(aid, None)
+    else:
+        blocked[aid] = action_id(actions[needs - 1])
+    save_state(state)
+    return actions[number - 1]["action"], actions[needs - 1]["action"] if needs else ""
 
 
 # ---- Pick 3 for this week ------------------------------------------------------------------
