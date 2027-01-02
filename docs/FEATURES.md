@@ -127,6 +127,8 @@ Built and tested, waiting for review. Nothing here is merged.
 
 - /creators counts "Ann" and "Ann (@ann)" as two creators.
 - The save-budget warning and the save-one nudge can arrive in the same message.
+- The quiet-week message counts saves and ticks, not skips.
+- /tools reads all notes twice (the list, then the 12-month check).
 
 ## Improvements needed (bugs, audit findings, tech debt)
 

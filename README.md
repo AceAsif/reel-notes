@@ -386,6 +386,7 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 - It runs inside the bot, on this PC only. Other devices can't reach it.
 - The buttons do the same as the bot: Done = `/done`, Drop = Drop in `/triage` (`/undo` puts it back), Pick = a tap in `/week`. When Pick 3 is full, nothing changes.
 - Dark or light: the button at the top right. The browser remembers your choice.
+- Keys: `j` / `k` go to the next / previous card, then `d` = Done, `x` = Drop, `p` = Pick (or Unpick), `n` = open the note. `?` shows the keys. Keys do nothing while you type in a box.
 
 ## Settings (`.env`)
 
