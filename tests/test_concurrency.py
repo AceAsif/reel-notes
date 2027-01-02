@@ -128,3 +128,23 @@ def test_nudge_reads_notes_off_the_main_loop(monkeypatch):
     async def send_message(*a, **k): pass
     asyncio.run(bot.send_nudge(types.SimpleNamespace(send_message=send_message), 1, "hi"))
     assert seen == [False]
+
+
+def test_queue_shows_links_in_line_and_their_step(monkeypatch):
+    release, running, most = threading.Event(), [], []
+    slow_video(monkeypatch, release, running, most)
+    monkeypatch.setattr(bot, "_video_lock", asyncio.Lock())   # an asyncio lock keeps the loop it first waited in
+    assert bot.queue_text() == "Nothing in line. Send me a link."
+
+    async def run():
+        one = asyncio.create_task(bot.note_from_link(Status(), "https://youtu.be/a"))
+        while not running:
+            await asyncio.sleep(0.01)
+        two = asyncio.create_task(bot.note_from_link(Status(), "https://youtu.be/b"))
+        await asyncio.sleep(0.2)
+        assert bot.queue_text() == ("⏳ 2 links in line:\n1. https://youtu.be/a (downloading)\n"
+                                    "2. https://youtu.be/b (waiting)")
+        release.set()
+        await asyncio.wait_for(asyncio.gather(one, two), 5)
+    asyncio.run(run())
+    assert bot._queue == []
