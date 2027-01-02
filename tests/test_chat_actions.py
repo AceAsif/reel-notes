@@ -370,3 +370,31 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /block 5 3: needs another action first -----------------------------------------------------
+
+def test_blocked_action_leaves_the_nudge_until_the_first_is_done(notes):
+    make_note("A", ["Buy the domain", "Set up the site"], "https://x.com/a/status/1")
+    assert p.set_blocked(2, 1) == ("Set up the site", "Buy the domain")
+    assert p.set_blocked(1, 1) is None and p.set_blocked(9, 1) is None
+    for day in range(1, 6):
+        assert p.pick_nudge(today=p.date(2026, 12, day))["action"] == "Buy the domain"
+    p.complete_actions([1], "x")
+    assert p.blocked_ids() == {} and p.pick_nudge()["action"] == "Set up the site"   # free by itself
+
+
+def test_block_command_sets_lists_and_frees(notes):
+    make_note("A", ["Buy the domain", "Set up the site"], "https://x.com/a/status/1")
+    chat = Chat()
+    for args in (["2", "1"], [], ["2", "off"]):
+        chat.context.args = args
+        msg = types.SimpleNamespace(text="/block", reply_text=chat._reply, reply_to_message=None)
+        upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                    effective_chat=types.SimpleNamespace(id=1))
+        asyncio.run(bot.block(upd, chat.context))
+        if args == ["2", "1"]:
+            assert "🔒" in bot.todo_page()[0]
+    assert chat.replies[0][0].startswith("🔒 Set up the site\nneeds first: Buy the domain")
+    assert "2. Set up the site  🔒 needs 1 first" in chat.replies[1][0]
+    assert chat.replies[2][0] == "🔓 Free again: Set up the site" and p.blocked_ids() == {}
