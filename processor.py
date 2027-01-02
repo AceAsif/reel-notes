@@ -4509,7 +4509,7 @@ def toggle_fav_creator(name: str) -> bool:
     """/fav Ann: Ann becomes a favourite, or stops being one. Returns True when now a favourite."""
     state = load_state()
     favs = state.get("fav_creators", [])
-    key = name.strip().lower()
+    key = re.sub(r"\s+https?://\S+.*$", "", name).strip().lower()     # as in note_creator
     now = key not in favs
     state["fav_creators"] = favs + [key] if now else [f for f in favs if f != key]
     save_state(state)

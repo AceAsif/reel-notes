@@ -379,7 +379,7 @@ def test_fav_creator_comes_first_in_the_nudge(notes):
     (notes / "2026-11-01_0900_a.md").write_text(note.format(t="A", c="Bob", a="Bob one"), encoding="utf-8")
     (notes / "2026-11-02_0900_b.md").write_text(note.format(t="B", c="Ann (@ann) https://x.test/ann",
                                                             a="Ann one"), encoding="utf-8")
-    assert p.toggle_fav_creator("ANN (@ann)")
+    assert p.toggle_fav_creator("ANN (@ann) https://x.test/ann")
     for day in range(1, 5):
         assert p.pick_nudge(today=p.date(2026, 12, day))["action"] == "Ann one"
     assert not p.toggle_fav_creator("ann (@ann)") and not p.fav_creators()
