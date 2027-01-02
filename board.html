@@ -37,7 +37,7 @@
   .tally { color: var(--muted); }
   .tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   select, button { font: inherit; color: inherit; }
-  select {
+  select, input[type=search] {
     background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
   }
   #status {
@@ -105,6 +105,8 @@
   <h1 class="display">Actions</h1>
   <span class="tally" id="tally"></span>
   <div class="tools">
+    <label for="q" class="meta">Search</label>
+    <input id="q" type="search" placeholder="Word in an action or title">
     <label for="tag" class="meta">Topic</label>
     <select id="tag"><option value="">All topics</option></select>
     <button id="theme" type="button" class="linkish" aria-pressed="false">Dark theme</button>
@@ -199,11 +201,12 @@ function actionCard(a, picked) {
 }
 
 function render() {
-  const tag = $("tag").value;
-  const open = data.open.filter(a => !tag || a.tags.includes(tag));
+  const tag = $("tag").value, q = $("q").value.trim().toLowerCase();
+  const open = data.open.filter(a => (!tag || a.tags.includes(tag))
+    && (!q || `${a.action} ${a.title}`.toLowerCase().includes(q)));
   $("open").replaceChildren(...open.map(a => { const li = el("li"); li.append(actionCard(a, false)); return li; }));
-  if (!open.length) $("open").append(el("li", "empty-col", tag ? "No open actions with this topic." : "Nothing open. Send a reel to the bot to add more."));
-  $("c-open").textContent = tag ? `${open.length} of ${data.open.length}` : data.open.length;
+  if (!open.length) $("open").append(el("li", "empty-col", tag || q ? "No open actions match." : "Nothing open. Send a reel to the bot to add more."));
+  $("c-open").textContent = tag || q ? `${open.length} of ${data.open.length}` : data.open.length;
 
   const slots = [];
   for (let i = 0; i < data.picks_max; i++) {
@@ -238,6 +241,7 @@ function fillTags() {
   $("tag").value = counts[keep] ? keep : "";
 }
 $("tag").onchange = render;
+$("q").oninput = render;
 
 async function load() {
   try {

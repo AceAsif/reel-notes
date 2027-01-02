@@ -183,3 +183,9 @@ def test_tray_open_board(monkeypatch):
     monkeypatch.setattr(tray.webbrowser, "open", opened.append)
     tray.BotRunner().open_board()
     assert opened == [tray.BOARD_URL] and tray.BOARD_URL.startswith("http://127.0.0.1:")
+
+
+def test_page_has_a_search_box_for_open_actions(server):
+    base, _ = server
+    _, page = get(base, "/")
+    assert b'<input id="q" type="search"' in page and b'$("q").oninput = render;' in page

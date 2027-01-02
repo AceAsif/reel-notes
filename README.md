@@ -380,7 +380,7 @@ The bot only works while it is running. Messages sent while it's off wait on Tel
 
 ## Actions board
 
-A web page with all your actions in three columns: **Open** (oldest first, with a topic filter), **Pick 3** (the same picks as `/week`) and **Done** (the last 7 days, like `/done week`). Each card has Done, Drop and Pick buttons, a link to the reel and a button that opens the note file.
+A web page with all your actions in three columns: **Open** (oldest first, with a topic filter and a search box that keeps the actions whose text or note title has your words), **Pick 3** (the same picks as `/week`) and **Done** (the last 7 days, like `/done week`). Each card has Done, Drop and Pick buttons, a link to the reel and a button that opens the note file.
 
 - Open it from the tray icon: **Open board**. Or go to `http://127.0.0.1:47322` while the bot runs.
 - It runs inside the bot, on this PC only. Other devices can't reach it.
