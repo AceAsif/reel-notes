@@ -370,3 +370,20 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /proof: a link for the action you ticked last, shown in /month ----------------------------
+
+def test_proof_link_goes_to_the_last_done_action_and_shows_in_month(notes):
+    make_note("A", ["Build the budget app", "Star the repo"], "https://x.com/a/status/1")
+    assert p.add_proof("https://x.test/1") is None                       # nothing ticked yet
+    p.complete_actions([1], "x")
+    assert p.add_proof("https://github.com/me/budget") == "Build the budget app"
+    assert "📎 Proof:\n   • Build the budget app: https://github.com/me/budget" in bot.month_text()
+    chat = Chat()
+    chat.context.args = ["not-a-link"]
+    msg = types.SimpleNamespace(text="/proof", reply_text=chat._reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.proof(upd, chat.context))
+    assert chat.replies[0][0].startswith("Send a link after a Done")
