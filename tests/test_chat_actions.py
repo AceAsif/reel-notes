@@ -370,3 +370,30 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /samedo: the same to-do in two notes -------------------------------------------------------
+
+def test_samedo_shows_pairs_and_merge_drops_the_copy_with_undo(notes):
+    for name, acts in (("2026-11-01_0900_old", ["Install Strix and scan my repo"]),
+                       ("2026-11-05_0900_new", ["Scan my repo with Strix after install", "Read the docs"]),
+                       ("2026-11-06_0900_other", ["Walk the dog"])):
+        body = "\n".join(f"- [ ] {a}" for a in acts)
+        (notes / f"{name}.md").write_text(f"# {name[16:]}\n\n## Action items\n{body}\n", encoding="utf-8")
+    pairs = p.same_actions()
+    assert [(k["action"], d["action"]) for k, d in pairs] == [
+        ("Install Strix and scan my repo", "Scan my repo with Strix after install")]
+    chat = Chat()
+    msg = types.SimpleNamespace(text="/samedo", reply_text=chat._reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=1))
+    asyncio.run(bot.samedo(upd, chat.context))
+    data = chat.replies[0][1].inline_keyboard[0][0].callback_data
+    assert "Keep: Install Strix" in chat.replies[0][0] and data.startswith("samedo:")
+    assert len(p.open_actions()) == 4                                   # a preview changes nothing
+    query = types.SimpleNamespace(data=data, answer=chat._nothing,
+                                  message=types.SimpleNamespace(reply_text=chat._reply))
+    asyncio.run(bot.samedo_pressed(types.SimpleNamespace(
+        callback_query=query, effective_user=types.SimpleNamespace(id=1)), chat.context))
+    assert "Scan my repo with Strix after install" not in [a["action"] for a in p.open_actions()]
+    assert p.undo_cleanup() and len(p.open_actions()) == 4

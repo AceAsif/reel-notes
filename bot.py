@@ -194,7 +194,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hi! " + setup +
         "Send me a reel, carousel, YouTube Short, TikTok, Threads or X video link (or a video, or a link to a web article) and I'll turn it into a note.\n\n"
-        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
+        "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /samedo (the same to-do in two notes)  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
         "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
@@ -986,6 +986,41 @@ async def done_list_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 async def skip(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/skip 3 drops an action you've decided not to do (kept in the note as [-])."""
     await mark_actions(update, context, "-", "skip", "⏭ Skipped:")
+
+
+async def samedo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/samedo: open actions that two notes both have. A preview first; Merge keeps the older one."""
+    if not is_allowed(update):
+        return
+    if not processor.notes_ready():
+        await update.message.reply_text(processor.notes_missing_text())
+        return
+    pairs = await asyncio.to_thread(processor.same_actions)
+    if not pairs:
+        await update.message.reply_text("No to-do is in two notes. 👍")
+        return
+    lines = ["👯 These to-dos look the same. Merge keeps the first and drops the second "
+             "(/undo puts it back):"]
+    rows = []
+    for i, (keep, dup) in enumerate(pairs, start=1):
+        lines += ["", f"{i}. Keep: {keep['action']}  ({keep['title'][:40]})",
+                  f"   Drop: {dup['action']}  ({dup['title'][:40]})"]
+        rows.append([InlineKeyboardButton(f"Merge {i}", callback_data=f"samedo:{processor.action_id(dup)}")])
+    await update.message.reply_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup(rows))
+
+
+async def samedo_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    aid = query.data.split(":", 1)[1]
+    found = await asyncio.to_thread(processor.find_action, aid)
+    if found is None:
+        await query.message.reply_text("That to-do is already done or gone.")
+        return
+    await asyncio.to_thread(processor.skip_with_undo, [aid], True)
+    await query.message.reply_text(f"👯 Merged: dropped the copy “{found[1]['action']}”. /undo puts it back.")
 
 
 async def due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3088,6 +3123,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(habit_button_pressed, pattern=r"^habit:"))
     app.add_handler(CommandHandler(["quiz", "remember"], quiz))     # /remember: old name
     app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
+    app.add_handler(CallbackQueryHandler(samedo_pressed, pattern=r"^samedo:"))
     app.add_handler(CommandHandler("triage", triage))
     app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
     app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
@@ -3100,6 +3136,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(cleanup_button_pressed, pattern=r"^cleanup:"))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("skip", skip))
+    app.add_handler(CommandHandler("samedo", samedo))
     app.add_handler(CommandHandler("search", search))
     app.add_handler(CommandHandler("note", note))
     app.add_handler(CommandHandler("add", add))
