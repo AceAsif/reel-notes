@@ -3251,7 +3251,7 @@ def lookalike_tags(limit: int = 10) -> list[tuple[str, int, str, int]]:
     into the other. Each tag is in one pair at most."""
     counts = all_tags()                          # most used first
     pairs, used = [], set()
-    for i, (rare, n) in enumerate(counts[::-1]):
+    for rare, n in counts[::-1]:              # rarest first
         if rare in used:
             continue
         common = next(((t, c) for t, c in counts if t != rare and t not in used
