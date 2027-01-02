@@ -3215,6 +3215,18 @@ def all_tools() -> list[tuple[str, str, int, str]]:
     return clean_tools(raw_tools())
 
 
+OLD_TOOL_DAYS = 365        # no note about a tool this long: it may have changed
+
+
+def old_tool_keys(today: date | None = None) -> set[str]:
+    """Tools (squashed names) whose newest note is over OLD_TOOL_DAYS old: check they are still current.
+    Cleans only the recent notes' tools the same way, so aliases and folding match /tools."""
+    cutoff = ((today or date.today()) - timedelta(days=OLD_TOOL_DAYS)).isoformat()
+    raw = raw_tools()
+    recent = {squash(t[0]) for t in clean_tools([r for r in raw if r[2][:10] >= cutoff])}
+    return {squash(t[0]) for t in clean_tools(raw)} - recent
+
+
 def split_messages(lines: list[str], limit: int = 4000) -> list[str]:
     """Join lines into messages under Telegram's 4096-character limit."""
     messages, current = [], ""

@@ -1541,3 +1541,23 @@ def test_same_action_twice_in_one_note_gets_its_own_id(notes):
     a = p.action_key(notes / "2026-01-01_0900_a.md", "Read it")
     assert ids == [a, p.action_key(notes / "2026-01-01_0900_a.md", "Other"), a + "-2",
                    p.action_key(notes / "2026-01-02_0900_b.md", "Read it")]
+
+
+def test_old_tool_links_get_a_check_mark(notes, monkeypatch):
+    import asyncio
+    import types
+    import bot
+    for day, name in (("2024-01-01", "Oldtool"), ("2024-01-02", "Strix"), ("2026-12-01", "Strix")):
+        (notes / f"{day}_0900_{name}.md").write_text(
+            f"# {name}\n\n## Resources\n- {name} https://github.com/a/{name.lower()}\n", encoding="utf-8")
+    assert p.old_tool_keys(p.date(2027, 1, 2)) == {p.squash("Oldtool")}
+    monkeypatch.setattr(bot, "ALLOWED_USER_ID", "1")
+    monkeypatch.setattr(p, "old_tool_keys", lambda: {p.squash("Oldtool")})
+    replies = []
+    async def reply(text, **kw): replies.append(text)
+    upd = types.SimpleNamespace(message=types.SimpleNamespace(reply_text=reply),
+                                effective_user=types.SimpleNamespace(id=1))
+    asyncio.run(bot.tools(upd, types.SimpleNamespace(args=[])))
+    text = "\n".join(replies)
+    assert "Oldtool (1) https://github.com/a/oldtool ⚠️ check it is still current" in text
+    assert "Strix (2) https://github.com/a/strix\n" in text + "\n"
