@@ -127,6 +127,9 @@ Built and tested, waiting for review. Nothing here is merged.
 
 - /creators counts "Ann" and "Ann (@ann)" as two creators.
 - The save-budget warning and the save-one nudge can arrive in the same message.
+- /queue lists links only, not videos or screenshots sent as files.
+- The board keys and board search were not tried in a real browser (script syntax checked only).
+- /cal has no button under the nudge yet.
 
 ## Improvements needed (bugs, audit findings, tech debt)
 

@@ -370,3 +370,14 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- a new tag that looks like an old one: hint to merge ---------------------------------------
+
+def test_tag_lookalikes_after_a_save(notes):
+    for name, tags in (("a", "#ai #python"), ("b", "#ai")):
+        (notes / f"2026-11-01_0900_{name}.md").write_text(f"# {name}\n\n- Tags: {tags}\n", encoding="utf-8")
+    assert p.tag_lookalikes(notes / "2026-11-01_0900_b.md") == []        # nothing new in it
+    new = notes / "2026-11-03_0900_new.md"
+    new.write_text("# new\n\n- Tags: #ai-tools #pythn #ai #rust\n", encoding="utf-8")
+    assert p.tag_lookalikes(new) == [("ai-tools", "ai"), ("pythn", "python")]   # rust: nothing like it

@@ -3238,6 +3238,23 @@ def all_tags() -> list[tuple[str, int]]:
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
+def tag_lookalikes(path: Path) -> list[tuple[str, str]]:
+    """(new tag, older tag) pairs: a tag only this note uses that looks like one you already use
+    ('ai-tools' and 'ai', 'pythn' and 'python'). For a 'merge it?' hint after a save."""
+    counts = all_tags()
+    used = dict(counts)
+    pairs = []
+    for tag in read_tags(path):
+        if used.get(tag) != 1:
+            continue
+        old = next((o for o, _ in counts if o != tag and (
+            tag.startswith(o + "-") or o.startswith(tag + "-") or squash(o) == squash(tag)
+            or difflib.SequenceMatcher(None, o, tag).ratio() >= 0.85)), None)
+        if old:
+            pairs.append((tag, old))
+    return pairs
+
+
 SECTION_WEIGHT = {"title": 5, "Key points": 3, "Named": 3, "Countries": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
                   "Key quote": 3, "Main lesson": 3, "Habit to try": 2, "Claims to check": 2,
                   "Action items": 2, "Post caption": 1, "Transcript": 1, "On-screen text": 1}
