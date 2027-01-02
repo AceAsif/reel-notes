@@ -31,7 +31,7 @@ def private_files_in_tmp(tmp_path, monkeypatch):
                        ("SENT_JOBS_FILE", "sent.json"), ("REMINDERS_FILE", "reminders.json"),
                        ("LINK_INDEX_FILE", "link_index.json"), ("SEARCH_INDEX_FILE", "search_index.json"),
                        ("NAME_FIXES_LOCAL_FILE", "name_fixes.local.json"), ("VIDEO_KEYS_FILE", "video_keys.json"),
-                       ("PENDING_JOBS_FILE", "pending_jobs.json")):
+                       ("PENDING_JOBS_FILE", "pending_jobs.json"), ("ZIP_DIR", "zips")):
         monkeypatch.setattr(processor, name, tmp_path / "private" / file, raising=False)
     monkeypatch.setattr(processor, "PENDING_DIR", tmp_path / "private" / "pending", raising=False)
     monkeypatch.setattr(processor, "NOTES_DIR", tmp_path / "private" / "notes_folder", raising=False)

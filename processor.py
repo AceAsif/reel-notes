@@ -2815,7 +2815,23 @@ def backup_note(path: Path, folder: Path) -> None:
         prune_backups()
 
 
-BACKUP_KEEP = 10                # newest backup copies to keep; older ones are removed
+ZIP_DIR = Path(os.getenv("ZIP_BACKUP_DIR", "zip-backups"))   # on this PC, outside the notes folder
+ZIP_KEEP = 4                    # newest weekly zips to keep
+
+
+def zip_notes(today: date | None = None) -> Path | None:
+    """A zip of the whole notes folder in ZIP_DIR, named by date; only the newest ZIP_KEEP stay.
+    None when the notes folder is missing, or ZIP_DIR is inside it (it would zip itself)."""
+    if not NOTES_DIR.is_dir() or ZIP_DIR.resolve().is_relative_to(NOTES_DIR.resolve()):
+        return None
+    ZIP_DIR.mkdir(parents=True, exist_ok=True)
+    path = Path(shutil.make_archive(str(ZIP_DIR / f"notes-{today or date.today():%Y-%m-%d}"), "zip", NOTES_DIR))
+    for old in sorted(ZIP_DIR.glob("notes-*.zip"))[:-ZIP_KEEP]:
+        old.unlink()
+    return path
+
+
+BACKUP_KEEP = 10               # newest backup copies to keep; older ones are removed
 
 
 def prune_backups() -> None:
