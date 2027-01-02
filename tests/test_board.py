@@ -183,3 +183,9 @@ def test_tray_open_board(monkeypatch):
     monkeypatch.setattr(tray.webbrowser, "open", opened.append)
     tray.BotRunner().open_board()
     assert opened == [tray.BOARD_URL] and tray.BOARD_URL.startswith("http://127.0.0.1:")
+
+
+def test_page_has_keyboard_shortcuts(server):
+    base, _ = server
+    _, page = get(base, "/")
+    assert b'document.addEventListener("keydown"' in page and b'd: () => press(".b-done")' in page

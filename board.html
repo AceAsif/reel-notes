@@ -247,6 +247,23 @@ async function load() {
     data = j; fillTags(); render();
   } catch { say("The bot is not answering. Is it running? Check the tray icon.", true); }
 }
+// keys: j / k = next / previous card, d = Done, x = Drop, p = Pick, n = Note, ? = help
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select, textarea")) return;
+  const cards = [...document.querySelectorAll("#open .card, #picks .card")].filter(c => c.querySelector(".b-done"));
+  const here = document.activeElement.closest?.(".card");
+  const i = cards.indexOf(here);
+  const press = cls => here?.querySelector(cls)?.click();
+  const keys = {
+    j: () => cards[Math.min(i + 1, cards.length - 1)]?.querySelector(".b-done").focus(),
+    k: () => cards[Math.max(i - 1, 0)]?.querySelector(".b-done").focus(),
+    d: () => press(".b-done"), x: () => press(".b-drop"), p: () => press(".b-pick"),
+    n: () => press(".links button"),
+    "?": () => say("Keys: j / k next / previous card, d Done, x Drop, p Pick, n open the note."),
+  };
+  if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+});
+
 load();
 window.addEventListener("focus", load);   // changes made in Telegram show when you come back
 </script>
