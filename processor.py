@@ -5046,6 +5046,36 @@ def _job_ok(job) -> bool:
         return False
 
 
+# ---- daily save cap (SAVE_CAP in .env): links over the cap wait until tomorrow ---------------
+
+def saves_today(today: date | None = None) -> int:
+    """Notes saved today (the date in the file name), in the notes folder and the pending folder."""
+    day = (today or date.today()).isoformat()
+    return sum(path.name.startswith(day) for _, path in _note_files())
+
+
+@_locked(_write_lock)
+def hold_link(chat_id: int, url: str, today: date | None = None) -> None:
+    """Keep a link for tomorrow (in the state file, so a restart keeps it)."""
+    state = load_state()
+    state.setdefault("held_links", []).append(
+        {"chat_id": chat_id, "url": url, "day": (today or date.today()).isoformat()})
+    save_state(state)
+
+
+@_locked(_write_lock)
+def release_held_links(room: int, today: date | None = None) -> list[dict]:
+    """Up to `room` links held on an earlier day, oldest first; they leave the list."""
+    state = load_state()
+    held = state.get("held_links", [])
+    day = (today or date.today()).isoformat()
+    ready = [h for h in held if h["day"] < day][:max(room, 0)]
+    if ready:
+        state["held_links"] = [h for h in held if h not in ready]
+        save_state(state)
+    return ready
+
+
 def _load_pending_jobs() -> list:
     return [j for j in load_json_backed_up(PENDING_JOBS_FILE, []) if _job_ok(j)]
 

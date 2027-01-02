@@ -370,3 +370,32 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- SAVE_CAP: links over the daily cap wait until tomorrow ------------------------------------
+
+def test_held_links_wait_a_day_and_respect_the_room(notes):
+    (notes / "2026-11-02_0900_a.md").write_text("# A\n", encoding="utf-8")
+    assert p.saves_today(p.date(2026, 11, 2)) == 1 and p.saves_today(p.date(2026, 11, 3)) == 0
+    for n in range(3):
+        p.hold_link(1, f"https://youtu.be/{n}", p.date(2026, 11, 2))
+    assert p.release_held_links(5, p.date(2026, 11, 2)) == []              # same day: not yet
+    first = p.release_held_links(2, p.date(2026, 11, 3))
+    assert [h["url"] for h in first] == ["https://youtu.be/0", "https://youtu.be/1"]
+    assert [h["url"] for h in p.release_held_links(2, p.date(2026, 11, 3))] == ["https://youtu.be/2"]
+
+
+def test_link_over_the_cap_is_held(notes, monkeypatch):
+    from datetime import date
+    (notes / f"{date.today()}_0900_a.md").write_text("# A\n", encoding="utf-8")
+    monkeypatch.setattr(bot, "SAVE_CAP", 1)
+    async def not_saved(*a, **k):
+        return False
+    monkeypatch.setattr(bot, "already_saved", not_saved)
+    chat = Chat()
+    msg = types.SimpleNamespace(text="https://youtu.be/abc", reply_text=chat._reply, reply_to_message=None)
+    upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1),
+                                effective_chat=types.SimpleNamespace(id=5))
+    asyncio.run(bot.handle_link(upd, chat.context))
+    assert "daily cap" in chat.replies[0][0]
+    assert p.load_state()["held_links"][0]["url"] == "https://youtu.be/abc"

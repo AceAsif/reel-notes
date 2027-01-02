@@ -407,6 +407,7 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 | `HABIT_TIME` | `20:00` | Evening "did you do your habit?" check (`/habit`); `off` to disable |
 | `RESURFACE` | `on` | Weekly "remember this?" message; `off` to disable |
 | `NUDGE_TIME` | `08:00` | Time for the daily nudge (24-hour), or `off` |
+| `SAVE_CAP` | `0` (off) | Most reels to save in one day, e.g. `5`. A link over the cap is kept and made the next day (at the first check after midnight, as many as that day's cap allows). The bot says so when it holds one |
 | `COOKIES_FILE` | — | Only if Instagram/Facebook downloads need a login |
 | `YTDLP_COOKIES_BROWSER` | — | Optional. A browser name, e.g. `firefox`. Used only for one retry when a video needs a login |
 | `YTDLP_COOKIES_FILE` | — | Optional. Path to a `cookies.txt`. Used only for that same retry |
