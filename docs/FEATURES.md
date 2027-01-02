@@ -63,7 +63,7 @@ Plan items that turned out to be built already, or covered by another feature:
 - 20 (Export a playbook): skipped: covered by /topic
 - 41 (Multiple-choice quiz): already built
 
-## Built, PR open (5)
+## Built, PR open (6)
 
 Built and tested, waiting for review. Nothing here is merged.
 
@@ -74,12 +74,12 @@ Built and tested, waiting for review. Nothing here is merged.
 | #126 | Run the link check by itself on the 1st of each month | 10 | 2027-01-01 |
 | #127 | Warn when many reels are saved and nothing is done | 7 | 2027-01-01 |
 | #128 | Remove phone numbers and emails from saved on-screen text | 49 | 2027-01-01 |
+| #160 | Follow short share links to find a saved video before download | 1 | 2027-01-02 |
 
-## Remaining planned (43)
+## Remaining planned (42)
 
 | Item | Feature | What it does | Size | Risk or note |
 |---|---|---|---|---|
-| 1 | Short-link resolver | Follows `vm.tiktok.com` and other share links to the real video ID, so duplicates are found | M | Network call per link (already uses yt-dlp) |
 | 2 | Background job queue | Long videos run in a worker, so other messages are never blocked | L | Touches the core pipeline. Needs careful tests |
 | 3 | Voice note to action | A Telegram voice note → local Whisper → one new to-do | M | none (local Whisper) |
 | 4 | Projects | Group actions under a goal ("Learn Power BI") with /project and a progress line | M | - |
