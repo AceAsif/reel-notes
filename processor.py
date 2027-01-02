@@ -3262,7 +3262,8 @@ def search_notes(query: str, limit: int = 15, match_all: bool = True) -> list[di
     if not words or not NOTES_DIR.exists():
         return []
     results = []
-    for note in note_paths(NOTES_DIR):
+    hidden = archived_names()             # /archive: old notes with nothing to do are left out
+    for note in (n for n in note_paths(NOTES_DIR) if n.name not in hidden):
         lines = note.read_text(encoding="utf-8").splitlines()
         check = all if match_all else any
         whole = "\n".join(lines).lower()
@@ -4543,6 +4544,43 @@ def keep_nudge(aid: str) -> None:
         save_state(state)
 
 
+# ---- /archive: hide old notes that have nothing left to do (a flag; files never move) ------
+
+ARCHIVE_DAYS = 183         # about 6 months
+
+
+def archived_names() -> set[str]:
+    return set(load_state().get("archived", []))
+
+
+def archive_candidates(today: date | None = None) -> list[Path]:
+    """Notes saved ARCHIVE_DAYS+ ago with no open action, not hidden yet, oldest first."""
+    cutoff = ((today or date.today()) - timedelta(days=ARCHIVE_DAYS)).isoformat()
+    busy = {a["path"].name for a in open_actions()}
+    hidden = archived_names()
+    return [path for path in note_paths(NOTES_DIR) if NOTE_NAME_RE.match(path.name)
+            and path.name[:10] < cutoff and path.name not in busy and path.name not in hidden]
+
+
+@_locked(_write_lock)
+def archive_notes(names: list[str]) -> None:
+    """Hide these notes from /search, /quiz and the weekly resurface. /archive undo shows them again."""
+    state = load_state()
+    state["archived"] = sorted(set(state.get("archived", [])) | set(names))
+    state["archive_last"] = names
+    save_state(state)
+
+
+@_locked(_write_lock)
+def undo_archive() -> int:
+    """Show the last hidden batch again; returns how many."""
+    state = load_state()
+    last = set(state.pop("archive_last", []))
+    state["archived"] = [n for n in state.get("archived", []) if n not in last]
+    save_state(state)
+    return len(last)
+
+
 # ---- Pick 3 for this week ------------------------------------------------------------------
 
 PICKS_MAX = 3             # how many actions you can pick for the week
@@ -5153,7 +5191,8 @@ def quiz_note(today: date | None = None, pick=random.shuffle) -> tuple[Path, lis
     if not NOTES_DIR.exists():
         return None
     cutoff = ((today or date.today()) - timedelta(days=QUIZ_MIN_DAYS)).isoformat()
-    paths = [p for p in note_paths(NOTES_DIR) if p.name[:10] <= cutoff]
+    hidden = archived_names()
+    paths = [p for p in note_paths(NOTES_DIR) if p.name[:10] <= cutoff and p.name not in hidden]
     pick(paths)
     for path in paths[:QUIZ_TRIES]:
         try:
@@ -5596,7 +5635,8 @@ def pick_resurface(today: date | None = None, min_age_days: int = 7,
     if not NOTES_DIR.exists():
         return None
     old = []
-    for path in note_paths(NOTES_DIR):
+    hidden = archived_names()
+    for path in (n for n in note_paths(NOTES_DIR) if n.name not in hidden):
         try:
             saved = date.fromisoformat(path.name[:10])
         except ValueError:

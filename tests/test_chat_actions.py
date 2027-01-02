@@ -370,3 +370,21 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /archive: hide old notes with nothing left to do ------------------------------------------
+
+def test_archive_hides_old_done_notes_from_search_and_quiz_and_undo(notes):
+    (notes / "2025-01-01_0900_old.md").write_text("# Old strix\n\n## Key points\n- a\n- b\n\n## Action items\n"
+                                                  "- [x] Done ✅ 2025-01-02\n", encoding="utf-8")
+    (notes / "2025-01-02_0900_busy.md").write_text("# Busy strix\n\n## Action items\n- [ ] Still open\n",
+                                                   encoding="utf-8")
+    (notes / "2026-12-20_0900_new.md").write_text("# New strix\n", encoding="utf-8")
+    old = p.archive_candidates(p.date(2027, 1, 2))
+    assert [f.name for f in old] == ["2025-01-01_0900_old.md"]
+    p.archive_notes([f.name for f in old])
+    titles = [r["title"] for r in p.search_notes("strix")]
+    assert "Old strix" not in titles and "Busy strix" in titles
+    assert p.quiz_note(p.date(2027, 1, 2), pick=lambda x: None) is None
+    assert p.archive_candidates(p.date(2027, 1, 2)) == []
+    assert p.undo_archive() == 1 and "Old strix" in [r["title"] for r in p.search_notes("strix")]
