@@ -1454,25 +1454,38 @@ def chat_action_buttons(mark: str) -> InlineKeyboardMarkup:
                                   InlineKeyboardButton("Cancel", callback_data="chatact:no")]])
 
 
-def pick_buttons(actions: list[dict]) -> InlineKeyboardMarkup:
-    """One button per action (pressing it asks Yes/Cancel next), and Cancel."""
-    def label(a):
-        text = a["action"] if len(a["action"]) <= 40 else a["action"][:39] + "…"
-        return f"{text} ({a['title'][:20]})"
-    rows = [[InlineKeyboardButton(label(a), callback_data=f"chatact:pick:{k}")] for k, a in enumerate(actions)]
-    return InlineKeyboardMarkup(rows + [[InlineKeyboardButton("Cancel", callback_data="chatact:no")]])
+CHAT_PICK_MORE = 20        # candidates kept for the pick list: 5 a page, with Back / Next
+
+
+def pick_label(a: dict) -> str:
+    text = a["action"] if len(a["action"]) <= 40 else a["action"][:39] + "…"
+    return f"{text} ({a['title'][:20]})"
+
+
+def pick_buttons(labels: list[str], page: int = 0) -> InlineKeyboardMarkup:
+    """One button per action on this page (pressing it asks Yes/Cancel next), Back / Next, and Cancel."""
+    size = processor.CHAT_PICK_LIMIT
+    start = page * size
+    rows = [[InlineKeyboardButton(labels[k], callback_data=f"chatact:pick:{k}")]
+            for k in range(start, min(start + size, len(labels)))]
+    nav = [InlineKeyboardButton("⬅️ Back", callback_data=f"chatact:page:{page - 1}")] if page else []
+    if start + size < len(labels):
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"chatact:page:{page + 1}"))
+    return InlineKeyboardMarkup(rows + ([nav] if nav else [])
+                                + [[InlineKeyboardButton("Cancel", callback_data="chatact:no")]])
 
 
 async def offer_chat_action(message, context, mark: str, words: str, said: str = "") -> None:
     """"I finished the Hallmark task": one match -> Yes / Not this one / Cancel. Several matches,
     or none (then the 5 closest actions) -> a button per action. Nothing changes until "Yes"."""
     # the AI's words may be one keyword ("Claude"), so score against the whole message too
-    found = processor.match_actions(f"{words} {said}") if words or said else []
-    shown = found or processor.closest_actions(words)
+    found = processor.match_actions(f"{words} {said}", CHAT_PICK_MORE) if words or said else []
+    shown = found or processor.closest_actions(words, CHAT_PICK_MORE)
     if not shown:
         await message.reply_text("You have no open actions. 🎉")
         return
-    context.user_data["chat_action"] = {"mark": mark, "ids": [processor.action_id(a) for a in shown], "i": 0}
+    context.user_data["chat_action"] = {"mark": mark, "ids": [processor.action_id(a) for a in shown], "i": 0,
+                                        "labels": [pick_label(a) for a in shown]}
     if processor.clear_winner(found):                  # "Not this one" moves on to the next match
         await message.reply_text(chat_action_text(mark, found[0]), reply_markup=chat_action_buttons(mark))
         return
@@ -1480,7 +1493,7 @@ async def offer_chat_action(message, context, mark: str, words: str, said: str =
     head = (f"{len(found)} open actions match \"{words}\". Which one do you want to {verb}?" if found else
             (f"I couldn't find an open action that matches \"{words}\". Is it one of these?" if words
              else f"Which action do you want to {verb}?"))
-    await message.reply_text(head, reply_markup=pick_buttons(shown))
+    await message.reply_text(head, reply_markup=pick_buttons(context.user_data["chat_action"]["labels"]))
 
 
 async def chat_action_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1496,6 +1509,10 @@ async def chat_action_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE
     if query.data == "chatact:no":
         context.user_data.pop("chat_action", None)
         await query.edit_message_text("OK, nothing changed.")
+        return
+    if query.data.startswith("chatact:page:"):          # Back / Next in a long pick list
+        await query.edit_message_reply_markup(
+            pick_buttons(offer.get("labels", []), int(query.data.rsplit(":", 1)[1])))
         return
     if query.data.startswith("chatact:pick:"):          # a button from the list: confirm it first
         k = int(query.data.rsplit(":", 1)[1])
