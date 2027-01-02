@@ -77,6 +77,7 @@
   /* Pick 3: three numbered slots, the one place the page gets loud */
   .picks { border-color: var(--pick); }
   .slots { counter-reset: slot; }
+  .slot[draggable="true"] { cursor: grab; }
   .slot { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: start; }
   .slot::before {
     counter-increment: slot; content: counter(slot);
@@ -181,7 +182,7 @@ function links(item) {
   return box;
 }
 
-function actionCard(a, picked) {
+function actionCard(a, picked, slot) {
   const c = el("div", "card");
   c.append(el("p", "text", a.action));
   c.append(el("div", "meta", [a.title, age(a.age)].filter(Boolean).join(", ")));
@@ -192,6 +193,12 @@ function actionCard(a, picked) {
     b.setAttribute("aria-label", `${label}: ${a.action}`);
     b.onclick = () => post(what, {id: a.id}, b);
     row.append(b);
+  }
+  if (slot > 0) {
+    const up = el("button", null, "Move up"); up.type = "button";
+    up.setAttribute("aria-label", `Move up: ${a.action}`);
+    up.onclick = () => post("order", {id: a.id, to: slot - 1}, up);
+    row.append(up);
   }
   row.append(links(a));
   c.append(row);
@@ -209,7 +216,12 @@ function render() {
   for (let i = 0; i < data.picks_max; i++) {
     const a = data.picks[i];
     const li = el("li", a ? "slot" : "slot empty");
-    li.append(a ? actionCard(a, true) : el("div", "card", "Free slot. Press Pick on an open action."));
+    li.append(a ? actionCard(a, true, i) : el("div", "card", "Free slot. Press Pick on an open action."));
+    // drag a pick onto another slot to change the order (Move up does the same by keyboard)
+    if (a) { li.draggable = true; li.ondragstart = e => e.dataTransfer.setData("text/plain", a.id); }
+    li.ondragover = e => e.preventDefault();
+    li.ondrop = e => { e.preventDefault(); const id = e.dataTransfer.getData("text/plain");
+                       if (id) post("order", {id, to: i}); };
     slots.push(li);
   }
   $("picks").replaceChildren(...slots);

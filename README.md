@@ -385,6 +385,7 @@ A web page with all your actions in three columns: **Open** (oldest first, with 
 - Open it from the tray icon: **Open board**. Or go to `http://127.0.0.1:47322` while the bot runs.
 - It runs inside the bot, on this PC only. Other devices can't reach it.
 - The buttons do the same as the bot: Done = `/done`, Drop = Drop in `/triage` (`/undo` puts it back), Pick = a tap in `/week`. When Pick 3 is full, nothing changes.
+- Pick 3 order: drag a pick onto another slot, or press **Move up**. The order is saved, and `/todo` and the nudge use it too.
 - Dark or light: the button at the top right. The browser remembers your choice.
 
 ## Settings (`.env`)

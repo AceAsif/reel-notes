@@ -2667,8 +2667,8 @@ def open_actions() -> list[dict]:
                                 "kind": stored_kind or guess_kind(text, category),
                                 "kind_saved": bool(stored_kind),
                                 "id": action_key(note, text, repeat)})
-    picks = set(week_picks())
-    results.sort(key=lambda a: action_id(a) not in picks)      # stable: notes keep their order
+    order = {aid: i for i, aid in enumerate(week_picks())}   # picks in the order you set (board drag)
+    results.sort(key=lambda a: order.get(action_id(a), len(order)))   # stable: notes keep their order
     return results
 
 
@@ -4552,6 +4552,20 @@ PICK_CHOICES = 8          # how many top actions the pick buttons offer
 def week_picks() -> list[str]:
     """The action ids you picked for this week (saved, so they survive a restart)."""
     return load_state().get("week_picks", [])
+
+
+@_locked(_write_lock)
+def move_pick(aid: str, to: int) -> bool:
+    """Put one of your picks at place `to` (0 = first). False when it is not a pick."""
+    state = load_state()
+    picks = state.get("week_picks", [])
+    if aid not in picks:
+        return False
+    picks.remove(aid)
+    picks.insert(max(0, min(to, len(picks))), aid)
+    state["week_picks"] = picks
+    save_state(state)
+    return True
 
 
 def picked_actions() -> list[dict]:
