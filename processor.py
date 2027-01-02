@@ -4387,6 +4387,23 @@ STAMP_RE = re.compile(r" ❌ \d{4}-\d{2}-\d{2}$")
 
 
 @_locked(_write_lock)
+def same_actions(limit: int = 10) -> list[tuple[dict, dict]]:
+    """(keep, duplicate) pairs: open actions in two different notes that say the same thing
+    (similar_idea, no AI). The older note's action is kept. Each action is in one pair at most."""
+    acts = sorted(open_actions(), key=lambda a: (a["path"].name, a["line"]))
+    words = [idea_words(a["action"]) for a in acts]
+    pairs, used = [], set()
+    for i, a in enumerate(acts):
+        if i in used:
+            continue
+        j = next((j for j in range(i + 1, len(acts)) if j not in used and acts[j]["path"] != a["path"]
+                  and len(words[i] & words[j]) >= 3 and similar_idea(a["action"], acts[j]["action"])), None)
+        if j is not None:
+            pairs.append((a, acts[j]))
+            used |= {i, j}
+    return pairs[:limit]
+
+
 def skip_with_undo(ids: list[str], add: bool = False) -> list[str]:
     """Skip these actions like skip_actions_by_id, and remember their exact lines,
     so undo_cleanup() can put them back. Only the LAST clean-up can be undone.
