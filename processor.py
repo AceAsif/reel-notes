@@ -2374,6 +2374,24 @@ def normalise_url(url: str) -> str:
     return url.split("?")[0].split("#")[0].rstrip("/").lower()
 
 
+SHORT_LINK_RE = re.compile(r"^https?://(?:vm\.tiktok\.com|vt\.tiktok\.com|(?:www\.)?tiktok\.com/t/|fb\.watch/|"
+                           r"(?:www\.)?facebook\.com/share/|(?:www\.)?instagram\.com/share/)", re.I)
+
+
+def resolve_short_link(url: str) -> str:
+    """vm.tiktok.com/abc (and other share links) -> the real video link, so the duplicate check
+    finds the video before it is downloaded. One HEAD request to the same site, no login.
+    Any other link, or any failure, gives the link back unchanged."""
+    if not SHORT_LINK_RE.match(url.strip()):
+        return url
+    try:
+        r = requests.head(url.strip(), allow_redirects=True, timeout=8,
+                          headers={"User-Agent": "Mozilla/5.0 (reel-notes)"})
+        return r.url or url
+    except requests.RequestException:
+        return url
+
+
 def video_key(info: dict) -> str:
     """'facebook:123' from yt-dlp's own extractor name and video ID: the key normalise_url()
     gives a normal link to the same video, so a share link is known once it is downloaded."""
