@@ -3238,6 +3238,25 @@ def all_tags() -> list[tuple[str, int]]:
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
+MIX_WORD_RE = re.compile(r"[a-z][a-z0-9'-]{3,}")      # words of 4+ letters carry the meaning
+
+
+def source_mix(points: list[str], path: Path) -> int | None:
+    """How much of the key points comes from the reel itself: the % of their words (4+ letters)
+    that are in the note's transcript, on-screen text or caption. The rest the AI added
+    (its own words, or things it knows). None when there is nothing to compare."""
+    try:
+        s = note_sections(path)
+    except (OSError, UnicodeDecodeError):
+        return None
+    source = " ".join(s.get("Transcript", []) + s.get("On-screen text", []) + s.get("Post caption", []))
+    known = set(MIX_WORD_RE.findall(source.lower()))
+    words = MIX_WORD_RE.findall(" ".join(points).lower())
+    if not known or not words:
+        return None
+    return round(100 * sum(w in known for w in words) / len(words))
+
+
 SECTION_WEIGHT = {"title": 5, "Key points": 3, "Named": 3, "Countries": 3, "Resources": 3, "Summary": 2, "Phrases to use": 3, "Techniques": 3,
                   "Key quote": 3, "Main lesson": 3, "Habit to try": 2, "Claims to check": 2,
                   "Action items": 2, "Post caption": 1, "Transcript": 1, "On-screen text": 1}

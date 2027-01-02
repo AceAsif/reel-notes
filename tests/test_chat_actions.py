@@ -370,3 +370,16 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- source mix: how much of the key points comes from the reel --------------------------------
+
+def test_source_mix_counts_key_point_words_found_in_the_reel(notes):
+    path = notes / "2026-11-01_0900_a.md"
+    path.write_text("# A\n\n## Key points\n- x\n\n## Transcript\nInstall strix then scan your repository\n",
+                    encoding="utf-8")
+    assert p.source_mix(["Install Strix and scan the repository weekly"], path) == 80   # 4 of 5 words: weekly is new
+    assert p.source_mix([], path) is None and p.source_mix(["x"], notes / "missing.md") is None
+    data = {"title": "A", "category": "tech", "summary": "s", "key_points": ["Install Strix"],
+            "resources": [], "action_items": [], "tags": []}
+    assert "🧭 100% from the reel, 0% added by the AI" in bot.format_reply(data, path)
