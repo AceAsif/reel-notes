@@ -197,7 +197,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Actions: /todo  /triage (10 old ones: do, later or drop)  /cleanup  /undo  /prompt 3  /done 2  /done (what you finished)  /done week  /skip 3  /due 3 friday (a date and a reminder)  /nudge  /week (pick 3 for this week)  /habit (one habit, 7 days)  /review (old notes: keep or drop)\n"
         "Notes: /add task text  /add note title | text  /ask question  /notes  /note 1  /file 1  /delete 1  /undelete  /plan 1 3  /plan #python  /quiz  /search strix  /tools  /tools all  /dupes\n"
         "Tags: /tags  /tag python  /topic claude  /renametag old new\n"
-        "Fix: /redo (make the newest note again)  /redo fast 2 (from the saved text, no download)  "
+        "Fix: /redo (make the newest note again)  /retry (links that failed)  /redo fast 2 (from the saved text, no download)  "
         "/relink 2 (find missing links again)  /checklinks (mark dead links in all notes)  /fixname cloud code -> Claude Code  "
         "/health  /update  /weekly (the Sunday review now)  /help\n\n"
         "Or just talk to me! Ask anything about your notes, e.g. \"what did I save about Claude?\", or tell me \"I have downloaded Claude Code\" to tick it off (/newchat starts over)\n\n"
@@ -540,10 +540,12 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
                     processor.log_timing(f"download only, {url}", {"download": download_seconds})
                 await asyncio.to_thread(processor.remember_video_key, video_key, url)  # saved only
     except (threads_link.ThreadsError, processor.VideoNotSaved) as exc:   # message is ready
+        await asyncio.to_thread(processor.note_failed_link, url, str(exc))
         await status.edit_text(str(exc))
         return None
     except Exception as exc:
         traceback.print_exc()        # the full error goes to the bot log
+        await asyncio.to_thread(processor.note_failed_link, url, str(exc))    # /retry lists it
         await status.edit_text(
             f"❌ Something went wrong: {exc}\n\n"
             "If it's a login/cookies error, see COOKIES_FILE in .env, "
@@ -558,8 +560,46 @@ async def note_from_link(status, url: str, user_data: dict | None = None,
         if not stopped:
             processor.drop_pending_job(job)
 
+    await asyncio.to_thread(processor.drop_failed_link, url)
     await send_note_reply(status, data, note_path)
     return note_path
+
+
+async def retry_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/retry: links whose note failed, newest first, with a Retry button each."""
+    if not is_allowed(update):
+        return
+    failed = await asyncio.to_thread(processor.failed_links)
+    if not failed:
+        await update.message.reply_text("No failed links. 🎉")
+        return
+    context.user_data["retry_urls"] = [f["url"] for f in failed]
+    lines = ["🔁 Links that failed (newest first):"]
+    lines += [f"{i}. {f['url']} ({f['day']})\n   {f['error']}" for i, f in enumerate(failed, start=1)]
+    rows = [[InlineKeyboardButton(f"🔁 Retry {i}", callback_data=f"retry:{i - 1}")]
+            for i in range(1, len(failed) + 1)]
+    await update.message.reply_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup(rows),
+                                    disable_web_page_preview=True)
+
+
+async def retry_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Retry N: make the note for that link again."""
+    query = update.callback_query
+    await query.answer()
+    if not is_allowed(update):
+        return
+    urls = context.user_data.get("retry_urls", [])
+    k = int(query.data.split(":")[1])
+    if not 0 <= k < len(urls):
+        await query.message.reply_text("That list is old. Send /retry again.")
+        return
+    url = urls[k]
+    if processor.normalise_url(url) in _links_in_line:
+        await query.message.reply_text("Already in the queue.")
+        return
+    status = await query.message.reply_text(f"🔁 Trying again ⏳ Downloading...\n{url}",
+                                            disable_web_page_preview=True)
+    await note_from_link(status, url, context.user_data)
 
 
 async def note_from_article(status, url: str) -> Path | None:
@@ -575,10 +615,12 @@ async def note_from_article(status, url: str) -> Path | None:
         return None
     except Exception as exc:
         traceback.print_exc()
+        await asyncio.to_thread(processor.note_failed_link, url, str(exc))
         await status.edit_text(f"❌ Something went wrong with that page: {exc}")
         return None
     finally:
         _links_in_line.remove(key)
+    await asyncio.to_thread(processor.drop_failed_link, url)
     await send_note_reply(status, data, note_path)
     return note_path
 
@@ -3088,6 +3130,7 @@ def build_app() -> Application:
     app.add_handler(CallbackQueryHandler(habit_button_pressed, pattern=r"^habit:"))
     app.add_handler(CommandHandler(["quiz", "remember"], quiz))     # /remember: old name
     app.add_handler(CallbackQueryHandler(quiz_button_pressed, pattern=r"^quiz:"))
+    app.add_handler(CallbackQueryHandler(retry_button_pressed, pattern=r"^retry:"))
     app.add_handler(CommandHandler("triage", triage))
     app.add_handler(CallbackQueryHandler(triage_button_pressed, pattern=r"^tri:"))
     app.add_handler(CallbackQueryHandler(pick_time_pressed, pattern=r"^picktime:"))
@@ -3129,6 +3172,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("dupes", dupes))
     app.add_handler(CommandHandler("renametag", renametag))
     app.add_handler(CommandHandler("redo", redo))
+    app.add_handler(CommandHandler("retry", retry_cmd))
     app.add_handler(CommandHandler(["due", "remind"], due))       # /remind: old name
     app.add_handler(CallbackQueryHandler(redo_button_pressed, pattern=r"^redo:"))
     app.add_handler(CallbackQueryHandler(type_button_pressed, pattern=r"^ntype:"))

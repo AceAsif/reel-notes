@@ -32,6 +32,7 @@ unremind - Cancel a reminder, e.g. /unremind 1
 newchat - Start a fresh conversation
 month - This month's learning summary
 redo - Make a note again: /redo 2, or /redo fast 2 (no download)
+retry - Links that failed, with a Retry button
 health - Check that everything is working
 update - Update yt-dlp now
 due - Set a due date and a reminder: /due 3 friday
