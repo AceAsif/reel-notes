@@ -63,7 +63,7 @@ Plan items that turned out to be built already, or covered by another feature:
 - 20 (Export a playbook): skipped: covered by /topic
 - 41 (Multiple-choice quiz): already built
 
-## Built, PR open (5)
+## Built, PR open (6)
 
 Built and tested, waiting for review. Nothing here is merged.
 
@@ -74,8 +74,9 @@ Built and tested, waiting for review. Nothing here is merged.
 | #126 | Run the link check by itself on the 1st of each month | 10 | 2027-01-01 |
 | #127 | Warn when many reels are saved and nothing is done | 7 | 2027-01-01 |
 | #128 | Remove phone numbers and emails from saved on-screen text | 49 | 2027-01-01 |
+| #155 | Add /tagmerge: find look-alike tags and merge them | 27 | 2027-01-02 |
 
-## Remaining planned (43)
+## Remaining planned (42)
 
 | Item | Feature | What it does | Size | Risk or note |
 |---|---|---|---|---|
@@ -100,7 +101,6 @@ Built and tested, waiting for review. Nothing here is merged.
 | 24 | Blocked actions | "Needs X first" link; blocked ones leave the nudge | M | - |
 | 25 | Best reel of the month | The reel whose actions you finished most | S | - |
 | 26 | Tag suggestions | A new tag close to an old one ("AI tools" vs "ai") asks to reuse | S | - |
-| 27 | Tag merge helper | Finds look-alike tags and offers /renametag | M | Renames files: the backup already exists |
 | 28 | Source mix line | "80% from transcript, 20% from AI" on each note | M | - |
 | 29 | Favourite creators | Notes from chosen creators come first in nudges | S | - |
 | 30 | Daily save cap | Reels over N a day wait until tomorrow | S | Could annoy: make it optional |
