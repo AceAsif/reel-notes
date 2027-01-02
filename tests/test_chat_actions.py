@@ -140,8 +140,18 @@ def test_no_match_shows_the_closest_actions_as_buttons(notes, monkeypatch):
     text, markup = chat.replies[0]
     assert "couldn't find" in text and "Is it one of these?" in text
     data = [row[0].callback_data for row in markup.inline_keyboard]
-    assert data == [f"chatact:pick:{k}" for k in range(5)] + ["chatact:no"]       # 5 closest + Cancel
+    assert data == [f"chatact:pick:{k}" for k in range(5)] + ["chatact:page:1", "chatact:no"]  # 5 a page
     assert box(path, "Run Strix on my repo") == "- [ ]"                            # nothing changed
+    markups = []
+    async def edit_markup(markup):
+        markups.append(markup)
+    query = types.SimpleNamespace(data="chatact:page:1", answer=chat._nothing, edit_message_reply_markup=edit_markup)
+    asyncio.run(bot.chat_action_pressed(types.SimpleNamespace(
+        callback_query=query, effective_user=types.SimpleNamespace(id=1)), chat.context))
+    data = [b.callback_data for row in markups[0].inline_keyboard for b in row]
+    assert data == ["chatact:pick:5", "chatact:pick:6", "chatact:page:0", "chatact:no"]   # 7 actions: page 2
+    chat.press("chatact:pick:6")
+    assert chat.edits[-1][1].inline_keyboard[0][0].callback_data == "chatact:yes"       # asks first
 
 
 def test_two_notes_match_each_action_is_a_button_and_a_pick_asks_first(notes, monkeypatch):
