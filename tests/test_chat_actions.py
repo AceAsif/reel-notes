@@ -370,3 +370,21 @@ def test_done_week_only_last_7_days(notes):
     upd = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=1))
     asyncio.run(bot.done(upd, chat.context))
     assert "New" in chat.replies[0][0] and "Old" not in chat.replies[0][0]
+
+
+# ---- /myversion 1: a "how I'd say it" draft (local AI, mocked) ---------------------------------
+
+def test_my_version_drafts_from_the_lesson(notes, monkeypatch):
+    path = notes / "2026-11-01_0900_a.md"
+    path.write_text("# A\n\n## Summary\nSmall steps win.\n\n## Main lesson\nDo one small thing a day\n",
+                    encoding="utf-8")
+    seen = []
+    def fake_ai(prompt, **k):
+        seen.append(prompt)
+        return {"draft": "I learned that one small thing a day adds up."}
+    monkeypatch.setattr(p, "ask_ollama_json", fake_ai)
+    assert p.my_version(path) == "I learned that one small thing a day adds up."
+    assert "- Do one small thing a day\n- Small steps win." in seen[0]
+    empty = notes / "2026-11-02_0900_b.md"
+    empty.write_text("# B\n", encoding="utf-8")
+    assert p.my_version(empty) == "" and len(seen) == 1                 # no AI call for an empty note
